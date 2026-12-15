@@ -9,6 +9,22 @@ body {
 }
 button { font-family: inherit; cursor: pointer; }
 .hidden { display: none !important; }
+
+/* Scrollbar tipis (1.0.37): semua area scroll aplikasi memakai
+ * gaya yang sama, track transparan dan thumb membulat gelap
+ * kebiruan. Webview akun Muse halaman eksternal, tidak diubah. */
+* { scrollbar-width: thin; scrollbar-color: #2e3a52 transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: #2e3a52;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: #43557a; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:active { background: #5b74a3; background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
 /* PANEL JENDELA AGEN (1.0.21, menggantikan parkir tergambar
  * 1.0.11): #view-akun menampung semua <webview> anggota.
  * display:none pada leluhur MEMBEKUKAN halaman guest Chromium
