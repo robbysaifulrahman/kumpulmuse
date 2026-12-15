@@ -9,9 +9,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js",
-    "dist:linux": "electron-builder --linux AppImage deb --x64",
-    "dist:win": "electron-builder --win nsis portable --x64",
-    "dist:win:zip": "electron-builder --win zip --x64"
+    "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:win:zip": "electron-builder --win zip --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^35.0.0",
