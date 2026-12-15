@@ -6,6 +6,7 @@ Versi Windows dan Linux pertama KumpulMuse. Aplikasi ini mengumpulkan beberapa a
 
 Windows:
 
+- `KumpulMuse-1.0.35-win-x64-Setup.exe` untuk memasang aplikasi di Windows.
 - `KumpulMuse-1.0.35-windows-x64-portable.exe` untuk menjalankan aplikasi langsung tanpa instalasi.
 - `KumpulMuse-1.0.35-windows-x64.zip` berisi folder aplikasi. Ekstrak dulu, lalu jalankan `KumpulMuse.exe` di dalamnya.
 
