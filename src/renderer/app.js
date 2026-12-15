@@ -99,6 +99,7 @@ function addMessageToState(msg) {
 /* ================= Navigasi ================= */
 function showView(name) {
   currentView = name;
+  document.body.classList.toggle('panel-agen', name === 'grup');
   $('#view-beranda').classList.toggle('hidden', name !== 'beranda');
   $('#view-akun').classList.toggle('hidden', name !== 'akun');
   $('#view-grup').classList.toggle('hidden', name !== 'grup');
@@ -190,7 +191,7 @@ function renderHome() {
     pw.appendChild(card);
   });
   if (!(state.providers || []).length) {
-    pw.innerHTML = '<p class="empty-note">Belum ada provider API. Klik + di sidebar untuk menambah 9Router dan lainnya.</p>';
+    pw.innerHTML = '<p class="empty-note">Belum ada provider API. Klik + di sidebar untuk menambah provider API.</p>';
   }
   $('#skill-count').textContent = (state.skills || []).length + ' skill';
   const sw = $('#skill-cards');
@@ -3594,7 +3595,7 @@ function renderProviderSidebar() {
     wrap.appendChild(btn);
   });
   if (!(state.providers || []).length) {
-    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada provider. Klik + untuk menambah 9Router, OpenRouter, Ollama, dan lainnya.</p>';
+    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada provider. Klik + untuk menambah OpenRouter, Ollama, Custom, dan lainnya.</p>';
   }
 }
 function renderSkillSidebar() {
@@ -3635,7 +3636,7 @@ function renderProviderPage() {
   if (!wrap) return;
   wrap.innerHTML = '';
   if (!(state.providers || []).length) {
-    wrap.innerHTML = '<p class="empty-note">Belum ada provider. Tambah 9Router lokal, OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, atau endpoint Custom.</p>';
+    wrap.innerHTML = '<p class="empty-note">Belum ada provider. Tambah OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, atau endpoint Custom OpenAI-compatible lain.</p>';
     return;
   }
   state.providers.forEach((p) => {
@@ -3673,7 +3674,7 @@ function renderProviderPage() {
   });
 }
 function promptProvider(existing) {
-  const p = existing || { name: '', preset: '9router', baseUrl: Gateway.presetById('9router').baseUrl, model: '', enabled: true };
+  const p = existing || { name: '', preset: 'openrouter', baseUrl: Gateway.presetById('openrouter').baseUrl, model: '', enabled: true };
   const presetOptions = Gateway.PRESET.map((pr) =>
     '<option value="' + pr.id + '"' + (pr.id === p.preset ? ' selected' : '') + '>' + esc(pr.nama) + '</option>').join('');
   const grupOptions = state.groups.map((g) =>
@@ -3681,7 +3682,7 @@ function promptProvider(existing) {
   openModal(existing ? 'Edit provider API' : 'Tambah provider API',
     '<label>Preset<select id="f-preset">' + presetOptions + '</select></label>' +
     '<p id="f-preset-catatan"></p>' +
-    '<label>Nama tampil<input id="f-provider-nama" value="' + esc(p.name) + '" placeholder="mis. 9Router Lokal"></label>' +
+    '<label>Nama tampil<input id="f-provider-nama" value="' + esc(p.name) + '" placeholder="mis. OpenRouter"></label>' +
     '<label>Base URL<input id="f-provider-url" value="' + esc(p.baseUrl) + '" placeholder="http://localhost:20128/v1"></label>' +
     '<label>API key<input id="f-provider-key" type="password" autocomplete="off" placeholder="' +
     (existing ? 'Biarkan kosong bila tidak diganti' : 'Tempel API key di sini bila provider membutuhkannya') + '"></label>' +

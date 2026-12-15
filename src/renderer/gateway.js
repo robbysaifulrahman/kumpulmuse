@@ -12,7 +12,6 @@
   if (root) root.Gateway = api;
 })(typeof window !== 'undefined' ? window : null, function () {
   const PRESET = [
-    { id: '9router', nama: '9Router', baseUrl: 'http://localhost:20128/v1', butuhKey: false, catatan: 'Gateway lokal 9Router di komputer ini.' },
     { id: 'openrouter', nama: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', butuhKey: true, catatan: 'Satu key untuk banyak model.' },
     { id: 'openai', nama: 'OpenAI', baseUrl: 'https://api.openai.com/v1', butuhKey: true, catatan: 'API resmi OpenAI.' },
     { id: 'groq', nama: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', butuhKey: true, catatan: 'Model terbuka dengan latensi rendah.' },
@@ -43,7 +42,7 @@
       const parsed = new URL(baseUrl);
       if (!/^https?:$/.test(parsed.protocol)) throw new Error('protokol');
     } catch (err) {
-      return { ok: false, galat: 'Base URL tidak valid. Contoh: http://localhost:20128/v1' };
+      return { ok: false, galat: 'Base URL tidak valid. Contoh: http://localhost:11434/v1' };
     }
     const model = String((p && p.model) || '').trim();
     return {

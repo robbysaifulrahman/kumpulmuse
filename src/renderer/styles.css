@@ -58,13 +58,24 @@ button { font-family: inherit; cursor: pointer; }
   display: flex !important;
   flex: 0 0 var(--panel-w, 330px);
   order: 3;
-  position: relative;
-  opacity: 1;
-  pointer-events: auto;
+  position: fixed;
+  top: 0; bottom: 0; right: calc(-1 * var(--panel-w, 330px) - 40px);
+  width: var(--panel-w, 330px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   padding: 10px;
   overflow: hidden;
   background: #0a0d12;
   border-left: 1px solid #222836;
+}
+body.panel-agen #view-akun.hidden {
+  position: relative;
+  top: auto; bottom: auto; right: auto;
+  width: auto;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 #view-beranda, #view-grup, #view-provider, #view-skill { order: 1; min-width: 0; }
 #view-akun.hidden .view-head,
@@ -156,7 +167,7 @@ button { font-family: inherit; cursor: pointer; }
   position: relative;
   z-index: 5;
 }
-#view-akun.hidden ~ #panel-splitter { display: block; }
+body.panel-agen #view-akun.hidden ~ #panel-splitter { display: block; }
 #panel-splitter::after {
   content: '';
   position: absolute; top: 0; bottom: 0; left: 3px; width: 1px;
