@@ -12,8 +12,9 @@ const SkillMd = require('../src/renderer/skill');
 async function main() {
   // Preset persis rancangan.
   const ids = Gateway.PRESET.map((p) => p.id);
-  assert.deepStrictEqual(ids, ['9router', 'openrouter', 'openai', 'groq', 'deepseek', 'gemini', 'ollama', 'custom']);
-  assert.strictEqual(Gateway.presetById('9router').baseUrl, 'http://localhost:20128/v1');
+  assert.deepStrictEqual(ids, ['openrouter', 'openai', 'groq', 'deepseek', 'gemini', 'ollama', 'custom']);
+  assert.ok(!ids.includes('9router'), 'preset 9Router sudah dihapus');
+  assert.strictEqual(Gateway.presetById('9router').id, 'custom', 'data lama preset 9router jatuh ke Custom');
   assert.strictEqual(Gateway.presetById('ollama').baseUrl, 'http://localhost:11434/v1');
   assert.strictEqual(Gateway.normalisasiBaseUrl('localhost:20128/v1/'), 'http://localhost:20128/v1');
   assert.strictEqual(Gateway.validasiProvider({ name: '', baseUrl: 'http://x/v1' }).ok, false);
@@ -21,6 +22,7 @@ async function main() {
   const valid = Gateway.validasiProvider({ name: ' Lokal ', preset: '9router', baseUrl: 'localhost:20128/v1/', model: 'm1' });
   assert.strictEqual(valid.ok, true);
   assert.strictEqual(valid.provider.baseUrl, 'http://localhost:20128/v1');
+  assert.strictEqual(valid.provider.preset, 'custom', 'data lama tetap jalan sebagai Custom dengan base URL tersimpan');
 
   // Vault: enkripsi tiruan membalik teks, key tidak tampil polos di berkas.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kumpulmuse-vault-'));
@@ -124,7 +126,7 @@ async function main() {
   assert.ok(appJs.includes('Provider API '), 'error provider tampil di feed');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.37');
 
-  console.log('SEMUA TES PROVIDER LOLOS: preset 9Router sampai Custom, validasi, vault terenkripsi dan mode polos jujur, server tiruan /models + /chat/completions dengan system prompt skill, error HTTP jelas, key tidak bocor ke berkas/status/badan permintaan, IPC satu arah.');
+  console.log('SEMUA TES PROVIDER LOLOS: preset OpenRouter sampai Custom, preset lama jatuh ke Custom dengan base URL tersimpan, validasi, vault terenkripsi dan mode polos jujur, server tiruan /models + /chat/completions dengan system prompt skill, error HTTP jelas, key tidak bocor ke berkas/status/badan permintaan, IPC satu arah.');
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

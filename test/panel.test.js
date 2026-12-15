@@ -39,7 +39,7 @@ const css = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 
 assert.ok(html.includes('id="panel-splitter"'), 'index.html harus punya elemen #panel-splitter di #main');
 assert.ok(css.includes('#panel-splitter'), 'styles.css harus punya gaya #panel-splitter');
 assert.ok(
-  css.includes('#view-akun.hidden ~ #panel-splitter'),
+  css.includes('body.panel-agen #view-akun.hidden ~ #panel-splitter'),
   'pembatas hanya tampil saat panel terparkir (pemilih saudara umum #view-akun.hidden ~ #panel-splitter)');
 const iSp = css.indexOf('#panel-splitter {');
 const blokSp = css.slice(iSp, css.indexOf('}', iSp));

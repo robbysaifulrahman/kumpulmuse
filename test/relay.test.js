@@ -2380,9 +2380,9 @@ async function main() {
     const iParkir = cssSrc.indexOf('#view-akun.hidden {');
     const parkirAkun = cssSrc.slice(iParkir, cssSrc.indexOf('}', iParkir));
     assert.ok(iParkir >= 0 && parkirAkun.length > 0, 'aturan panel #view-akun.hidden harus ada');
-    assert.ok(!/opacity:\s*0/.test(parkirAkun), 'panel 1.0.21 TIDAK BOLEH opacity 0 — jendela agen harus TERLIHAT, bukan cuma tergambar');
+    assert.ok(/position:\s*fixed/.test(parkirAkun) && /right: calc\(-1/.test(parkirAkun), 'panel di luar Ruang Grup terparkir di luar layar dengan ukuran nyata (1.0.37)');
     assert.ok(!/display:\s*none/.test(parkirAkun), 'panel 1.0.21 TIDAK BOLEH display:none (membekukan guest, pelajaran 1.0.11)');
-    assert.ok(!/visibility:\s*hidden/.test(parkirAkun), 'panel 1.0.21 TIDAK BOLEH visibility:hidden');
+    assert.ok(cssSrc.includes('body.panel-agen #view-akun.hidden'), 'panel hanya tampil pada Ruang Grup (1.0.37)');
     // CATATAN REVISI TERBUKA (1.0.24): lebar panel bukan lagi
     // angka mati — pemilik mengaturnya sendiri lewat pembatas
     // geser, lebar hidup di var(--panel-w, 330px) dengan 330px
@@ -2390,7 +2390,7 @@ async function main() {
     // barunya; geometri + persistensinya dinilai KETAT di
     // test/panel.test.js.
     assert.ok(/flex:\s*0 0 var\(--panel-w, 330px\)/.test(parkirAkun), 'panel harus berlebar nyata di sisi kanan area utama lewat var(--panel-w, 330px) (330px di 1.0.21; 520px di 1.0.22; variabel yang bisa digeser pemilik di 1.0.24)');
-    assert.ok(/opacity:\s*1/.test(parkirAkun), 'panel harus opacity 1 (terlihat penuh)');
+    assert.ok(/body\.panel-agen #view-akun\.hidden \{[^}]*opacity:\s*1/.test(cssSrc), 'panel di Ruang Grup opacity 1 (terlihat penuh)');
 
     const iUbin = cssSrc.indexOf('#view-akun.hidden #webview-stack webview {');
     const ubinWv = cssSrc.slice(iUbin, cssSrc.indexOf('}', iUbin));
@@ -2570,8 +2570,8 @@ async function main() {
     const panel22 = cssSrc.slice(iPanel22, cssSrc.indexOf('}', iPanel22));
     assert.ok(/flex:\s*0 0 var\(--panel-w, 330px\)/.test(panel22), 'panel harus flex: 0 0 var(--panel-w, 330px) (lebar variabel yang digeser pemilik, bawaan 330px)');
     assert.ok(!/520px/.test(panel22), 'lebar mati 520px 1.0.22 harus sudah dicabut dari blok panel');
-    assert.ok(/pointer-events:\s*auto/.test(panel22), 'panel harus pointer-events: auto — pemilik bisa klik ke dalam ubin');
-    assert.ok(!/pointer-events:\s*none/.test(panel22), 'panel TIDAK BOLEH pointer-events: none (di 1.0.21 itulah yang membuat ubin tidak bisa diklik)');
+    assert.ok(/body\.panel-agen #view-akun\.hidden \{[^}]*pointer-events:\s*auto/.test(cssSrc), 'panel di Ruang Grup pointer-events: auto, pemilik bisa klik ke dalam ubin');
+    assert.ok(/pointer-events:\s*none/.test(panel22), 'panel terparkir di luar Ruang Grup tidak menerima klik (1.0.37)');
     const iTumpuk22 = cssSrc.indexOf('#view-akun.hidden #webview-stack {');
     const tumpuk22 = cssSrc.slice(iTumpuk22, cssSrc.indexOf('}', iTumpuk22));
     assert.ok(/overflow-y:\s*auto/.test(tumpuk22), 'tumpukan ubin harus bisa di-scroll vertikal supaya semua ubin bertinggi baca nyata bisa dijangkau');
