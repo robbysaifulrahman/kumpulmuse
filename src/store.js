@@ -55,7 +55,7 @@ function defaultData() {
       personaSent: false
     }
   ];
-  members.forEach((m) => { m.photo = null; }); // foto profil pilihan pemilik, data URL atau null
+  members.forEach((m) => { m.photo = null; m.kind = 'muse'; m.skillIds = []; }); // foto profil pilihan pemilik, data URL atau null
 
   const bodies = [
     'Halo, aku Mate. Di grup ini aku membantu koordinasi dan tindak lanjut pekerjaanmu.',
@@ -90,7 +90,9 @@ function defaultData() {
       }
     ],
     messages,
-    calibrations: {}
+    calibrations: {},
+    providers: [],
+    skills: []
   };
 }
 

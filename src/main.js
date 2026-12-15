@@ -25,12 +25,15 @@
  * pengelola berkas). Logika murninya hidup di unduhan.js (Node murni,
  * teruji headless). Pembuatan jendela tetap persis 1.0.0.
  */
-const { app, BrowserWindow, ipcMain, powerSaveBlocker, dialog, Menu, Notification, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, powerSaveBlocker, dialog, Menu, Notification, shell, clipboard, safeStorage } = require('electron');
 const path = require('path');
 const { Store } = require('./store');
 const { bersihkanNamaBerkas, namaBerkasDariUrl, entriMenuKonteks } = require('./unduhan');
+const Gateway = require('./renderer/gateway');
+const fs = require('fs');
 
 let store = null;
+let providerVault = null;
 let appSuspensionBlockerId = null;
 
 function createWindow() {
@@ -198,6 +201,31 @@ app.whenReady().then(() => {
     } catch (err) {
       console.error('Gagal menyimpan data:', err);
     }
+  });
+
+
+  // Provider API (1.0.36): vault key + panggilan OpenAI-compatible
+  // hidup di proses main. Renderer mengirim konfigurasi provider
+  // dan pesan; key dibaca dari vault di sini dan tidak pernah
+  // dikembalikan, dicatat ke log, atau masuk data aplikasi.
+  providerVault = Gateway.buatVault(fs, path, app.getPath('userData'), {
+    tersedia: () => {
+      try { return safeStorage.isEncryptionAvailable(); } catch (err) { return false; }
+    },
+    enkripsi: (teks) => safeStorage.encryptString(teks),
+    dekripsi: (buf) => safeStorage.decryptString(buf)
+  });
+  ipcMain.handle('provider:key-status', (_event, providerId) => providerVault.status(providerId));
+  ipcMain.handle('provider:set-key', (_event, providerId, key) => providerVault.simpan(providerId, String(key || '')));
+  ipcMain.handle('provider:delete-key', (_event, providerId) => { providerVault.hapus(providerId); return providerVault.status(providerId); });
+  ipcMain.handle('provider:test', async (_event, provider, keyBaru) => {
+    const key = keyBaru ? String(keyBaru) : providerVault.ambil(provider && provider.id);
+    return Gateway.tesKoneksi(fetch, provider, key, 30000);
+  });
+  ipcMain.handle('provider:chat', async (_event, provider, messages) => {
+    const key = providerVault.ambil(provider && provider.id);
+    const balasan = await Gateway.chatCompletion(fetch, provider, key, messages, 120000);
+    return { balasan };
   });
 
   createWindow();
