@@ -4,10 +4,9 @@ Versi Windows dan Linux untuk pemakaian pribadi Robby. Aplikasi ini menggabungka
 
 ## Pasang di Windows
 
-1. Unduh berkas setup `.exe` bila tersedia, atau berkas portable `.exe`.
-2. Jalankan berkasnya.
-3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkas berasal dari Mate dan namanya sesuai.
-4. Buka **Muse Productive Robby** dari menu Start atau jalankan portable langsung.
+1. Unduh berkas portable `.exe`, atau paket `.zip` lalu ekstrak isinya.
+2. Jalankan portable langsung, atau jalankan `Muse Productive Robby.exe` dari folder hasil ekstrak zip.
+3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari release repo ini dan namanya sesuai.
 
 ## Pasang di Linux
 
