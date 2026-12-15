@@ -1,4 +1,4 @@
-name: Build Muse Productive Robby
+name: Build KumpulMuse
 on:
   workflow_dispatch:
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - run: npm run dist:win
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-productive-robby-windows
+          name: kumpulmuse-windows
           path: |
             dist/*.exe
             dist/*.blockmap
@@ -32,7 +32,7 @@ jobs:
       - run: npm run dist:linux
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-productive-robby-linux
+          name: kumpulmuse-linux
           path: |
             dist/*.AppImage
             dist/*.deb
