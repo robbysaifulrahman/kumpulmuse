@@ -1,4 +1,4 @@
-# Desain Router Agen-ke-Agen — Muse Productive
+# Desain Router Agen-ke-Agen — KumpulMuse
 
 **Status:** dokumen desain (riset + rancangan), 3 Desember 2026. Bukan kode. Lapisan ini dibangun SESUDAH relay dasar 1.0.8 (panen beda-himpunan + pengamat hidup MutationObserver) terbukti di lapangan.
 **Perintah yang dijawab:** user (2026-12-03 21:14) — "wajib cari tau gimana biar semua agent bisa konek dan bisa ngobrol 1 sama lain bertukar fikiran di dalam grup" + balasan wajib realtime masuk ke grup, jangan lama.

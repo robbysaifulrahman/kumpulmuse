@@ -1,20 +1,20 @@
-# Muse Productive Robby
+# KumpulMuse
 
-![Muse Productive Robby untuk Windows dan Linux](docs/images/banner.png)
+![KumpulMuse untuk Windows dan Linux](docs/images/banner.png)
 
-Muse Productive Robby mengumpulkan beberapa akun Muse dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun punya ruang dan sesi login sendiri. Di ruang grup, Robby menulis satu pesan, aplikasi mengantarnya ke akun yang dituju lewat Mode Relay, lalu balasan tiap akun tampil kembali dalam satu feed.
+KumpulMuse mengumpulkan beberapa akun Muse dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun punya ruang dan sesi login sendiri. Di ruang grup, kamu menulis satu pesan, aplikasi mengantarnya ke akun yang dituju lewat Mode Relay, lalu balasan tiap akun tampil kembali dalam satu feed.
 
-Versi ini dibuat untuk pemakaian pribadi Robby. Anggota awalnya Mate, Nexa, Pepper, Ziggy, dan Elsa, dengan satu grup bernama Grup Robby.
+Versi ini dibuat untuk pemakaian pribadi. Anggota awalnya Mate, Nexa, Pepper, Ziggy, dan Elsa, dengan satu grup bernama Grup Tim.
 
 ## Tampilan aplikasi
 
 Beranda menampilkan akun yang terdaftar dan ruang grup yang tersedia.
 
-![Beranda Muse Productive Robby](docs/images/beranda.png)
+![Beranda KumpulMuse](docs/images/beranda.png)
 
 Ruang Grup menampilkan anggota, topik, feed percakapan, dan kolom kirim pesan. Pesan pada gambar berikut adalah contoh untuk dokumentasi.
 
-![Ruang Grup Robby](docs/images/ruang-grup.png)
+![Ruang Grup Tim](docs/images/ruang-grup.png)
 
 ## Fitur utama
 
@@ -29,37 +29,37 @@ Ruang Grup menampilkan anggota, topik, feed percakapan, dan kolom kirim pesan. P
 
 ## Perbedaan dari versi Mac
 
-Proyek ini berangkat dari Muse Productive versi Mac v1.0.34. Penyesuaian untuk Robby meliputi hal berikut.
+Proyek ini berangkat dari versi Mac v1.0.34 milik Pian. Penyesuaian pada versi ini meliputi hal berikut.
 
 - Paket Windows berupa installer NSIS, portable exe, dan zip.
 - Paket Linux berupa AppImage dan deb untuk Ubuntu.
 - Anggota awal diganti menjadi Mate, Nexa, Pepper, Ziggy, dan Elsa.
-- Grup awal bernama Grup Robby dengan topik Koordinasi akun Muse Robby.
+- Grup awal bernama Grup Tim dengan topik Koordinasi akun Muse.
 - Alamat hub dan token bawaan dikosongkan. Mode Relay menjadi jalur utama sejak aplikasi pertama dibuka.
 - Teks unduhan dan notifikasi memakai bahasa netral untuk Windows dan Linux.
-- Nama aplikasi menjadi Muse Productive Robby dengan appId tersendiri, sehingga datanya terpisah dari versi Mac.
+- Nama aplikasi menjadi KumpulMuse dengan appId tersendiri, sehingga datanya terpisah dari versi Mac.
 
 Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan difokuskan pada paket sistem operasi, data awal, dan teks yang menyebut Finder atau macOS.
 
 ## Pasang di Windows
 
 1. Unduh installer `.exe`, portable `.exe`, atau paket `.zip` dari hasil build.
-2. Jalankan installer atau portable langsung. Untuk paket zip, ekstrak dulu lalu jalankan `Muse Productive Robby.exe`.
-3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari sumber yang Robby percaya.
+2. Jalankan installer atau portable langsung. Untuk paket zip, ekstrak dulu lalu jalankan `KumpulMuse.exe`.
+3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari sumber yang kamu percaya.
 
 ## Pasang di Linux
 
 AppImage:
 
 ```bash
-chmod +x Muse-Productive-Robby-1.0.35-linux-x64.AppImage
-./Muse-Productive-Robby-1.0.35-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.35-linux-x64.AppImage
+./KumpulMuse-1.0.35-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./Muse-Productive-Robby-1.0.35-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.35-linux-x64.deb
 ```
 
 ## Login dan kalibrasi Relay Grup
@@ -68,13 +68,13 @@ sudo apt install ./Muse-Productive-Robby-1.0.35-linux-x64.deb
 2. Di akun itu, buat atau buka side chat khusus bernama **Relay Grup**. Chat ini dipakai khusus untuk pesan relay grup.
 3. Kembali ke aplikasi, klik **Kalibrasi relay**, lalu ikuti tiga langkahnya: klik kolom ketik, klik tombol kirim, dan klik satu balon balasan Muse.
 4. Ulangi login dan kalibrasi untuk Nexa, Pepper, Ziggy, dan Elsa.
-5. Buka **Grup Robby** dan kirim pesan uji pendek.
+5. Buka **Grup Tim** dan kirim pesan uji pendek.
 
 Kalibrasi menyimpan selector elemen chat untuk tiap akun. Teks balon percakapan tidak disimpan sebagai bagian dari kalibrasi.
 
 ## Cara pakai grup
 
-Tulis pesan di composer Grup Robby, lalu tekan Enter atau klik **Kirim**. Aplikasi mengantar pesan ke chat Relay Grup tiap akun yang dituju dan menunggu balasannya. Balasan yang berhasil dibaca tampil di feed dengan nama anggota pengirimnya.
+Tulis pesan di composer Grup Tim, lalu tekan Enter atau klik **Kirim**. Aplikasi mengantar pesan ke chat Relay Grup tiap akun yang dituju dan menunggu balasannya. Balasan yang berhasil dibaca tampil di feed dengan nama anggota pengirimnya.
 
 Mention mengatur siapa yang ditanya:
 
@@ -83,15 +83,15 @@ Mention mengatur siapa yang ditanya:
 - `@all` atau `@semua` menanya semua anggota.
 - Pesan tanpa mention menanya semua anggota grup.
 
-Tombol **Router** mengaktifkan penerusan balasan bermention antar anggota. Router mati secara bawaan. Nyalakan hanya bila Robby memang ingin balasan satu anggota diteruskan ke anggota lain secara berantai.
+Tombol **Router** mengaktifkan penerusan balasan bermention antar anggota. Router mati secara bawaan. Nyalakan hanya bila kamu memang ingin balasan satu anggota diteruskan ke anggota lain secara berantai.
 
 ## Mode Hub opsional
 
-Alamat hub dan token pada versi ini kosong. Mode Hub bekerja sesudah Robby memasang server hub sendiri yang kompatibel, lalu mengisi alamat dan tokennya di Pengaturan.
+Alamat hub dan token pada versi ini kosong. Mode Hub bekerja sesudah kamu memasang server hub sendiri yang kompatibel, lalu mengisi alamat dan tokennya di Pengaturan.
 
 Selama Mode Hub menyala di satu grup, feed grup membaca dan menulis ke hub. Relay tetap dipakai untuk membangunkan akun anggota supaya mereka membaca konteks grup dan membalas di hub. Grup yang Mode Hubnya mati memakai relay biasa.
 
-Jangan mengisi token hub milik orang lain. Token hub adalah kredensial server, simpan hanya di pengaturan aplikasi pada perangkat Robby.
+Jangan mengisi token hub milik orang lain. Token hub adalah kredensial server, simpan hanya di pengaturan aplikasi pada perangkatmu.
 
 ## Build dari sumber
 
@@ -125,6 +125,6 @@ Repo ini juga punya workflow GitHub Actions di `.github/workflows/build-windows-
 
 ## Asal proyek dan pemakaian
 
-Muse Productive Robby adalah port Windows dan Linux dari proyek Muse Productive versi Mac milik Pian, yang tersedia di https://github.com/pianpilova-web/Muse-Productive. Lisensi repo asal tertulis UNLICENSED. Versi Robby ini disiapkan untuk pemakaian pribadi, jadi jangan membagikan atau menjualnya tanpa izin pemilik proyek asal.
+KumpulMuse adalah port Windows dan Linux dari proyek Muse Productive versi Mac milik Pian, yang tersedia di https://github.com/pianpilova-web/Muse-Productive. Lisensi repo asal tertulis UNLICENSED. Versi ini disiapkan untuk pemakaian pribadi, jadi jangan membagikan atau menjualnya tanpa izin pemilik proyek asal.
 
 Aplikasi ini independen dan tidak berafiliasi dengan Meta. Nama Muse merujuk pada layanan akun yang dibuka pengguna di dalam aplikasi.

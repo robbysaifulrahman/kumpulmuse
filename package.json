@@ -1,8 +1,8 @@
 {
-  "name": "muse-productive-robby",
+  "name": "kumpulmuse",
   "version": "1.0.35",
-  "description": "Muse Productive Robby: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
-  "author": "Robby",
+  "description": "KumpulMuse: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
+  "author": "KumpulMuse",
   "license": "UNLICENSED",
   "private": true,
   "main": "src/main.js",
@@ -18,8 +18,8 @@
     "electron-builder": "^26.0.0"
   },
   "build": {
-    "appId": "id.robby.museproductive",
-    "productName": "Muse Productive Robby",
+    "appId": "id.kumpulmuse.app",
+    "productName": "KumpulMuse",
     "asar": true,
     "files": [
       "src/**/*",
@@ -35,12 +35,12 @@
       ],
       "category": "Network",
       "icon": "build/icon.png",
-      "artifactName": "Muse-Productive-Robby-${version}-linux-x64.${ext}",
-      "maintainer": "Robby",
+      "artifactName": "KumpulMuse-${version}-linux-x64.${ext}",
+      "maintainer": "KumpulMuse",
       "syncDesktopName": true
     },
     "deb": {
-      "packageName": "muse-productive-robby"
+      "packageName": "kumpulmuse"
     },
     "win": {
       "target": [
@@ -48,19 +48,21 @@
         "portable"
       ],
       "icon": "build/icon.ico",
-      "artifactName": "Muse-Productive-Robby-${version}-windows-x64.${ext}",
+      "artifactName": "KumpulMuse-${version}-windows-x64.${ext}",
       "signAndEditExecutable": false
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Muse-Productive-Robby-${version}-windows-x64-setup.${ext}"
+      "artifactName": "KumpulMuse-${version}-windows-x64-setup.${ext}"
     },
     "portable": {
-      "artifactName": "Muse-Productive-Robby-${version}-windows-x64-portable.${ext}"
-    }
+      "artifactName": "KumpulMuse-${version}-windows-x64-portable.${ext}"
+    },
+    "npmRebuild": false,
+    "nodeGypRebuild": false
   },
   "homepage": "https://github.com/pianpilova-web/Muse-Productive",
-  "desktopName": "id.robby.museproductive"
+  "desktopName": "id.kumpulmuse.app"
 }
