@@ -1,6 +1,6 @@
 {
   "name": "kumpulmuse",
-  "version": "1.0.35",
+  "version": "1.0.36",
   "description": "KumpulMuse: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
   "author": "KumpulMuse",
   "license": "UNLICENSED",
@@ -8,7 +8,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js",
+    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "dist:win:zip": "electron-builder --win zip --x64 --publish never"

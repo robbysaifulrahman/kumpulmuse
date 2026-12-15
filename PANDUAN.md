@@ -1,6 +1,6 @@
-# KumpulMuse 1.0.35
+# KumpulMuse 1.0.36
 
-Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan beberapa akun Muse dalam satu grup chat. Mode Relay adalah jalur utama dan tidak membutuhkan server hub.
+Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan beberapa akun Muse dan model API dalam satu grup chat. Mode Relay adalah jalur utama untuk akun Muse dan tidak membutuhkan server hub.
 
 ## Pasang di Windows
 
@@ -13,14 +13,14 @@ Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan bebe
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.35-linux-x64.AppImage
-./KumpulMuse-1.0.35-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.36-linux-x64.AppImage
+./KumpulMuse-1.0.36-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.35-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.36-linux-x64.deb
 ```
 
 ## Login dan kalibrasi
@@ -33,6 +33,16 @@ sudo apt install ./KumpulMuse-1.0.35-linux-x64.deb
 6. Buka **Grup Tim**, kirim pesan uji pendek. Tanpa mention berarti semua anggota ditanya. Mention nama berarti hanya anggota itu yang ditanya.
 
 Akun tambahan sampai total 10 bisa ditambah lokal tanpa hub. Login dan kalibrasi tetap dilakukan per akun.
+
+## Provider API dan Skill
+
+1. Buka menu Provider API, klik Tambah provider, lalu pilih preset seperti 9Router atau Ollama.
+2. Isi API key bila provider membutuhkannya, klik Tes koneksi, lalu pilih model dari daftar yang muncul.
+3. Simpan dengan pilihan masuk grup tercentang. Anggota API sekarang bisa dimention di grup.
+4. Buka menu Skill untuk upload berkas `.md` atau membuat skill manual.
+5. Pasang skill lewat tombol Atur skill pada anggota yang dituju.
+
+API key tersimpan terenkripsi di perangkat ini dan tidak ditampilkan lagi. Skill anggota API bekerja sebagai system prompt. Skill akun Muse dikirim sebagai konteks pada pesan grup pertama sesudah dipasang atau berubah.
 
 ## Mode Hub
 

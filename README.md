@@ -2,7 +2,7 @@
 
 ![KumpulMuse untuk Windows dan Linux](docs/images/banner.png)
 
-KumpulMuse mengumpulkan beberapa akun Muse dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun punya ruang dan sesi login sendiri. Di ruang grup, kamu menulis satu pesan, aplikasi mengantarnya ke akun yang dituju lewat Mode Relay, lalu balasan tiap akun tampil kembali dalam satu feed.
+KumpulMuse mengumpulkan beberapa akun Muse dan model API dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun Muse punya ruang dan sesi login sendiri. Model API masuk lewat gateway OpenAI-compatible seperti 9Router. Di ruang grup, kamu menulis satu pesan, aplikasi mengantarnya ke anggota yang dituju, lalu balasan tiap anggota tampil kembali dalam satu feed.
 
 Versi ini dibuat untuk pemakaian pribadi. Anggota awalnya Mate, Nexa, Pepper, Ziggy, dan Elsa, dengan satu grup bernama Grup Tim.
 
@@ -16,6 +16,14 @@ Ruang Grup menampilkan anggota, topik, feed percakapan, dan kolom kirim pesan. P
 
 ![Ruang Grup Tim](docs/images/ruang-grup.png)
 
+Menu Provider API berisi gateway yang terdaftar beserta model dan status API key-nya. Nama provider dan model pada gambar adalah contoh.
+
+![Menu Provider API](docs/images/provider-api.png)
+
+Menu Skill berisi instruksi Markdown yang bisa dipasang ke anggota.
+
+![Menu Skill](docs/images/skill.png)
+
 ## Fitur utama
 
 - Sampai 10 akun Muse dalam satu aplikasi, masing-masing dengan partisi sesi browser sendiri.
@@ -25,6 +33,8 @@ Ruang Grup menampilkan anggota, topik, feed percakapan, dan kolom kirim pesan. P
 - Router agen ke agen yang bisa meneruskan balasan bermention ke anggota lain, dengan batas lompatan dan antar sebagai pengaman.
 - Lampiran file, reaksi, balas kutip, titik status akun, dan panel jendela akun yang lebarnya bisa digeser.
 - Pengatur unduhan dari browser akun, lengkap dengan dialog simpan dan notifikasi selesai.
+- Provider API sebagai anggota grup, dengan preset 9Router, OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, dan Custom.
+- Skill Markdown yang bisa diupload atau dibuat manual, lalu dipasang ke akun Muse atau anggota API.
 - Mode Hub opsional untuk grup yang memakai server hub sendiri.
 
 ## Perbedaan dari versi Mac
@@ -52,14 +62,14 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.35-linux-x64.AppImage
-./KumpulMuse-1.0.35-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.36-linux-x64.AppImage
+./KumpulMuse-1.0.36-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.35-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.36-linux-x64.deb
 ```
 
 ## Login dan kalibrasi Relay Grup
@@ -84,6 +94,29 @@ Mention mengatur siapa yang ditanya:
 - Pesan tanpa mention menanya semua anggota grup.
 
 Tombol **Router** mengaktifkan penerusan balasan bermention antar anggota. Router mati secara bawaan. Nyalakan hanya bila kamu memang ingin balasan satu anggota diteruskan ke anggota lain secara berantai.
+
+## Provider API
+
+Buka menu Provider API di sidebar, lalu klik Tambah provider. Pilih preset, isi nama tampil dan base URL, tempel API key bila provider membutuhkannya, kemudian klik Tes koneksi. Aplikasi mengambil daftar model dari endpoint `/models` dan mengisikannya ke pilihan model. Model juga bisa diketik manual.
+
+Preset yang tersedia:
+
+- 9Router di `http://localhost:20128/v1`
+- OpenRouter, OpenAI, Groq, DeepSeek, dan Gemini
+- Ollama di `http://localhost:11434/v1`
+- Custom untuk endpoint OpenAI-compatible lain
+
+Centang pilihan masuk grup supaya provider langsung menjadi anggota grup tujuan. Sesudah itu anggota API bisa dimention seperti anggota lain. Pesan tanpa mention juga menanya anggota API yang aktif. Balasan anggota API yang menmention anggota lain diteruskan router bila router grup menyala.
+
+API key disimpan terenkripsi memakai penyimpanan aman sistem operasi dan tidak ditampilkan lagi sesudah disimpan. Bila enkripsi sistem tidak tersedia di perangkat itu, status provider menyebutkannya dengan jelas. Panggilan ke provider berjalan dari proses utama aplikasi dengan batas waktu 120 detik. Error provider tampil sebagai catatan sistem di feed grup.
+
+## Skill Markdown
+
+Buka menu Skill untuk upload berkas `.md` atau membuat skill manual lewat editor. Nama dan deskripsi dibaca dari frontmatter `name` dan `description` bila ada. Tanpa frontmatter, nama diambil dari judul pertama atau nama berkas. Batas isi satu skill adalah 200 KB.
+
+Pasang skill ke anggota lewat tombol Atur skill di kartu anggota, halaman Provider API, atau ruang akun. Satu anggota bisa memakai beberapa skill. Skill yang nonaktif tidak ikut dikirim.
+
+Anggota API menerima isi skill aktif sebagai system prompt pada tiap panggilan. Akun Muse menerima konteks skill di awal pesan grup pertama sesudah skill dipasang atau berubah. Tombol Kirim ulang skill di ruang akun menandai konteks itu untuk dikirim lagi pada pesan grup berikutnya.
 
 ## Mode Hub opsional
 
@@ -112,7 +145,7 @@ npm run dist:linux
 
 `dist:win` membuat installer NSIS dan portable exe. `dist:linux` membuat AppImage dan deb. Hasil build masuk ke folder `dist/`.
 
-Repo ini juga punya workflow GitHub Actions di `.github/workflows/build-windows-linux.yml`. Workflow itu memakai pemicu manual `workflow_dispatch`, jadi build berjalan sesudah dijalankan dari tab Actions. Hasilnya tersedia sebagai artefak Windows dan Linux pada run tersebut.
+Repo ini juga punya workflow GitHub Actions di `.github/workflows/build-windows-linux.yml`. Workflow itu memakai pemicu manual `workflow_dispatch`, jadi build berjalan sesudah dijalankan dari tab Actions. Hasilnya tersedia sebagai artefak Windows dan Linux pada run tersebut. Job release pada workflow yang sama menerbitkan GitHub Release mengikuti versi di `package.json`, dengan catatan dari berkas `RELEASE-NOTES-v<versi>.md`.
 
 ## Batas yang perlu diketahui
 
