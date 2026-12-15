@@ -2,7 +2,7 @@
 
 ![KumpulMuse untuk Windows dan Linux](docs/images/banner.png)
 
-KumpulMuse mengumpulkan beberapa akun Muse dan model API dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun Muse punya ruang dan sesi login sendiri. Model API masuk lewat gateway OpenAI-compatible seperti 9Router. Di ruang grup, kamu menulis satu pesan, aplikasi mengantarnya ke anggota yang dituju, lalu balasan tiap anggota tampil kembali dalam satu feed.
+KumpulMuse mengumpulkan beberapa akun Muse dan model API dalam satu aplikasi desktop untuk Windows dan Linux. Setiap akun Muse punya ruang dan sesi login sendiri. Model API masuk lewat gateway OpenAI-compatible. Di ruang grup, kamu menulis satu pesan, aplikasi mengantarnya ke anggota yang dituju, lalu balasan tiap anggota tampil kembali dalam satu feed.
 
 Versi ini dibuat untuk pemakaian pribadi. Anggota awalnya Mate, Nexa, Pepper, Ziggy, dan Elsa, dengan satu grup bernama Grup Tim.
 
@@ -33,7 +33,7 @@ Menu Skill berisi instruksi Markdown yang bisa dipasang ke anggota.
 - Router agen ke agen yang bisa meneruskan balasan bermention ke anggota lain, dengan batas lompatan dan antar sebagai pengaman.
 - Lampiran file, reaksi, balas kutip, titik status akun, dan panel jendela akun yang lebarnya bisa digeser.
 - Pengatur unduhan dari browser akun, lengkap dengan dialog simpan dan notifikasi selesai.
-- Provider API sebagai anggota grup, dengan preset 9Router, OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, dan Custom.
+- Provider API sebagai anggota grup, dengan preset OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, dan Custom.
 - Skill Markdown yang bisa diupload atau dibuat manual, lalu dipasang ke akun Muse atau anggota API.
 - Mode Hub opsional untuk grup yang memakai server hub sendiri.
 
@@ -41,7 +41,7 @@ Menu Skill berisi instruksi Markdown yang bisa dipasang ke anggota.
 
 Proyek ini berangkat dari versi Mac v1.0.34 milik Pian. Penyesuaian pada versi ini meliputi hal berikut.
 
-- Paket Windows berupa installer NSIS, portable exe, dan zip.
+- Paket Windows berupa installer NSIS dan zip.
 - Paket Linux berupa AppImage dan deb untuk Ubuntu.
 - Anggota awal diganti menjadi Mate, Nexa, Pepper, Ziggy, dan Elsa.
 - Grup awal bernama Grup Tim dengan topik Koordinasi akun Muse.
@@ -53,9 +53,11 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 
 ## Pasang di Windows
 
-1. Unduh installer `.exe`, portable `.exe`, atau paket `.zip` dari hasil build.
-2. Jalankan installer atau portable langsung. Untuk paket zip, ekstrak dulu lalu jalankan `KumpulMuse.exe`.
-3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari sumber yang kamu percaya.
+Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.37-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+
+Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
+
+Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari sumber yang kamu percaya.
 
 ## Pasang di Linux
 
@@ -101,7 +103,6 @@ Buka menu Provider API di sidebar, lalu klik Tambah provider. Pilih preset, isi 
 
 Preset yang tersedia:
 
-- 9Router di `http://localhost:20128/v1`
 - OpenRouter, OpenAI, Groq, DeepSeek, dan Gemini
 - Ollama di `http://localhost:11434/v1`
 - Custom untuk endpoint OpenAI-compatible lain
@@ -143,7 +144,7 @@ npm run dist:win
 npm run dist:linux
 ```
 
-`dist:win` membuat installer NSIS dan portable exe. `dist:linux` membuat AppImage dan deb. Hasil build masuk ke folder `dist/`.
+`dist:win` membuat installer NSIS, `dist:win:zip` membuat paket zip. `dist:linux` membuat AppImage dan deb. Hasil build masuk ke folder `dist/`.
 
 Repo ini juga punya workflow GitHub Actions di `.github/workflows/build-windows-linux.yml`. Workflow itu memakai pemicu manual `workflow_dispatch`, jadi build berjalan sesudah dijalankan dari tab Actions. Hasilnya tersedia sebagai artefak Windows dan Linux pada run tersebut. Job release pada workflow yang sama menerbitkan GitHub Release mengikuti versi di `package.json`, dengan catatan dari berkas `RELEASE-NOTES-v<versi>.md`.
 

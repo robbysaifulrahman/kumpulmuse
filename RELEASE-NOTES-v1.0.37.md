@@ -6,9 +6,8 @@ Scrollbar aplikasi sekarang tipis dan menyatu dengan tema gelapnya. Gaya yang sa
 
 Windows:
 
-- `KumpulMuse-1.0.37-windows-x64-setup.exe` untuk memasang aplikasi di Windows.
-- `KumpulMuse-1.0.37-windows-x64-portable.exe` untuk menjalankan aplikasi langsung tanpa instalasi.
-- `KumpulMuse-1.0.37-windows-x64.zip` berisi folder aplikasi. Ekstrak dulu, lalu jalankan `KumpulMuse.exe` di dalamnya.
+- `KumpulMuse-1.0.37-windows-x64-setup.exe` untuk pemasangan permanen di Windows. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+- `KumpulMuse-1.0.37-windows-x64.zip` berisi folder aplikasi untuk menjalankan tanpa pemasangan. Paket zip tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Ekstrak dulu, lalu jalankan `KumpulMuse.exe` di dalamnya.
 
 Linux:
 
@@ -21,6 +20,6 @@ Berkas `KumpulMuse-1.0.37-SHA256SUMS.txt` berisi checksum untuk memeriksa keutuh
 
 Aplikasi belum ditandatangani secara digital. Windows SmartScreen dapat menampilkan peringatan pada pembukaan pertama. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari release ini.
 
-Komputer harus menyala dan aplikasi harus terbuka agar relay bekerja. Provider lokal seperti 9Router dan Ollama juga harus jalan di komputer yang sama. Perubahan tampilan Muse dapat membuat kalibrasi relay perlu diulang.
+Komputer harus menyala dan aplikasi harus terbuka agar relay bekerja. Provider lokal seperti Ollama juga harus jalan di komputer yang sama. Perubahan tampilan Muse dapat membuat kalibrasi relay perlu diulang.
 
 Rilis ini disiapkan untuk pemakaian pribadi. Proyek asalnya adalah Muse Productive versi Mac milik Pian, dengan lisensi repo asal tertulis UNLICENSED. Jangan membagikan atau menjual rilis ini tanpa izin pemilik proyek asal.

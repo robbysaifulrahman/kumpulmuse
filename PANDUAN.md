@@ -4,9 +4,11 @@ Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan bebe
 
 ## Pasang di Windows
 
-1. Unduh berkas portable `.exe`, atau paket `.zip` lalu ekstrak isinya.
-2. Jalankan portable langsung, atau jalankan `KumpulMuse.exe` dari folder hasil ekstrak zip.
-3. Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari release repo ini dan namanya sesuai.
+Untuk pemasangan permanen, unduh `KumpulMuse-1.0.37-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+
+Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
+
+Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandatangani secara digital. Pilih **More info**, lalu **Run anyway** hanya bila berkasnya berasal dari release repo ini dan namanya sesuai.
 
 ## Pasang di Linux
 
@@ -36,7 +38,7 @@ Akun tambahan sampai total 10 bisa ditambah lokal tanpa hub. Login dan kalibrasi
 
 ## Provider API dan Skill
 
-1. Buka menu Provider API, klik Tambah provider, lalu pilih preset seperti 9Router atau Ollama.
+1. Buka menu Provider API, klik Tambah provider, lalu pilih preset seperti OpenRouter atau Ollama, atau Custom untuk endpoint OpenAI-compatible lain.
 2. Isi API key bila provider membutuhkannya, klik Tes koneksi, lalu pilih model dari daftar yang muncul.
 3. Simpan dengan pilihan masuk grup tercentang. Anggota API sekarang bisa dimention di grup.
 4. Buka menu Skill untuk upload berkas `.md` atau membuat skill manual.

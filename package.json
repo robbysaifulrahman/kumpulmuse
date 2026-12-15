@@ -8,9 +8,9 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js",
+    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
-    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:win:zip": "electron-builder --win zip --x64 --publish never"
   },
   "devDependencies": {
@@ -44,8 +44,7 @@
     },
     "win": {
       "target": [
-        "nsis",
-        "portable"
+        "nsis"
       ],
       "icon": "build/icon.ico",
       "artifactName": "KumpulMuse-${version}-windows-x64.${ext}",
@@ -55,10 +54,13 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "KumpulMuse-${version}-windows-x64-setup.${ext}"
-    },
-    "portable": {
-      "artifactName": "KumpulMuse-${version}-windows-x64-portable.${ext}"
+      "artifactName": "KumpulMuse-${version}-windows-x64-setup.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KumpulMuse",
+      "uninstallDisplayName": "KumpulMuse",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
     },
     "npmRebuild": false,
     "nodeGypRebuild": false
