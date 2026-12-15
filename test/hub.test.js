@@ -6,13 +6,13 @@
  * (perintah pemilik: yang sudah bisa jangan diobrak-abrik):
  * grup yang saklar Hub-nya menyala menjadi jendela hub tim
  * (feed membaca hub via polling since, kirim = POST non-
- * blocking sebagai robby, relay mati di grup itu). Uji ini
+ * blocking sebagai bos, relay mati di grup itu). Uji ini
  * membuktikan:
  * 1. Helper murni hub (diekstrak dari blok berpenanda di
  *    app.js, dijalankan di vm): pemetaan nama grup -> slug
  *    channel (tiga grup tetap + aturan slug umum), pencocokan
  *    slug pengirim -> anggota aplikasi, nama tampil pengirim
- *    (robby = Bos, anggota, fallback senderName), logika
+ *    (bos = Bos, anggota, fallback senderName), logika
  *    polling/since (gabung tanpa dobel, urut naik, lastId
  *    maju, pesan optimistis ber-id negatif tidak ikut),
  *    pembangunan jalur query pesan, dan penyamaran token
@@ -54,11 +54,11 @@ const {
   hubGabungPesan, hubPathMessages, hubPesanBangun, hubTokenTersamar
 } = ctx.__hub;
 
-assert.strictEqual(HUB_URL_BAWAAN, '', 'alamat hub bawaan kosong sampai Robby memasang server sendiri');
+assert.strictEqual(HUB_URL_BAWAAN, '', 'alamat hub bawaan kosong sampai Bos memasang server sendiri');
 assert.strictEqual(HUB_POLL_MS, 5000, 'ritme polling = ±5 detik');
 
 // Pemetaan channel: tiga grup yang sudah disediakan pemilik.
-assert.strictEqual(hubSlugChannel('Grup Robby'), 'grup-robby');
+assert.strictEqual(hubSlugChannel('Grup Tim'), 'grup-tim');
 assert.strictEqual(hubSlugChannel('Grup Produksi'), 'grup-produksi');
 // Ternormalisasi: huruf besar/kecil + spasi berlebih tidak mengubah hasil.
 assert.strictEqual(hubSlugChannel('  grup   PRODUKSI '), 'grup-produksi');
@@ -81,12 +81,12 @@ assert.strictEqual(hubCariAnggota('luna-maya', MEMBERS).name, 'Luna Maya', 'slug
 assert.strictEqual(hubCariAnggota('budi', MEMBERS), null, 'slug tak dikenal = null');
 assert.strictEqual(hubCariAnggota('', MEMBERS), null);
 
-// Nama tampil pengirim: robby = nama Bos dari data aplikasi.
-assert.strictEqual(hubNamaTampil({ sender: 'robby', senderName: 'Robby' }, MEMBERS, 'Robby'), 'Robby', 'pesan pemilik tampil sebagai Robby');
-assert.strictEqual(hubNamaTampil({ sender: 'robby' }, MEMBERS, 'Robby Septian'), 'Robby Septian', 'nama tampil Bos mengikuti data aplikasi');
-assert.strictEqual(hubNamaTampil({ sender: 'mika', senderName: 'Mika Tambayong' }, MEMBERS, 'Robby'), 'Mika Tambayong', 'anggota cocok memakai nama tampil aplikasi');
-assert.strictEqual(hubNamaTampil({ sender: 'asing', senderName: 'Orang Asing' }, MEMBERS, 'Robby'), 'Orang Asing', 'tak cocok -> senderName dari hub');
-assert.strictEqual(hubNamaTampil({ sender: 'asing' }, MEMBERS, 'Robby'), 'asing', 'tak ada senderName -> slug mentah');
+// Nama tampil pengirim: bos = nama Bos dari data aplikasi.
+assert.strictEqual(hubNamaTampil({ sender: 'bos', senderName: 'Bos' }, MEMBERS, 'Bos'), 'Bos', 'pesan pemilik tampil sebagai Bos');
+assert.strictEqual(hubNamaTampil({ sender: 'bos' }, MEMBERS, 'Nama Bos Contoh'), 'Nama Bos Contoh', 'nama tampil Bos mengikuti data aplikasi');
+assert.strictEqual(hubNamaTampil({ sender: 'mika', senderName: 'Mika Tambayong' }, MEMBERS, 'Bos'), 'Mika Tambayong', 'anggota cocok memakai nama tampil aplikasi');
+assert.strictEqual(hubNamaTampil({ sender: 'asing', senderName: 'Orang Asing' }, MEMBERS, 'Bos'), 'Orang Asing', 'tak cocok -> senderName dari hub');
+assert.strictEqual(hubNamaTampil({ sender: 'asing' }, MEMBERS, 'Bos'), 'asing', 'tak ada senderName -> slug mentah');
 
 // Logika polling/since: muat penuh (since=0) lalu tambahan
 // bertahap — tidak ada dobel, urutan naik, lastId selalu id
@@ -122,17 +122,17 @@ assert.strictEqual(hubPathMessages('grup-produksi', 42), '/messages?channel=grup
 assert.strictEqual(hubPathMessages('a b', 7), '/messages?channel=a%20b&since=7', 'channel di-encode');
 
 // Format pesan ANTAR-BANGUN: pola PERSIS perintah pemilik —
-// label "[Hub — dari Robby]" + isi pesan, baris perintah baca
+// label "[Hub — dari Bos]" + isi pesan, baris perintah baca
 // transkrip channel-nya, dan perintah membalas DI HUB.
 assert.strictEqual(
   hubPesanBangun('Halo semua, cek hub ya.', 'grup-produksi'),
-  '[Hub — dari Robby] Halo semua, cek hub ya.\nBaca transkrip hub channel grup-produksi buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
+  '[Hub — dari Bos] Halo semua, cek hub ya.\nBaca transkrip hub channel grup-produksi buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
   'format antar-bangun harus persis pola pemilik');
 assert.strictEqual(
-  hubPesanBangun('Mulai episode baru.', hubSlugChannel('Grup Robby')),
-  '[Hub — dari Robby] Mulai episode baru.\nBaca transkrip hub channel grup-robby buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
+  hubPesanBangun('Mulai episode baru.', hubSlugChannel('Grup Tim')),
+  '[Hub — dari Bos] Mulai episode baru.\nBaca transkrip hub channel grup-tim buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
   'antar-bangun memakai pemetaan slug yang sama dengan feed hub');
-assert.ok(hubPesanBangun('', 'grup-produksi').startsWith('[Hub — dari Robby] '), 'isi kosong tetap berlabel');
+assert.ok(hubPesanBangun('', 'grup-produksi').startsWith('[Hub — dari Bos] '), 'isi kosong tetap berlabel');
 
 // Penyamaran token: token penuh TIDAK PERNAH tampil.
 {
@@ -210,4 +210,4 @@ assert.ok(!appJs.includes('.tokens-live'), 'app.js tidak boleh membaca berkas to
   assert.ok(!src.includes('hubMode') && !src.includes('workers.dev'), 'berkas terlindung #' + i + ' tidak boleh memuat logika hub');
 });
 
-console.log('SEMUA TES HUB LOLOS: pemetaan channel (slug umum + normalisasi + nama kosong aman, tanpa channel bawaan Pian); slug pengirim -> anggota aplikasi (nama depan / nama lengkap terslug / tak dikenal null); nama tampil (robby = Bos dari data aplikasi, anggota dari aplikasi, fallback senderName/slug); polling since (muat penuh urut, tambahan ekor, tumpang tindih tanpa dobel, lastId tidak mundur, pesan optimistis id negatif tidak tercampur, kosong -> lastId 0); jalur query ter-encode; format antar-bangun persis pola pemilik + slug yang sama; samaran token tidak membocorkan badan token; pemasangan (saklar per grup bawaan mati persis g.hubMode === true, cabang kirim hub sebelum relayBusy, feed/composer bercabang, polling init ±5 detik, token hanya dari settings, nol token tertanam, berkas terlindung bebas logika hub); antar-bangun (dipanggil kirimGrupHub, sendWithRetry tanpa waitReply, anggota belum terkalibrasi/belum terkunci dilewati, relayBusy menahan).');
+console.log('SEMUA TES HUB LOLOS: pemetaan channel (slug umum + normalisasi + nama kosong aman, tanpa channel bawaan Pian); slug pengirim -> anggota aplikasi (nama depan / nama lengkap terslug / tak dikenal null); nama tampil (bos = Bos dari data aplikasi, anggota dari aplikasi, fallback senderName/slug); polling since (muat penuh urut, tambahan ekor, tumpang tindih tanpa dobel, lastId tidak mundur, pesan optimistis id negatif tidak tercampur, kosong -> lastId 0); jalur query ter-encode; format antar-bangun persis pola pemilik + slug yang sama; samaran token tidak membocorkan badan token; pemasangan (saklar per grup bawaan mati persis g.hubMode === true, cabang kirim hub sebelum relayBusy, feed/composer bercabang, polling init ±5 detik, token hanya dari settings, nol token tertanam, berkas terlindung bebas logika hub); antar-bangun (dipanggil kirimGrupHub, sendWithRetry tanpa waitReply, anggota belum terkalibrasi/belum terkunci dilewati, relayBusy menahan).');

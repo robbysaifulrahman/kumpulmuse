@@ -16,12 +16,12 @@
  *    lengkap, slug tak dikenal diabaikan); pemetaan slug
  *    pengirim -> nama tampil di label bel persis pola;
  *    idempoten (id sudah diproses -> tidak membel lagi);
- *    pesan robby -> BUKAN bel (jalurnya antar-bangun lama);
- *    tanpa mention -> tidak membel; @robby/@mate/diri
+ *    pesan bos -> BUKAN bel (jalurnya antar-bangun lama);
+ *    tanpa mention -> tidak membel; @bos/@mate/diri
  *    sendiri tidak pernah dibel; pengirim mate BOLEH
  *    membel anggota lain (skenario lapangan).
  * 2. Regresi formatter: hubPesanBangun 1.0.25 tetap persis
- *    (kini mendelegasikan ke hubPesanBel('Robby', …)).
+ *    (kini mendelegasikan ke hubPesanBel('Bos', …)).
  * 3. Kewajiban sumber mesin bel: tersambung ke sinkron +
  *    polling, idempoten persisten di g.hubBelIds + save(),
  *    muat awal hanya menandai (lastIdSebelum > 0 syarat
@@ -39,7 +39,7 @@
  *    sendiri menandai paksaBawah, jalur relay menyembunyi-
  *    kan pil.
  * 5. ATURAN @ ANTAR-BANGUN (amendemen 2, masuk build yang
- *    sama): hubSasaranBangun — pesan Robby ber-mention ->
+ *    sama): hubSasaranBangun — pesan Bos ber-mention ->
  *    HANYA anggota yang disebut yang dibangunkan; tanpa
  *    mention -> semua anggota (perilaku 1.0.25); mention
  *    @mate diabaikan sebagai sasaran tapi tetap
@@ -59,7 +59,7 @@
  *    di hubDeteksiBel + hubBangunkan.
  * 8. @ALL (1.0.27): hubAdaMentionAll (token persis 'all'/
  *    'semua'; "@allow" tidak kena) — anggota -> semua
- *    anggota lain, Robby -> semua anggota grup, entri
+ *    anggota lain, Bos -> semua anggota grup, entri
  *    "all — semua anggota" di saran mention composer.
  * 9. PANEL LEBIH LEBAR (1.0.27): panelLebarMaks =
  *    min(1100, 55% lebar jendela), minimum tetap 260;
@@ -142,8 +142,8 @@ assert.deepStrictEqual(
 
 // Pesan PIAN bukan bel — jalurnya antar-bangun 1.0.25.
 assert.deepStrictEqual(
-  namaSasaran({ id: 35, sender: 'robby', body: '@luna @mika cek hub' }),
-  [], 'pesan robby tidak memicu bel-anggota walau ber-mention');
+  namaSasaran({ id: 35, sender: 'bos', body: '@luna @mika cek hub' }),
+  [], 'pesan bos tidak memicu bel-anggota walau ber-mention');
 
 // Idempoten: id yang sudah diproses tidak pernah membel dua kali.
 assert.deepStrictEqual(
@@ -153,10 +153,10 @@ assert.deepStrictEqual(
   namaSasaran({ id: 36, sender: 'luna', body: '@mika lagi' }, [30, 35]),
   ['Mika Tambayong'], 'id lain tetap membel walau daftar sudahDibel terisi');
 
-// Sasaran terlarang: @robby, @mate, dan diri sendiri.
+// Sasaran terlarang: @bos, @mate, dan diri sendiri.
 assert.deepStrictEqual(
-  namaSasaran({ id: 37, sender: 'luna', body: '@robby lapor beb' }),
-  [], '@robby tidak dibel (pemilik tidak punya chat relay)');
+  namaSasaran({ id: 37, sender: 'luna', body: '@bos lapor beb' }),
+  [], '@bos tidak dibel (pemilik tidak punya chat relay)');
 assert.deepStrictEqual(
   namaSasaran({ id: 38, sender: 'luna', body: '@mate menurutmu gimana?' }),
   [], '@mate tidak dibel (akun pemilik sendiri di aplikasi ini)');
@@ -180,20 +180,20 @@ assert.deepStrictEqual(namaSasaran({ id: 41, sender: 'luna' }), [], 'tanpa badan
 // isi = pesan anggota itu persis, ekor = perintah pola sama.
 {
   const msg = { id: 30, sender: 'luna', senderName: 'Luna Maya', body: '@mika tolong tantangin angka ini' };
-  const nama = hubNamaTampil(msg, MEMBERS, 'Robby');
+  const nama = hubNamaTampil(msg, MEMBERS, 'Bos');
   assert.strictEqual(nama, 'Luna Maya', 'slug pengirim dipetakan ke nama tampil aplikasi');
   assert.strictEqual(
     hubPesanBel(nama, msg.body, 'grup-produksi'),
     '[Hub — dari Luna Maya] @mika tolong tantangin angka ini\nBaca transkrip hub channel grup-produksi buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
     'format bel harus persis pola antar-bangun dengan label pengirim anggota');
 }
-// Regresi 1.0.25: antar-bangun Robby tidak berubah satu huruf pun.
+// Regresi 1.0.25: antar-bangun Bos tidak berubah satu huruf pun.
 assert.strictEqual(
   hubPesanBangun('Halo semua, cek hub ya.', 'grup-produksi'),
-  '[Hub — dari Robby] Halo semua, cek hub ya.\nBaca transkrip hub channel grup-produksi buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
+  '[Hub — dari Bos] Halo semua, cek hub ya.\nBaca transkrip hub channel grup-produksi buat konteks lengkapnya, lalu balas DI HUB (bukan di chat ini).',
   'hubPesanBangun 1.0.25 tetap persis sesudah delegasi ke hubPesanBel');
 assert.strictEqual(
-  hubPesanBel('Robby', 'Halo semua, cek hub ya.', 'grup-produksi'),
+  hubPesanBel('Bos', 'Halo semua, cek hub ya.', 'grup-produksi'),
   hubPesanBangun('Halo semua, cek hub ya.', 'grup-produksi'),
   'satu formatter untuk bel dan antar-bangun');
 
@@ -247,7 +247,7 @@ assert.ok(appJs.includes('const hubBelAntrean = [];'), 'antrean bel harus ada');
 // Mesin bel tidak menyentuh jalur kirim pemilik: antar-bangun
 // tetap dipanggil kirimGrupHub (1.0.29: teksnya isiBel = isi
 // pesan + tautan lampiran, dipanggil sesudah POST hub).
-assert.ok(appJs.includes('hubBangunkan(g, isiBel, penulisAsal);'), 'antar-bangun kiriman Robby tetap utuh (1.0.30: + penulis asal balasan)');
+assert.ok(appJs.includes('hubBangunkan(g, isiBel, penulisAsal);'), 'antar-bangun kiriman Bos tetap utuh (1.0.30: + penulis asal balasan)');
 
 // Berkas terlindung tetap bebas logika hub/bel.
 [relayJs, mainJs, preloadJs, storeJs].forEach((src, i) => {
@@ -415,7 +415,7 @@ assert.ok(appJs.includes('async function hubMuatRiwayatAwal('), 'hubMuatRiwayatA
 assert.strictEqual(hubKonfirmasiKosong('Siap @luna', MEMBERS), true, '"Siap @luna" = konfirmasi kosong');
 assert.strictEqual(hubKonfirmasiKosong('Siap @ariel 😄', MEMBERS), true, '"Siap @ariel 😄" = konfirmasi kosong (emoji dibuang)');
 assert.strictEqual(hubKonfirmasiKosong('Hadir.', MEMBERS), true, '"Hadir." = konfirmasi kosong');
-assert.strictEqual(hubKonfirmasiKosong('Siap, @robby. Tes diterima.', MEMBERS), true, '"Siap, @robby. Tes diterima." = konfirmasi kosong');
+assert.strictEqual(hubKonfirmasiKosong('Siap, @bos. Tes diterima.', MEMBERS), true, '"Siap, @bos. Tes diterima." = konfirmasi kosong');
 assert.strictEqual(hubKonfirmasiKosong('Siap @Luna Maya', MEMBERS), true, 'mention nama tampil lengkap ikut dibuang');
 assert.strictEqual(hubKonfirmasiKosong('oke siap aman', MEMBERS), true, 'tiga kata konfirmasi tanpa mention = kosong');
 assert.strictEqual(hubKonfirmasiKosong('Siap @all', MEMBERS), true, '"Siap @all" tetap konfirmasi kosong — @all tidak menyelamatkannya');
@@ -439,7 +439,7 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(
   namaSasaran({ id: 52, sender: 'ariel', body: 'Siap @luna, ini angka singkong dari BPS' }),
   ['Luna Maya'], 'pesan berisi yang diawali "Siap" tetap membel normal');
-// Kewajiban sumber: antar-bangun Robby juga melewati detektor.
+// Kewajiban sumber: antar-bangun Bos juga melewati detektor.
 {
   const awalB = appJs.indexOf('function hubBangunkan(');
   const akhirB = appJs.indexOf('async function hubBelPompa(', awalB);
@@ -516,4 +516,4 @@ assert.deepStrictEqual(
   assert.ok(appJs.includes('return panelKlemLebar(state && state.settings ? state.settings.panelWidth : NaN);'), 'panelLebarTersimpan harus lewat panelKlemLebar');
 }
 
-console.log('SEMUA TES BEL LOLOS: deteksi mention anggota (satu/banyak/dobel-satu/slug lengkap/asing diabaikan); idempoten per id persisten; pesan robby bukan bel; tanpa mention tidak membel; @robby/@mate/diri-sendiri tidak dibel; pengirim mate membel anggota lain; formatter bel persis pola (label nama tampil pengirim) + regresi antar-bangun 1.0.25 utuh; mesin (tersambung ke sinkron dengan syarat lastIdSebelum > 0, muat awal hanya menandai, antrean pompa + jeda 1,5 dtk global/4 dtk per akun, tahan saat relayBusy, hubAntarBangun tanpa waitReply, nol tulis ke hub, anggota belum terkalibrasi/belum terkunci dilewati, berkas terlindung bersih); scroll feed hub (keputusan murni: dekat dasar/paksa/render pertama -> bawah, di atas + pesan baru -> tahan + pil, di atas tanpa pesan baru -> tetap; renderHubFeed mengukur sebelum render + pil terpasang/terikat + kiriman sendiri paksaBawah + jalur relay menyembunyikan pil); aturan @ antar-bangun (ber-mention -> hanya sasaran yang disebut, tanpa mention -> semua anggota, @mate diabaikan sebagai sasaran tanpa menjatuhkan ke siaran); paging riwayat hub (jadwal probe since eksponensial + penyempitan biner teruji simulasi, muat awal ambil-penuh-dulu + fallback ekor + tanda terpotong + kartu jujur di feed). konfirmasi kosong 1.0.27 (detektor murni: positif ’Siap @luna’/’Siap @ariel 😄’/’Hadir.’/’Siap, @robby. Tes diterima.’, negatif berisi pertanyaan/tugas/angka/kalimat materi; terpasang di hubDeteksiBel + hubBangunkan; pesan berisi tetap membel); @all 1.0.27 (token persis all/semua, ’@allow’ tidak kena; anggota -> semua anggota lain kecuali pengirim + mate, Robby -> semua anggota grup menimpa mention biasa, entri ’all — semua anggota’ di saran composer); panel lebih lebar 1.0.27 (panelLebarMaks = min(1100, 55% lebar jendela), min tetap 260, panelKlemLebar menghormati nilai lama + dipakai seretan dan panelLebarTersimpan).');
+console.log('SEMUA TES BEL LOLOS: deteksi mention anggota (satu/banyak/dobel-satu/slug lengkap/asing diabaikan); idempoten per id persisten; pesan bos bukan bel; tanpa mention tidak membel; @bos/@mate/diri-sendiri tidak dibel; pengirim mate membel anggota lain; formatter bel persis pola (label nama tampil pengirim) + regresi antar-bangun 1.0.25 utuh; mesin (tersambung ke sinkron dengan syarat lastIdSebelum > 0, muat awal hanya menandai, antrean pompa + jeda 1,5 dtk global/4 dtk per akun, tahan saat relayBusy, hubAntarBangun tanpa waitReply, nol tulis ke hub, anggota belum terkalibrasi/belum terkunci dilewati, berkas terlindung bersih); scroll feed hub (keputusan murni: dekat dasar/paksa/render pertama -> bawah, di atas + pesan baru -> tahan + pil, di atas tanpa pesan baru -> tetap; renderHubFeed mengukur sebelum render + pil terpasang/terikat + kiriman sendiri paksaBawah + jalur relay menyembunyikan pil); aturan @ antar-bangun (ber-mention -> hanya sasaran yang disebut, tanpa mention -> semua anggota, @mate diabaikan sebagai sasaran tanpa menjatuhkan ke siaran); paging riwayat hub (jadwal probe since eksponensial + penyempitan biner teruji simulasi, muat awal ambil-penuh-dulu + fallback ekor + tanda terpotong + kartu jujur di feed). konfirmasi kosong 1.0.27 (detektor murni: positif ’Siap @luna’/’Siap @ariel 😄’/’Hadir.’/’Siap, @bos. Tes diterima.’, negatif berisi pertanyaan/tugas/angka/kalimat materi; terpasang di hubDeteksiBel + hubBangunkan; pesan berisi tetap membel); @all 1.0.27 (token persis all/semua, ’@allow’ tidak kena; anggota -> semua anggota lain kecuali pengirim + mate, Bos -> semua anggota grup menimpa mention biasa, entri ’all — semua anggota’ di saran composer); panel lebih lebar 1.0.27 (panelLebarMaks = min(1100, 55% lebar jendela), min tetap 260, panelKlemLebar menghormati nilai lama + dipakai seretan dan panelLebarTersimpan).');

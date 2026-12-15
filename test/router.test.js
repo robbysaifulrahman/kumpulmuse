@@ -64,9 +64,9 @@ assert.strictEqual(ROUTER_UMUR_MAKS_MS, 15 * 60 * 1000, 'batas umur rantai bawaa
 // Label pengirim: bentuk persis desain 1.3 untuk pesan Bos dan
 // pesan agen — keduanya "[<nama grup> — dari <pengirim>]".
 assert.strictEqual(
-  routerLabelPesan('Grup Produksi', 'Robby', 'Halo semua, mulai ya.'),
-  '[Grup Produksi — dari Robby]\nHalo semua, mulai ya.',
-  'label pesan Bos harus "[Grup Produksi — dari Robby]" + isi persis');
+  routerLabelPesan('Grup Produksi', 'Bos', 'Halo semua, mulai ya.'),
+  '[Grup Produksi — dari Bos]\nHalo semua, mulai ya.',
+  'label pesan Bos harus "[Grup Produksi — dari Bos]" + isi persis');
 assert.strictEqual(
   routerLabelPesan('Grup Produksi', 'Luna Maya', 'Mika, cek angkanya ya.'),
   '[Grup Produksi — dari Luna Maya]\nMika, cek angkanya ya.',
@@ -91,8 +91,8 @@ assert.deepStrictEqual(routerScanMentions('Setuju, lanjutkan saja.', MEMBERS, 1)
 assert.deepStrictEqual(routerScanMentions('@Luna Maya aku sendiri yang ngomong.', MEMBERS, 1), [], '@ pada pengirim sendiri diabaikan');
 // Nama tak dikenal diabaikan.
 assert.deepStrictEqual(routerScanMentions('@Budi Santoso gimana menurutmu?', MEMBERS, 1), [], 'nama di luar grup tidak pernah ter-route');
-// @Bos/@Robby bukan anggota grup: tidak ter-route (lantai terbuka).
-assert.deepStrictEqual(routerScanMentions('@Robby ini butuh keputusan Bos.', MEMBERS, 1), [], '@Robby tidak ter-route — bola di tangan Bos');
+// @Bos/@bos bukan anggota grup: tidak ter-route (lantai terbuka).
+assert.deepStrictEqual(routerScanMentions('@bos ini butuh keputusan Bos.', MEMBERS, 1), [], '@bos tidak ter-route — bola di tangan Bos');
 // Nama depan saja cukup (aturan yang sama dengan pesan Bos).
 assert.deepStrictEqual(
   namaDari(routerScanMentions('@Dian, suaranya tolong dicek.', MEMBERS, 2)),
@@ -238,7 +238,7 @@ assert.ok(appJs.includes('await jalankanRantaiRouter(g, allMembers, repliesByMem
 
 // Label pesan Bos HANYA saat router menyala; mati = teks persis.
 assert.ok(
-  appJs.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Robby', relayText) : relayText;"),
+  appJs.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;"),
   'teks antar ronde utama: berlabel hanya bila router grup menyala, selain itu relayText persis 1.0.22');
 
 // Router NYALA menahan ronde diskusi; MATI memanggilnya persis
@@ -276,4 +276,4 @@ assert.ok(appJs.includes('function renderRouterToggle('), 'label saklar + visibi
   assert.ok(!relayJs.includes(tok), 'relay.js TIDAK BOLEH memuat token buangan: ' + tok);
 });
 
-console.log('SEMUA TES ROUTER LOLOS: label pengirim Bos vs agen persis desain 1.3 + ekor konteks rantai; pindai @ router (satu/banyak target, nama depan, tanpa target = kosong, @ diri sendiri + nama tak dikenal + @Robby diabaikan); mesin keadaan rantai (lompatan berhenti di 6, antar total berhenti di 12 dengan fan-out terpotong kuota, umur 15 menit, pengulangan >= 90%, ping-pong 2 siklus, pembatalan menolak antar berikutnya, idempoten per anggota+teks, catatan penutup berbeda untuk 8 sebab); pemasangan app.js (label hanya saat router nyala, diskusi tertahan saat nyala dan utuh persis 1.0.22 saat mati, jeda 1,5/4 detik, saklar per grup + tombol ⏹ terikat, token buangan 1.0.17–1.0.19 + 1.0.23 absen).');
+console.log('SEMUA TES ROUTER LOLOS: label pengirim Bos vs agen persis desain 1.3 + ekor konteks rantai; pindai @ router (satu/banyak target, nama depan, tanpa target = kosong, @ diri sendiri + nama tak dikenal + @bos diabaikan); mesin keadaan rantai (lompatan berhenti di 6, antar total berhenti di 12 dengan fan-out terpotong kuota, umur 15 menit, pengulangan >= 90%, ping-pong 2 siklus, pembatalan menolak antar berikutnya, idempoten per anggota+teks, catatan penutup berbeda untuk 8 sebab); pemasangan app.js (label hanya saat router nyala, diskusi tertahan saat nyala dan utuh persis 1.0.22 saat mati, jeda 1,5/4 detik, saklar per grup + tombol ⏹ terikat, token buangan 1.0.17–1.0.19 + 1.0.23 absen).');

@@ -18,7 +18,7 @@
  *    (tambah/lepas/entri kosong hilang/daftar baru);
  *    gabung reaksi server -> peta feed.
  * 2. Pemetaan balas -> target bel: hubTargetBelBalasan
- *    (penulis anggota -> [anggota]; asal robby/mate/
+ *    (penulis anggota -> [anggota]; asal bos/mate/
  *    diri sendiri/tak dikenal/id tak cocok -> []), union
  *    di hubDeteksiBel (balasan tanpa mention tetap membel
  *    penulis asal; balasan + mention = gabungan tanpa
@@ -94,64 +94,64 @@ assert.strictEqual(hubCariPesan(null, 10), null);
 
 // Strip kutipan.
 {
-  const strip = hubStripKutipanHtml({ id: 12, sender: 'mika', body: 'x', replyTo: 10 }, DAFTAR[0], MEMBERS, 'Robby');
+  const strip = hubStripKutipanHtml({ id: 12, sender: 'mika', body: 'x', replyTo: 10 }, DAFTAR[0], MEMBERS, 'Bos');
   assert.ok(strip.includes('data-lompat="10"'), 'strip membawa target lompatan');
   assert.ok(strip.includes('Luna Maya') && strip.includes('>A<') || strip.includes(' A<'), 'strip memuat nama + potongan asal');
   const stripLampiran = hubStripKutipanHtml(
     { id: 13, replyTo: 20 },
-    { id: 20, sender: 'robby', body: '', attachment: { name: 'still.png' } },
-    MEMBERS, 'Robby'
+    { id: 20, sender: 'bos', body: '', attachment: { name: 'still.png' } },
+    MEMBERS, 'Bos'
   );
-  assert.ok(stripLampiran.includes('Robby') && stripLampiran.includes('[Lampiran: still.png]'), 'asal lampiran tampil sebagai keterangan lampiran');
-  const stripHilang = hubStripKutipanHtml({ id: 14, replyTo: 77 }, null, MEMBERS, 'Robby');
+  assert.ok(stripLampiran.includes('Bos') && stripLampiran.includes('[Lampiran: still.png]'), 'asal lampiran tampil sebagai keterangan lampiran');
+  const stripHilang = hubStripKutipanHtml({ id: 14, replyTo: 77 }, null, MEMBERS, 'Bos');
   assert.ok(stripHilang.includes('tidak tampil di feed ini'), 'asal hilang -> strip jujur');
-  assert.strictEqual(hubStripKutipanHtml({ id: 15, body: 'biasa' }, null, MEMBERS, 'Robby'), '', 'bukan balasan -> tanpa strip');
-  const stripJahat = hubStripKutipanHtml({ id: 16, replyTo: 10 }, { id: 10, sender: 'luna', body: '<b>tebal</b>' }, MEMBERS, 'Robby');
+  assert.strictEqual(hubStripKutipanHtml({ id: 15, body: 'biasa' }, null, MEMBERS, 'Bos'), '', 'bukan balasan -> tanpa strip');
+  const stripJahat = hubStripKutipanHtml({ id: 16, replyTo: 10 }, { id: 10, sender: 'luna', body: '<b>tebal</b>' }, MEMBERS, 'Bos');
   assert.ok(!stripJahat.includes('<b>tebal</b>'), 'isi asal ter-escape');
 }
 
 // Chip reaksi.
 {
   const reaksi = [
-    { emoji: '👍', members: ['robby', 'luna'] },
+    { emoji: '👍', members: ['bos', 'luna'] },
     { emoji: '😂', members: ['mika'] },
     { emoji: '❤️', members: [] }
   ];
-  const htmlChip = hubReaksiHtml(reaksi, MEMBERS, 'Robby', 'robby');
+  const htmlChip = hubReaksiHtml(reaksi, MEMBERS, 'Bos', 'bos');
   assert.ok(htmlChip.includes('👍 2') && htmlChip.includes('😂 1'), 'chip memuat emoji + jumlah');
   assert.ok(!htmlChip.includes('❤️'), 'entri kosong tidak tampil');
   assert.ok(htmlChip.includes('hub-reaksi-chip saya'), 'reaksi saya berclass saya');
-  assert.ok(htmlChip.includes('title="Robby, Luna Maya"'), 'judul chip = nama para pemberi (robby -> nama pemilik)');
-  assert.strictEqual(hubReaksiHtml([], MEMBERS, 'Robby', 'robby'), '', 'tanpa reaksi -> kosong');
-  assert.strictEqual(hubReaksiHtml(null, MEMBERS, 'Robby', 'robby'), '');
+  assert.ok(htmlChip.includes('title="Bos, Luna Maya"'), 'judul chip = nama para pemberi (bos -> nama pemilik)');
+  assert.strictEqual(hubReaksiHtml([], MEMBERS, 'Bos', 'bos'), '', 'tanpa reaksi -> kosong');
+  assert.strictEqual(hubReaksiHtml(null, MEMBERS, 'Bos', 'bos'), '');
 }
 
 // Toggle reaksi lokal (optimistis).
 {
   const awal = [{ emoji: '👍', members: ['luna'] }];
-  const tambah = hubToggleReaksiLokal(awal, '👍', 'robby');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(tambah)), [{ emoji: '👍', members: ['luna', 'robby'] }], 'belum ada -> ditambah di urutan akhir');
+  const tambah = hubToggleReaksiLokal(awal, '👍', 'bos');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(tambah)), [{ emoji: '👍', members: ['luna', 'bos'] }], 'belum ada -> ditambah di urutan akhir');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(awal)), [{ emoji: '👍', members: ['luna'] }], 'daftar asal tidak berubah (hasil = daftar baru)');
-  const lepas = hubToggleReaksiLokal(tambah, '👍', 'robby');
+  const lepas = hubToggleReaksiLokal(tambah, '👍', 'bos');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(lepas)), [{ emoji: '👍', members: ['luna'] }], 'sudah ada -> dilepas');
   const habis = hubToggleReaksiLokal(lepas, '👍', 'luna');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(habis)), [], 'entri yang kosong hilang');
-  const emojiBaru = hubToggleReaksiLokal(awal, '🙏', 'robby');
+  const emojiBaru = hubToggleReaksiLokal(awal, '🙏', 'bos');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(emojiBaru)),
-    [{ emoji: '👍', members: ['luna'] }, { emoji: '🙏', members: ['robby'] }], 'emoji baru ditambah sebagai entri baru');
+    [{ emoji: '👍', members: ['luna'] }, { emoji: '🙏', members: ['bos'] }], 'emoji baru ditambah sebagai entri baru');
 }
 
 // Gabung reaksi server -> peta feed.
 {
   const peta = hubGabungReaksi([
     { messageId: 10, emoji: '👍', members: ['luna'] },
-    { messageId: 10, emoji: '😂', members: ['mika', 'robby'] },
+    { messageId: 10, emoji: '😂', members: ['mika', 'bos'] },
     { messageId: 11, emoji: '👍', members: ['dian'] },
     { messageId: 'x', emoji: '👍', members: [] },
     null
   ]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(peta)), {
-    10: [{ emoji: '👍', members: ['luna'] }, { emoji: '😂', members: ['mika', 'robby'] }],
+    10: [{ emoji: '👍', members: ['luna'] }, { emoji: '😂', members: ['mika', 'bos'] }],
     11: [{ emoji: '👍', members: ['dian'] }]
   }, 'peta per id pesan; entri rusak dibuang');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(hubGabungReaksi(null))), {});
@@ -159,13 +159,13 @@ assert.strictEqual(hubCariPesan(null, 10), null);
 
 /* ---------- 2. Pemetaan balas -> target bel ---------- */
 const PESAN_MIKA = { id: 50, sender: 'mika', body: 'Still EP13 sudah aku cek.' };
-const PESAN_PIAN = { id: 51, sender: 'robby', body: 'Bagus.' };
+const PESAN_PIAN = { id: 51, sender: 'bos', body: 'Bagus.' };
 const PESAN_MANO = { id: 52, sender: 'mate', body: 'Siap.' };
 
 assert.deepStrictEqual(namaSasaran(hubTargetBelBalasan({ id: 60, sender: 'luna', replyTo: 50 }, PESAN_MIKA, MEMBERS)), ['Mika Tambayong'],
   'balasan ke pesan anggota -> penulis asal dibel');
 assert.deepStrictEqual(polos(hubTargetBelBalasan({ id: 61, sender: 'luna', replyTo: 51 }, PESAN_PIAN, MEMBERS)), [],
-  'balasan ke pesan Robby -> tidak ada bel (pemilik tidak dibel)');
+  'balasan ke pesan Bos -> tidak ada bel (pemilik tidak dibel)');
 assert.deepStrictEqual(polos(hubTargetBelBalasan({ id: 62, sender: 'luna', replyTo: 52 }, PESAN_MANO, MEMBERS)), [],
   'balasan ke pesan mate -> tidak dibel');
 assert.deepStrictEqual(polos(hubTargetBelBalasan({ id: 63, sender: 'mika', replyTo: 50 }, PESAN_MIKA, MEMBERS)), [],
@@ -201,9 +201,9 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(
   polos(hubDeteksiBel({ id: 75, sender: 'luna', body: 'halo semua', replyTo: 51 }, MEMBERS, [], PESAN_PIAN)),
   [],
-  'balasan anggota ke pesan Robby tanpa mention -> tidak membel siapa pun');
+  'balasan anggota ke pesan Bos tanpa mention -> tidak membel siapa pun');
 
-// Union di hubSasaranBangun (antar-bangun Robby).
+// Union di hubSasaranBangun (antar-bangun Bos).
 {
   const grup = MEMBERS.slice();
   const mika = MEMBERS[3];
@@ -211,7 +211,7 @@ assert.deepStrictEqual(
   assert.deepStrictEqual(
     namaSasaran(hubSasaranBangun('@luna tolong teruskan', grup, mika)),
     ['Luna Maya', 'Mika Tambayong'],
-    'Robby membalas pesan Mika sambil menyebut Luna -> Luna + Mika dibangunkan');
+    'Bos membalas pesan Mika sambil menyebut Luna -> Luna + Mika dibangunkan');
   assert.deepStrictEqual(
     namaSasaran(hubSasaranBangun('@luna tolong teruskan', grup, mano)),
     ['Luna Maya'],
@@ -257,4 +257,4 @@ assert.ok(css.includes('.msg-quote') && css.includes('.hub-reaksi-chip') && css.
 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.35', 'package.json harus versi 1.0.35');
 assert.ok(html.includes('v1.0.35'), 'footer sidebar harus v1.0.35');
 
-console.log('SEMUA TES REAKSI LOLOS: helper murni (emoji persis; potong teks; cari pesan; strip kutipan ada/lampiran/hilang/bukan-balasan + escape; chip reaksi jumlah/class-saya/judul-nama; toggle lokal tambah-lepas-hilang + daftar baru; gabung reaksi server -> peta); pemetaan balas->bel (penulis anggota dibel tanpa @; robby/mate/diri-sendiri/asing/id-tak-cocok tidak; union mention+balasan tanpa dobel; konfirmasi kosong senyap; regresi 3-arg/2-arg utuh; antar-bangun Robby ikut membangunkan penulis asal); kewajiban sumber (GET /reactions gabungan di sinkron, POST /reactions, reply_to + _asal di kirim, proses bel ber-asal, strip+chip+data-msgid+menu di feed, HTML/CSS menu + bar kutipan, kejujuran relay, berkas terlindung bersih, versi 1.0.30).');
+console.log('SEMUA TES REAKSI LOLOS: helper murni (emoji persis; potong teks; cari pesan; strip kutipan ada/lampiran/hilang/bukan-balasan + escape; chip reaksi jumlah/class-saya/judul-nama; toggle lokal tambah-lepas-hilang + daftar baru; gabung reaksi server -> peta); pemetaan balas->bel (penulis anggota dibel tanpa @; bos/mate/diri-sendiri/asing/id-tak-cocok tidak; union mention+balasan tanpa dobel; konfirmasi kosong senyap; regresi 3-arg/2-arg utuh; antar-bangun Bos ikut membangunkan penulis asal); kewajiban sumber (GET /reactions gabungan di sinkron, POST /reactions, reply_to + _asal di kirim, proses bel ber-asal, strip+chip+data-msgid+menu di feed, HTML/CSS menu + bar kutipan, kejujuran relay, berkas terlindung bersih, versi 1.0.30).');

@@ -275,7 +275,7 @@ async function main() {
   // mati, dan relayText berlabel pengirim bila router menyala
   // (definisinya dinilai di baris berikutnya + test/router.test.js).
   assert.ok(kirimBody.includes('await Relay.sendWithRetry(wv, calib, antarText)'), 'pesan utama harus diantar lewat sendWithRetry');
-  assert.ok(kirimBody.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Robby', relayText) : relayText;"), 'antarText harus = relayText persis saat router mati, berlabel saat router menyala');
+  assert.ok(kirimBody.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;"), 'antarText harus = relayText persis saat router mati, berlabel saat router menyala');
   assert.ok(kirimBody.includes('Pesan gagal diantar ke '), 'catatan gagal menetap di feed (perilaku 1.0.3) harus dipertahankan');
   // 1.0.5: voice note dibedakan dari "belum menjawab".
   assert.ok(kirimBody.includes('Relay.probeReplyKind'), 'ronde utama wajib memeriksa jenis balasan sebelum mencatat belum menjawab');
@@ -300,7 +300,7 @@ async function main() {
   assert.ok(appJs.includes('personalSeen[m.id] = reply'), 'panen grup harus menyinkronkan baseline pengawas personal supaya tidak dobel bunyi');
 
   const mainCodeOnly = mainJs.split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l)).join('\n');
-  for (const token of ['show: false', 'show:false', 'ready-to-show', 'muse-productive-startup.log', 'setTimeout']) {
+  for (const token of ['show: false', 'show:false', 'ready-to-show', 'kumpulmuse-startup.log', 'setTimeout']) {
     assert.ok(!mainCodeOnly.includes(token), 'REGRESI STARTUP: main.js harus tetap polos ala 1.0.0, dilarang: ' + token);
   }
 
@@ -783,14 +783,14 @@ async function main() {
   assert.ok(diskusiBody.includes('baselineNodeKey: baseDiskusi.nodeKey'), 'ronde diskusi wajib meneruskan kunci node baseline (1.0.7)');
 
   // 17a. REPRODUKSI BENTUK LAPANGAN persis: baris pemilik berteks
-  // terbungkus ("Robby\ntest" / "Robby\nTest"), dua pesan kembar
+  // terbungkus ("Bos\ntest" / "Bos\nTest"), dua pesan kembar
   // "test"/"Test" dengan dua balasan berbeda; selector posisi
   // menunjuk paragraf di balon baseline ("Masih di sini, aman.").
   // Pembaca 1.0.7 harus: berlabuh di kemunculan TERAKHIR ("Test"),
   // dan memanen balasan KEDUA ("Oke, aman.").
   const TEKS_OLD = 'Masih di sini, aman.';
   const TEKS_NEW = 'Oke, aman.';
-  const rowPemilik = (teks) => fakeEl('DIV', '', [fakeEl('SPAN', 'Robby'), fakeEl('P', teks)]);
+  const rowPemilik = (teks) => fakeEl('DIV', '', [fakeEl('SPAN', 'Bos'), fakeEl('P', teks)]);
   const rowBalas = (teks) => fakeEl('DIV', '', [fakeEl('P', teks)]);
   const rPersona = rowPemilik(TEKS_PERSONA);
   const rAsst1 = rowBalas(TEKS_ASST1);
@@ -811,7 +811,7 @@ async function main() {
   const panenLap = runSmart(B3.readReplySmartScript(SEL_LAPANGAN, 'Test', baseLap.nodeKey), docLapangan);
   assert.strictEqual(panenLap.text, TEKS_NEW, 'kasus lapangan: balasan KEDUA ("Oke, aman.") harus terpanen, bukan baseline yang terbaca berulang');
   assert.strictEqual(panenLap.fresh, true, 'kasus lapangan: balasan sesudah jangkar terakhir harus fresh');
-  assert.strictEqual(panenLap.anchorText, 'Robby\nTest',
+  assert.strictEqual(panenLap.anchorText, 'Bos\nTest',
     'jangkar harus node "Test" (kemunculan terakhir), bukan node "test" yang lebih lama');
   assert.notStrictEqual(panenLap.nodeKey, baseLap.nodeKey, 'node kandidat harus berbeda identitasnya dari node baseline');
 
@@ -1039,22 +1039,22 @@ async function main() {
   // 19a. evaluateRows: multiset, pengecualian pesan terkirim,
   // aturan posisi, dan alasan penolakan untuk kamera diagnostik.
   {
-    const ev = Relay.evaluateRows(['Halo semua', 'Siap.'], ['Halo semua', 'Siap.', 'Robby halo luna', 'Halo! Ada apa?'], 'halo luna');
+    const ev = Relay.evaluateRows(['Halo semua', 'Siap.'], ['Halo semua', 'Siap.', 'Bos halo luna', 'Halo! Ada apa?'], 'halo luna');
     assert.strictEqual(ev.candidate, 'Halo! Ada apa?', 'baris baru sesudah pesan terkirim harus jadi kandidat');
     assert.strictEqual(ev.details[2].status, 'pesan terkirim sendiri', 'baris pesan pemilik tidak boleh jadi kandidat');
     const ev2 = Relay.evaluateRows(['Siap.'], ['Siap.', 'Siap.'], 'tanya');
     assert.strictEqual(ev2.candidate, 'Siap.', 'baris ekstra yang teksnya kembar dengan beforeSet tetap kandidat (multiset, bukan himpunan polos)');
     assert.strictEqual(ev2.details[0].status, 'sudah ada sebelum kirim');
-    const ev3 = Relay.evaluateRows([], ['Balasan nyasar.', 'Robby tanya'], 'tanya');
+    const ev3 = Relay.evaluateRows([], ['Balasan nyasar.', 'Bos tanya'], 'tanya');
     assert.strictEqual(ev3.candidate, null, 'baris baru SEBELUM posisi pesan terkirim tidak boleh dipanen');
     assert.ok(/sebelum pesan terkirim/.test(ev3.details[0].status), 'status pengabaian posisi harus tercatat');
-    const ev4 = Relay.evaluateRows([], ['Robby tanya', '0:00'], 'tanya');
+    const ev4 = Relay.evaluateRows([], ['Bos tanya', '0:00'], 'tanya');
     assert.strictEqual(ev4.candidate, null, '"0:00" tetap tertolak di jalur beda-himpunan');
     assert.ok(/ditolak validasi: pola waktu\/durasi/.test(ev4.details[1].status), 'alasan tolak validasi harus tercatat untuk kamera diagnostik');
     // Balasan yang MENGUTIP teks terkirim tidak boleh tertelan
     // sebagai "pesan terkirim sendiri" (temuan review 1.0.8:
     // sentIdx wajib kecocokan baru pertama, bukan terakhir).
-    const ev5 = Relay.evaluateRows([], ['Robby halo luna', 'halo luna, ada apa?'], 'halo luna');
+    const ev5 = Relay.evaluateRows([], ['Bos halo luna', 'halo luna, ada apa?'], 'halo luna');
     assert.strictEqual(ev5.candidate, 'halo luna, ada apa?', 'balasan yang mengutip teks terkirim tetap harus jadi kandidat');
     assert.strictEqual(ev5.details[0].status, 'pesan terkirim sendiri', 'baris kiriman tetap yang ditandai terkirim, bukan balasannya');
   }
@@ -1084,15 +1084,15 @@ async function main() {
   {
     const CAND_FINAL = 'Balasan lengkapnya sudah jadi, ini dia.';
     const antreBaris = [
-      ['Riwayat lama.', 'Robby @Luna Maya halo luna', 'Lagi nulis bagian perta'],
-      ['Riwayat lama.', 'Robby @Luna Maya halo luna', 'Lagi nulis bagian pertama dan kedua'],
-      ['Riwayat lama.', 'Robby @Luna Maya halo luna', CAND_FINAL],
-      ['Riwayat lama.', 'Robby @Luna Maya halo luna', CAND_FINAL],
-      ['Riwayat lama.', 'Robby @Luna Maya halo luna', CAND_FINAL]
+      ['Riwayat lama.', 'Bos @Luna Maya halo luna', 'Lagi nulis bagian perta'],
+      ['Riwayat lama.', 'Bos @Luna Maya halo luna', 'Lagi nulis bagian pertama dan kedua'],
+      ['Riwayat lama.', 'Bos @Luna Maya halo luna', CAND_FINAL],
+      ['Riwayat lama.', 'Bos @Luna Maya halo luna', CAND_FINAL],
+      ['Riwayat lama.', 'Bos @Luna Maya halo luna', CAND_FINAL]
     ];
     const wv = fakeWebview(async (w, script) => {
       if (script.includes('/*mp-observer*/')) return { ok: true, watched: 'wadah daftar pesan' };
-      if (script.includes('/*mp-rows*/')) return antreBaris.length ? antreBaris.shift() : ['Riwayat lama.', 'Robby @Luna Maya halo luna', CAND_FINAL];
+      if (script.includes('/*mp-rows*/')) return antreBaris.length ? antreBaris.shift() : ['Riwayat lama.', 'Bos @Luna Maya halo luna', CAND_FINAL];
       if (script.includes('/*mp-harvest*/')) return { text: 'Riwayat lama.', via: 'single', lastRead: 'Riwayat lama.', fresh: false, nodeKey: '', anchorText: '' };
       return '';
     });
@@ -1123,7 +1123,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 250)); // debounce guest 120 ms
     assert.ok(logs.some((l) => l.indexOf('MP-SINYAL-PANEN') === 0), 'node baru harus memicu teriakan MP-SINYAL-PANEN dari pengamat');
 
-    let barisKini = ['Riwayat lama.', 'Robby @Luna Maya halo luna'];
+    let barisKini = ['Riwayat lama.', 'Bos @Luna Maya halo luna'];
     const wv = fakeWebview(async (w, script) => {
       if (script.includes('/*mp-observer*/')) return { ok: true, watched: 'wadah daftar pesan' };
       if (script.includes('/*mp-rows*/')) return barisKini.slice();
@@ -1133,7 +1133,7 @@ async function main() {
     const diagO = {};
     const mulai = Date.now();
     const janji = Relay.waitReply(wv, { input: '#i', send: '#s', reply: '.balon' }, { baseline: 'Riwayat lama.', timeout: 8000, interval: 60000, sentText: '@Luna Maya halo luna', beforeRows: ['Riwayat lama.'], diag: diagO });
-    setTimeout(() => { barisKini = ['Riwayat lama.', 'Robby @Luna Maya halo luna', 'Balasan kilat dari pengamat.']; Relay.noteSignal(wv); }, 300);
+    setTimeout(() => { barisKini = ['Riwayat lama.', 'Bos @Luna Maya halo luna', 'Balasan kilat dari pengamat.']; Relay.noteSignal(wv); }, 300);
     setTimeout(() => { Relay.noteSignal(wv); }, 600);
     const hasilO = await janji;
     assert.strictEqual(hasilO, 'Balasan kilat dari pengamat.', 'sinyal pengamat harus memicu panen tanpa menunggu polling lambat');
@@ -1147,7 +1147,7 @@ async function main() {
   {
     const wv = fakeWebview(async (w, script) => {
       if (script.includes('/*mp-observer*/')) return { ok: false, error: 'MutationObserver tidak tersedia di halaman ini.' };
-      if (script.includes('/*mp-rows*/')) return ['Riwayat lama.', 'Robby @Luna Maya halo luna', 'Balasan lewat polling cadangan.'];
+      if (script.includes('/*mp-rows*/')) return ['Riwayat lama.', 'Bos @Luna Maya halo luna', 'Balasan lewat polling cadangan.'];
       if (script.includes('/*mp-harvest*/')) return { text: 'Riwayat lama.', via: 'single', lastRead: 'Riwayat lama.', fresh: false, nodeKey: '', anchorText: '' };
       return '';
     });
@@ -1162,7 +1162,7 @@ async function main() {
   {
     const wv = fakeWebview(async (w, script) => {
       if (script.includes('/*mp-observer*/')) return { ok: true, watched: 'wadah daftar pesan' };
-      if (script.includes('/*mp-rows*/')) return ['Riwayat lama.', 'Robby @Luna Maya halo luna'];
+      if (script.includes('/*mp-rows*/')) return ['Riwayat lama.', 'Bos @Luna Maya halo luna'];
       if (script.includes('/*mp-harvest*/')) return { text: 'Riwayat lama.', via: 'single', lastRead: 'Riwayat lama.', fresh: false, nodeKey: '', anchorText: '' };
       return '';
     });
@@ -1311,7 +1311,7 @@ async function main() {
   assert.ok(appJs.includes('Berkas diagnostik gagal ditulis: '), 'catatan timeout wajib menyebut kegagalan tulis berkas diagnostik secara eksplisit (1.0.10)');
   assert.ok(appJs.includes('Watchdog jalur: '), 'berkas diagnostik wajib memuat status watchdog jalur (1.0.10)');
   assert.ok(appJs.includes('Kolektor aktif (polling terakhir): '), 'berkas diagnostik wajib memuat kolektor aktif (1.0.10)');
-  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.35'), 'berkas diagnostik harus berlabel v1.0.24');
+  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.35'), 'berkas diagnostik harus berlabel v1.0.24');
   assert.ok(appJs.includes('RANTAI YANG SAMA (1.0.10)'), 'uji diri harus terdokumentasi memakai rantai kolektor yang sama dengan ronde (1.0.10)');
 
   // 21a. WATCHDOG: loop polling mati total (guest tidak pernah
@@ -1395,7 +1395,7 @@ async function main() {
     assert.strictEqual(snapCampur.meta.rantai[1].nama, 'daftar pesan');
     assert.strictEqual(snapCampur.meta.rantai[1].baris, 2, 'rantai mencatat daftar pesan menemukan 2 baris');
     // Balasan baru tiba; panen lewat beforeSet kolektor cadangan.
-    const kirimCampur = buatBarisCampur('milik-pengguna', 'Robby @Luna Maya hei');
+    const kirimCampur = buatBarisCampur('milik-pengguna', 'Bos @Luna Maya hei');
     kirimCampur.parentElement = daftarCampur; daftarCampur.children.push(kirimCampur);
     const balasCampur = buatBarisCampur('kelas-acak-baru', 'Hei juga! Pindai-luas memanenku.');
     balasCampur.parentElement = daftarCampur; daftarCampur.children.push(balasCampur);
@@ -1515,7 +1515,7 @@ async function main() {
     assert.ok(/pola kode/.test(Relay.plausibleReason('self.__next_f.push([1,"x"])')), 'alasan tolak __next_f harus menyebut pola kode');
     assert.ok(/pola kode/.test(Relay.plausibleReason('window.__HATCH_GATEWAY_INIT_AT__=performance.now();')), 'alasan tolak window.__/performance.now harus menyebut pola kode');
     assert.ok(/pola kode/.test(Relay.plausibleReason('(globalThis["TURBOPACK"] || []).push({})')), 'alasan tolak TURBOPACK harus menyebut pola kode');
-    const evKode = Relay.evaluateRows([], ['Robby Test', 'self.__next_f.push([0])'], 'Test');
+    const evKode = Relay.evaluateRows([], ['Bos Test', 'self.__next_f.push([0])'], 'Test');
     assert.strictEqual(evKode.candidate, null, 'baris kode skrip tidak boleh jadi kandidat balasan');
     assert.ok(/ditolak validasi: mengandung pola kode/.test(evKode.details[1].status), 'penolakan pola kode harus tercatat di rincian diagnostik: ' + evKode.details[1].status);
     assert.strictEqual(Relay.isPlausibleReply('Hei! Aku di sini, ada yang mau dibahas?'), true, 'balasan asli Luna (berkas lapangan) tidak boleh tertolak saringan pola kode');
@@ -1640,14 +1640,14 @@ async function main() {
     return vm.runInContext(script, ctx);
   };
   const CALIB_FP = { input: '#kolom-ketik', send: '#s', reply: '.balon' };
-  const FP_LUNA = { anchorText: 'Halo! Ada apa?', title: '', first: 'Robby halo luna', last: 'Halo! Ada apa?', at: 0 };
+  const FP_LUNA = { anchorText: 'Halo! Ada apa?', title: '', first: 'Bos halo luna', last: 'Halo! Ada apa?', at: 0 };
   // Halaman percakapan: daftar pesan + composer; URL-nya tidak
   // dimodelkan sama sekali — memang itulah pelajarannya: URL
   // tetap akar di situs asli, jadi identitasnya dari isinya.
   const buatDocPercakapan = () => {
     const input = fakeEl('TEXTAREA', '');
     const composer = fakeEl('DIV', '', [input]);
-    const wadahUser = fakeEl('DIV', '', [fakeEl('P', 'Robby halo luna')]);
+    const wadahUser = fakeEl('DIV', '', [fakeEl('P', 'Bos halo luna')]);
     const pAsst = fakeEl('P', 'Halo! Ada apa?');
     const wadahAsst = fakeEl('DIV', '', [pAsst]);
     const daftar = fakeEl('DIV', '', [wadahUser, wadahAsst]);
@@ -1703,7 +1703,7 @@ async function main() {
     const fp = await Relay.captureFingerprint(wvConv, CALIB_FP);
     assert.ok(fp, 'captureFingerprint harus berhasil di halaman percakapan');
     assert.strictEqual(fp.anchorText, 'Halo! Ada apa?', 'anchorText harus teks pesan asisten yang diklik saat kalibrasi');
-    assert.ok([fp.first, fp.last].indexOf('Robby halo luna') !== -1 && [fp.first, fp.last].indexOf('Halo! Ada apa?') !== -1,
+    assert.ok([fp.first, fp.last].indexOf('Bos halo luna') !== -1 && [fp.first, fp.last].indexOf('Halo! Ada apa?') !== -1,
       'cuplikan baris pertama/terakhir harus dari daftar pesan yang sama');
     const awal = buatDocLayarAwal('Obrolan apa pun 1 Des');
     const wvAwal = fakeWebview(async (w, script) => runGuest14(script, awal.doc));
@@ -1789,7 +1789,7 @@ async function main() {
   {
     const inputL = fakeEl('TEXTAREA', '');
     const composerL = fakeEl('DIV', '', [inputL]);
-    const wadahUser = fakeEl('DIV', '', [fakeEl('P', 'Robby halo luna')]);
+    const wadahUser = fakeEl('DIV', '', [fakeEl('P', 'Bos halo luna')]);
     const wadahAsst = fakeEl('DIV', '', [fakeEl('P', 'Halo! Ada apa?')]);
     const daftarL = fakeEl('DIV', '', [wadahUser, wadahAsst]);
     const kolomL = fakeEl('DIV', '', [daftarL, composerL]);
@@ -1803,7 +1803,7 @@ async function main() {
     const calibL = Object.assign({}, CALIB_FP, { fingerprint: FP_LUNA });
     const snapL = await Relay.snapshotRows(wvL, calibL);
     assert.ok(Array.isArray(snapL.rows), 'snapshot daftar pesan harus berhasil walau tanda tangan buta');
-    assert.deepStrictEqual(Array.from(snapL.rows), ['Robby halo luna', 'Halo! Ada apa?'],
+    assert.deepStrictEqual(Array.from(snapL.rows), ['Bos halo luna', 'Halo! Ada apa?'],
       'kolektor daftar harus mengumpulkan wadah-wadah pesan dari daftar yang diturunkan dari kolom ketik');
     assert.strictEqual(snapL.meta.aktif, 'daftar pesan', 'kolektor aktif harus daftar pesan saat tanda tangan buta');
     const wadahKirim = fakeEl('DIV', '', [fakeEl('P', 'Test test')]);
@@ -1824,7 +1824,7 @@ async function main() {
   // pengguna sendiri sejajar "Atur akun" anggota (pipa foto yang
   // sama), nama + foto Bos tampil di feed lewat avatarInner/
   // avatarStyle yang sama dengan anggota, dan teks relay TIDAK
-  // memakai nama tampil Bos (label pengirim tetap "Robby").
+  // memakai nama tampil Bos (label pengirim tetap "Bos").
   // Persistensinya diuji di store.test.js bagian 7.
   assert.ok(appJs.includes('function promptEditOwner('), 'app.js harus punya modal Atur profil Bos (1.0.12)');
   assert.ok(appJs.includes("$('#btn-owner-edit')"), 'tombol Atur profil Bos harus terikat di bind() (1.0.12)');
@@ -1832,7 +1832,7 @@ async function main() {
   assert.ok(htmlSrc.includes('Atur profil Bos'), 'label tombol harus "Atur profil Bos" (1.0.12)');
   assert.ok(appJs.includes('avatarInner(state.owner)'), 'pesan Bos di feed harus dirender dengan avatarInner(state.owner) — foto tampil seperti anggota (1.0.12)');
   assert.ok(appJs.includes('avatarStyle(state.owner)'), 'pesan Bos di feed harus memakai avatarStyle(state.owner) (1.0.12)');
-  assert.ok(!kirimBody.includes('state.owner.name'), 'teks relay tidak boleh memakai nama tampil Bos — label pengirim relay tetap "Robby" (1.0.12)');
+  assert.ok(!kirimBody.includes('state.owner.name'), 'teks relay tidak boleh memakai nama tampil Bos — label pengirim relay tetap "Bos" (1.0.12)');
 
   /* ---------- 24. (1.0.14) Fungsi murni sidik jari + panen ketat anti-salah-ambil ---------- */
   // Warisan 1.0.13 yang PERTAHAN: validator daftar nama berkas
@@ -1866,10 +1866,10 @@ async function main() {
     assert.strictEqual(Relay.fingerprintFromCalib({}), null, 'kalibrasi kosong tidak punya sidik jari');
     assert.strictEqual(Relay.fingerprintFromCalib(null), null, 'null tidak punya sidik jari');
     assert.strictEqual(Relay.fingerprintFromCalib({ anchorText: 'ab' }), null, 'anchorText terlalu pendek bukan sidik jari sah');
-    assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['Robby halo luna', 'Halo! Ada apa?']), true, 'anchor di dalam baris daftar = ketemu');
+    assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['Bos halo luna', 'Halo! Ada apa?']), true, 'anchor di dalam baris daftar = ketemu');
     assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['Obrolan Luna Maya Pesan pengguna: Halo! Ada apa?']), true,
       'pencocokan murni sendiri netral — yang melarang pratinjau adalah checkFingerprint (sumber barisnya), dibuktikan di 23a');
-    assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['Robby halo luna', 'Siap, mulai sekarang aku Niskala.']), false, 'anchor tidak ada di baris = tidak ketemu');
+    assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['Bos halo luna', 'Siap, mulai sekarang aku Niskala.']), false, 'anchor tidak ada di baris = tidak ketemu');
     assert.strictEqual(Relay.fingerprintMatchesRows(FP_LUNA, ['halo!   ada apa?']), true, 'pencocokan melipat spasi + huruf besar/kecil');
     assert.strictEqual(Relay.fingerprintMatchesRows(null, ['Halo! Ada apa?']), false, 'tanpa sidik jari tidak ada yang ketemu');
   }
@@ -1939,7 +1939,7 @@ async function main() {
       if (script.includes('/*mp-harvest*/')) return { text: '', via: 'none', lastRead: '', fresh: false, nodeKey: '', anchorText: '' };
       return '';
     });
-    const beforeListK = ['Robby halo luna', 'Halo! Ada apa?'];
+    const beforeListK = ['Bos halo luna', 'Halo! Ada apa?'];
     wvListK._rows = beforeListK.concat(['Oke, aman. Balasan baru Luna.']);
     const diagListK = {};
     const hasilListK = await Relay.waitReply(wvListK, CALIB, { baseline: 'Halo! Ada apa?', timeout: 7000, interval: 10, sentText: 'halo luna', beforeRows: beforeListK, diag: diagListK, fingerprint: FP_LUNA, skipObserver: true });
@@ -2293,7 +2293,7 @@ async function main() {
       if (script.includes('/*mp-harvest*/')) return { text: '', via: 'none', lastRead: '', fresh: false, nodeKey: '', anchorText: '' };
       return '';
     });
-    const beforeLunaB = ['Robby halo luna', 'Halo! Ada apa?'];
+    const beforeLunaB = ['Bos halo luna', 'Halo! Ada apa?'];
     wvLunaB._rows = beforeLunaB.concat(['Halo juga, aman.']);
     const diagLunaB = {};
     const hasilLunaB = await Relay.waitReply(wvLunaB, CALIB, { baseline: 'Halo! Ada apa?', timeout: 7000, interval: 10, sentText: 'halo luna', beforeRows: beforeLunaB, beforeMeta: { aktif: 'daftar pesan' }, diag: diagLunaB, skipObserver: true });

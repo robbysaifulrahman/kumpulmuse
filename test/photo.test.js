@@ -106,7 +106,7 @@ assert.ok(appJs.includes("if (!$('#btn-kirim').disabled) kirimGrup();"), 'Enter 
 // + log startup) terbukti bikin aplikasi tidak pernah tampil di Mac
 // pemilik — tidak boleh ada sisa satu pun di KODE main.js (penyebutan di
 // komentar penjelasan diperbolehkan, sama seperti uji GPU di 3b).
-for (const token of ['show: false', 'show:false', 'ready-to-show', 'muse-productive-startup.log', 'logStartup', 'setTimeout']) {
+for (const token of ['show: false', 'show:false', 'ready-to-show', 'kumpulmuse-startup.log', 'logStartup', 'setTimeout']) {
   assert.ok(!mainCodeOnly.includes(token), 'REGRESI STARTUP 1.0.3: main.js harus polos ala 1.0.0, dilarang ada: ' + token);
 }
 assert.ok(mainCodeOnly.includes('win.loadFile('), 'main.js 1.0.3 harus memuat renderer langsung seperti 1.0.0');

@@ -14,7 +14,7 @@
  *    terikat semua); payload POST; pembacaan respons
  *    (slug/token wajib, cacat -> null); ikatan (hubSlug
  *    persis + slug nama untuk lima lama); daftar anggota
- *    hub tanpa jendela (robby dilewati); bentuk member lokal.
+ *    hub tanpa jendela (bos dilewati); bentuk member lokal.
  * 2. Cabang hubSlug di helper hub lama: hubCariAnggota +
  *    hubSlugAnggota mengenali ikatan eksplisit, dan perilaku
  *    nama untuk anggota tanpa hubSlug TIDAK berubah.
@@ -115,12 +115,12 @@ assert.ok(S.slotSudahTerikat({ slug: 'sinta-dewi-2' }, lokal), 'akun slot terika
 assert.ok(!S.slotSudahTerikat({ slug: 'sinta-dewi' }, lokal), 'slug mirip tapi beda sufiks TIDAK terikat');
 assert.ok(!S.slotSudahTerikat({ slug: 'bima' }, lokal), 'anggota asing tidak terikat');
 const yatim = S.slotAnggotaTanpaJendela([
-  { slug: 'robby', name: 'Robby', role: 'Bos' },
+  { slug: 'bos', name: 'Bos', role: 'Bos' },
   { slug: 'luna', name: 'Luna Maya', role: 'Riset & angka' },
   { slug: 'sinta-dewi-2', name: 'Sinta Dewi', role: 'Riset' },
   { slug: 'bima', name: 'Bima', role: 'Anggota' }
 ], lokal);
-assert.strictEqual(yatim.length, 1, 'hanya anggota asing yang tanpa jendela (robby dilewati, terikat dilewati)');
+assert.strictEqual(yatim.length, 1, 'hanya anggota asing yang tanpa jendela (bos dilewati, terikat dilewati)');
 assert.strictEqual(yatim[0].slug, 'bima', 'yang tanpa jendela = bima');
 
 // Bentuk member lokal.
@@ -195,4 +195,4 @@ assert.ok(!/mph_[A-Za-z0-9]{16,}/.test(appJs), 'app.js TIDAK BOLEH memuat token 
 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.35', 'package.json harus versi 1.0.35');
 assert.ok(html.includes('v1.0.35'), 'footer sidebar harus v1.0.35');
 
-console.log('SEMUA TES SLOT LOLOS: validasi nama 1–40 + peran maks 60 persis kontrak server; penomoran slot (terkecil kosong 6–10, penuh = total 10 / slot terikat semua); payload POST /members (role kosong tidak dikirim); respons (slug+token wajib, cacat null, role bawaan); ikatan hubSlug persis + nama untuk lima lama; tanpa-jendela (robby dilewati); cabang hubSlug di hubCariAnggota/hubSlugAnggota tanpa mengubah perilaku nama; alur tambah (cek slot SEBELUM POST, galat server apa adanya, akun masuk semua grup); token sekali-tampil tanpa state/save/log; batas 10 di UI; berkas terlindung bersih; versi 1.0.35.');
+console.log('SEMUA TES SLOT LOLOS: validasi nama 1–40 + peran maks 60 persis kontrak server; penomoran slot (terkecil kosong 6–10, penuh = total 10 / slot terikat semua); payload POST /members (role kosong tidak dikirim); respons (slug+token wajib, cacat null, role bawaan); ikatan hubSlug persis + nama untuk lima lama; tanpa-jendela (bos dilewati); cabang hubSlug di hubCariAnggota/hubSlugAnggota tanpa mengubah perilaku nama; alur tambah (cek slot SEBELUM POST, galat server apa adanya, akun masuk semua grup); token sekali-tampil tanpa state/save/log; batas 10 di UI; berkas terlindung bersih; versi 1.0.35.');

@@ -27,7 +27,7 @@ assert.strictEqual(data.groups[0].memberIds.length, 5, 'grup awal berisi kelima 
 assert.strictEqual(data.messages.length, 5, 'ronde 1 berisi 5 pesan');
 assert.ok(data.messages[0].body.includes('Mate'), 'pesan pertama dari Mate');
 assert.ok(data.messages[4].body.includes('QC'), 'pesan terakhir dari Elsa menyebut QC');
-assert.strictEqual(data.groups[0].name, 'Grup Robby', 'grup bawaan Robby');
+assert.strictEqual(data.groups[0].name, 'Grup Tim', 'grup bawaan Bos');
 assert.strictEqual(data.settings.hubUrl, '', 'hub bawaan kosong');
 assert.strictEqual(data.settings.hubToken, '', 'token hub bawaan kosong');
 assert.ok(fs.existsSync(path.join(dir, FILE_NAME)), 'file JSON harus tercipta');
@@ -78,27 +78,27 @@ assert.ok(fs.existsSync(path.join(dir, 'kabur.txt')), 'berkas hasil sanitasi har
 // 7. Profil Bos (1.0.12): bidang owner.photo ada di bibit (null),
 // nama/foto/warna Bos tersimpan persisten di file data yang sama,
 // dan file data LAMA yang owner-nya tanpa bidang photo tetap
-// terbaca (nama "Robby", tanpa foto — bukan crash, bukan bibit ulang).
-assert.strictEqual(data.owner.name, 'Robby', 'nama bawaan pemilik harus Robby');
+// terbaca (nama "Bos", tanpa foto — bukan crash, bukan bibit ulang).
+assert.strictEqual(data.owner.name, 'Bos', 'nama bawaan pemilik harus Bos');
 assert.strictEqual(data.owner.photo, null, 'foto bawaan Bos harus null (avatar huruf)');
 const dataBos = new Store(dir).load();
-dataBos.owner.name = 'Robby Saiful Rahman';
+dataBos.owner.name = 'Bos Pemilik';
 dataBos.owner.color = '#3e7cb1';
 dataBos.owner.photo = 'data:image/jpeg;base64,BBBB';
 new Store(dir).save(dataBos);
 const bosUlang = new Store(dir).load();
-assert.strictEqual(bosUlang.owner.name, 'Robby Saiful Rahman', 'nama tampil Bos harus persisten');
+assert.strictEqual(bosUlang.owner.name, 'Bos Pemilik', 'nama tampil Bos harus persisten');
 assert.strictEqual(bosUlang.owner.color, '#3e7cb1', 'warna avatar Bos harus persisten');
 assert.strictEqual(bosUlang.owner.photo, 'data:image/jpeg;base64,BBBB', 'foto Bos harus persisten');
 const dirLama = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-test-lama-'));
 fs.writeFileSync(path.join(dirLama, FILE_NAME), JSON.stringify({
   version: 1,
   settings: { museUrl: 'https://muse.ai/' },
-  owner: { name: 'Robby', role: 'Bos / pemilik', color: '#2f5233' },
+  owner: { name: 'Bos', role: 'Bos / pemilik', color: '#2f5233' },
   members: [], groups: [], messages: [], calibrations: {}
 }), 'utf8');
 const dataLama = new Store(dirLama).load();
-assert.strictEqual(dataLama.owner.name, 'Robby', 'file data lama: nama Bos tetap terbaca');
+assert.strictEqual(dataLama.owner.name, 'Bos', 'file data lama: nama Bos tetap terbaca');
 assert.ok(!dataLama.owner.photo, 'file data lama: owner tanpa bidang photo terbaca sebagai tanpa foto');
 fs.rmSync(dirLama, { recursive: true, force: true });
 
