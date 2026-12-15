@@ -231,7 +231,7 @@ assert.ok(appJs.includes('function routerAktif('), 'app.js harus punya penilai s
 assert.ok(appJs.includes('g.routerOn === true'), 'router hanya menyala bila bidang routerOn grup persis true (bawaan mati, grup lama tanpa bidang = mati)');
 assert.ok(appJs.includes('async function jalankanRantaiRouter('), 'app.js harus punya mesin rantai router');
 assert.ok(appJs.includes('async function antarRantaiKeAnggota('), 'antar rantai harus fungsi tersendiri yang menunggangi jalur relay terbukti');
-assert.ok(appJs.includes('Relay.sendWithRetry(wv, calib, teksAntar)'), 'antar rantai memakai Relay.sendWithRetry yang sama dengan ronde utama/diskusi');
+assert.ok(appJs.includes('Relay.sendWithRetry(wv, calib, kirimanRantai.teks)'), 'antar rantai memakai Relay.sendWithRetry yang sama dengan ronde utama/diskusi');
 assert.ok(appJs.includes('routerLabelPesan(g.name, item.dari.name, item.teks)'), 'antar rantai dibungkus label pengirim agen pengirimnya');
 assert.ok(appJs.includes('routerEkorRantai(judul, item.kedalaman)'), 'antar rantai membawa ekor konteks rantai');
 assert.ok(appJs.includes('await jalankanRantaiRouter(g, allMembers, repliesByMember, round, text)'), 'mesin rantai harus menerima SELURUH anggota grup (pola mulai desain 1.5: Bos men-@ satu anggota, balasannya men-@ anggota lain di luar sasaran ronde)');

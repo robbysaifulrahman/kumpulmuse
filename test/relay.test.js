@@ -274,7 +274,8 @@ async function main() {
   // antarText — yang adalah relayText PERSIS bila router grup
   // mati, dan relayText berlabel pengirim bila router menyala
   // (definisinya dinilai di baris berikutnya + test/router.test.js).
-  assert.ok(kirimBody.includes('await Relay.sendWithRetry(wv, calib, antarText)'), 'pesan utama harus diantar lewat sendWithRetry');
+  assert.ok(kirimBody.includes('await Relay.sendWithRetry(wv, calib, kiriman.teks)'), 'pesan utama harus diantar lewat sendWithRetry');
+  assert.ok(kirimBody.includes('teksDenganKonteksSkill(m, antarText)'), 'konteks skill akun Muse ditempel sebelum antar (1.0.36)');
   assert.ok(kirimBody.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;"), 'antarText harus = relayText persis saat router mati, berlabel saat router menyala');
   assert.ok(kirimBody.includes('Pesan gagal diantar ke '), 'catatan gagal menetap di feed (perilaku 1.0.3) harus dipertahankan');
   // 1.0.5: voice note dibedakan dari "belum menjawab".
@@ -285,7 +286,7 @@ async function main() {
   const diskusiBody = appJs.slice(appJs.indexOf('async function jalankanRondeDiskusi('));
   assert.ok(diskusiBody.includes('await Relay.sidikJariUntukPanen(wv, calib'), 'ronde diskusi juga menyiapkan sidik jari untuk panen (1.0.15 — bukan gerbang)');
   assert.ok(!diskusiBody.includes('Relay.ensureFingerprintConversation'), 'ronde diskusi juga tidak boleh melewati gerbang sidik jari lagi (1.0.15)');
-  assert.ok(diskusiBody.includes('await Relay.sendWithRetry(wv, calib, prompt)'), 'ronde diskusi juga wajib sendWithRetry');
+  assert.ok(diskusiBody.includes('await Relay.sendWithRetry(wv, calib, kirimanDiskusi.teks)'), 'ronde diskusi juga wajib sendWithRetry');
 
   // 1.0.5: suara notifikasi — pemicu grup + diskusi + pengawas personal.
   const htmlSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
@@ -1033,8 +1034,8 @@ async function main() {
   assert.ok(mainJs.includes('writeDiag'), 'main.js harus menulis diagnostik lewat Store.writeDiag');
   const cssSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
   assert.ok(cssSrc.includes('.akun-dot'), 'styles.css harus punya kelas titik status akun');
-  assert.ok(htmlSrc.includes('v1.0.35'), 'footer sidebar harus mencetak versi v1.0.24');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.35', 'package.json harus versi 1.0.35');
+  assert.ok(htmlSrc.includes('v1.0.36'), 'footer sidebar harus mencetak versi v1.0.24');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.36', 'package.json harus versi 1.0.35');
 
   // 19a. evaluateRows: multiset, pengecualian pesan terkirim,
   // aturan posisi, dan alasan penolakan untuk kamera diagnostik.
@@ -1311,7 +1312,7 @@ async function main() {
   assert.ok(appJs.includes('Berkas diagnostik gagal ditulis: '), 'catatan timeout wajib menyebut kegagalan tulis berkas diagnostik secara eksplisit (1.0.10)');
   assert.ok(appJs.includes('Watchdog jalur: '), 'berkas diagnostik wajib memuat status watchdog jalur (1.0.10)');
   assert.ok(appJs.includes('Kolektor aktif (polling terakhir): '), 'berkas diagnostik wajib memuat kolektor aktif (1.0.10)');
-  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.35'), 'berkas diagnostik harus berlabel v1.0.24');
+  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.36'), 'berkas diagnostik harus berlabel v1.0.24');
   assert.ok(appJs.includes('RANTAI YANG SAMA (1.0.10)'), 'uji diri harus terdokumentasi memakai rantai kolektor yang sama dengan ronde (1.0.10)');
 
   // 21a. WATCHDOG: loop polling mati total (guest tidak pernah
