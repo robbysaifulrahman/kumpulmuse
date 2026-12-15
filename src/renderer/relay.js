@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Mesin relay Muse Productive.
+ * Mesin relay KumpulMuse.
  *
  * Cara kerja:
  * - Tiap anggota punya <webview> sendiri (partisi persisten terpisah)
@@ -11,7 +11,7 @@
  *   3 elemen (kolom ketik, tombol kirim, balon balasan) di webview.
  *   Selector hasil klik disimpan lokal. Tanpa kalibrasi lengkap,
  *   tombol Kirim grup tidak aktif — tidak ada pesan yang terkirim.
- * - Saat Robby menekan Kirim di grup, pesan yang sama diteruskan ke
+ * - Saat Bos menekan Kirim di grup, pesan yang sama diteruskan ke
  *   chat tiap anggota lewat otomasi DOM, lalu balasan tiap anggota
  *   dipanen kembali ke feed grup dan ditandai "balasan terverifikasi".
  * - Pengiriman di halaman anggota (sejak 1.0.5) memakai ENTER di
@@ -334,7 +334,7 @@ function readLastReplyScript(selector) {
  *    (kemunculan terakhir yang menang): (a) persis/diawali, peka
  *    huruf; (b) sama persis tanpa peka huruf; (c) mengandung, tanpa
  *    peka huruf. Tingkat (c) menutup kegagalan lapangan di atas:
- *    baris "Robby Test" / "Muse\nTest" tetap berlabuh, dan jangkar
+ *    baris "Bos Test" / "Muse\nTest" tetap berlabuh, dan jangkar
  *    selalu pesan yang BARU dikirim karena ia yang paling akhir.
  * 2. Kesegaran dari IDENTITAS NODE, bukan teks saja: tiap node
  *    diberi kunci = jalur indeks anak dari akar dokumen (body).

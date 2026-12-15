@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Logika tampilan Muse Productive.
+ * Logika tampilan KumpulMuse.
  * State aplikasi (anggota, grup, pesan, kalibrasi) dimuat dari file JSON
  * lokal lewat jembatan preload, dan disimpan kembali setiap ada perubahan.
  * Tiap anggota dirender sebagai <webview> dengan partisi persisten
@@ -643,7 +643,7 @@ function renderGroupComposerState() {
       hintH.textContent = 'Mode Hub menyala di grup ini, tapi alamat hub / token hub belum diisi. Buka "Pengaturan" di sidebar kiri bawah dan isi token hub sekali — sesudah itu grup ini membaca + menulis ke hub.';
     } else {
       btnH.disabled = false;
-      hintH.textContent = 'Mode Hub: pesanmu terkirim langsung ke hub sebagai Robby dan TIDAK menunggu jawaban — kamu bisa langsung mengetik pesan berikutnya. Balasan anggota muncul sendiri di feed ini (sinkron tiap ±5 detik). Relay tidak jalan di grup ini.';
+      hintH.textContent = 'Mode Hub: pesanmu terkirim langsung ke hub sebagai Bos dan TIDAK menunggu jawaban — kamu bisa langsung mengetik pesan berikutnya. Balasan anggota muncul sendiri di feed ini (sinkron tiap ±5 detik). Relay tidak jalan di grup ini.';
     }
     return;
   }
@@ -942,7 +942,7 @@ function routerEkorRantai(judul, hop) {
  * (bisa kosong — parseMentionTargets mengembalikan semua
  * anggota bila tidak ada yang cocok, yang salah untuk routing).
  * @ pada diri sendiri diabaikan; nama di luar grup tidak cocok
- * apa pun; @Robby/@Bos bukan anggota grup jadi tidak pernah
+ * apa pun; @bos/@Bos bukan anggota grup jadi tidak pernah
  * ter-route (pesan lantai terbuka, bola di tangan Bos).
  */
 function routerScanMentions(teks, members, selfId) {
@@ -1099,7 +1099,7 @@ function routerCatatanTutup(sebab, chain) {
  * fetch/feed hidup di mesin hub di bawah (hubSinkronGrup dst).
  */
 /*mp-hub-helpers-start*/
-const HUB_URL_BAWAAN = ''; // kosong: Mode Hub nonaktif sampai Robby memasang server sendiri
+const HUB_URL_BAWAAN = ''; // kosong: Mode Hub nonaktif sampai Bos memasang server sendiri
 const HUB_POLL_MS = 5000;
 
 /* Tiga grup yang sudah disediakan pemilik -> channel hub-nya
@@ -1142,13 +1142,13 @@ function hubCariAnggota(slug, members) {
   }) || null;
 }
 
-/* Nama tampil pengirim pesan hub: 'robby' = pemilik sendiri
+/* Nama tampil pengirim pesan hub: 'bos' = pemilik sendiri
  * (nama tampil Bos dari data aplikasi); anggota = nama tampil
  * akun aplikasi yang cocok; sisanya nama dari hub (senderName)
  * atau slug mentahnya. */
 function hubNamaTampil(msg, members, ownerName) {
   const slug = msg && msg.sender;
-  if (slug === 'robby') return ownerName || 'Robby';
+  if (slug === 'bos') return ownerName || 'Bos';
   const m = hubCariAnggota(slug, members);
   if (m) return m.name;
   return (msg && msg.senderName) || slug || 'Anggota';
@@ -1179,20 +1179,20 @@ function hubPathMessages(channel, since) {
  * Isi pesan ANTAR-BANGUN (1.0.25, amendemen pemilik): pesan
  * penunjuk singkat yang diantar ke chat terkunci (Relay Grup)
  * tiap anggota supaya ia bangun dan membaca hub. Polanya
- * PERSIS: label "[Hub — dari Robby]" + isi pesan pemilik, lalu
+ * PERSIS: label "[Hub — dari Bos]" + isi pesan pemilik, lalu
  * satu baris perintah membaca transkrip channel-nya dan
  * membalas DI HUB (bukan di chat relay itu). Pesan ini TIDAK
  * ditulis ke hub oleh aplikasi — ia hanya penunjuk; balasan
  * anggota ditulis anggota itu sendiri ke hub.
  */
 function hubPesanBangun(isiPesan, slugChannel) {
-  return hubPesanBel('Robby', isiPesan, slugChannel);
+  return hubPesanBel('Bos', isiPesan, slugChannel);
 }
 
 /*
  * Isi BEL OTOMATIS antar-anggota (1.0.26): pola yang sama
  * persis dengan antar-bangun, hanya label pengirimnya nama
- * tampil ANGGOTA yang menulis pesan hub itu (bukan Robby).
+ * tampil ANGGOTA yang menulis pesan hub itu (bukan Bos).
  * Satu formatter untuk dua-duanya (hubPesanBangun di atas
  * mendelegasikan ke sini) supaya polanya tidak pernah
  * bercabang dua.
@@ -1276,7 +1276,7 @@ const HUB_BEL_JEDA_AKUN_MS = 4000;
  * Deteksi BEL OTOMATIS (1.0.26) — murni: pesan hub -> daftar
  * anggota yang harus DIBEL (dibangunkan ke chat terkuncinya).
  * Aturannya keras:
- * - Pengirim harus ANGGOTA. Pesan 'robby' -> [] (pesan pemilik
+ * - Pengirim harus ANGGOTA. Pesan 'bos' -> [] (pesan pemilik
  *   jalurnya antar-bangun 1.0.25, bukan bel).
  * - Id pesan yang sudah ada di sudahDibel -> [] (idempoten:
  *   satu pesan tidak pernah membel dua kali).
@@ -1290,7 +1290,7 @@ const HUB_BEL_JEDA_AKUN_MS = 4000;
  * - '@all'/'@semua' (1.0.27) menimpa aturan mention biasa:
  *   SEMUA anggota dibel, kecuali pengirim sendiri dan
  *   mate (tetap tidak pernah dibel, aturan di bawah).
- * - Sasaran yang TIDAK pernah dibel: robby (tidak punya chat
+ * - Sasaran yang TIDAK pernah dibel: bos (tidak punya chat
  *   relay), mate (akun pemilik sendiri di aplikasi ini),
  *   dan pengirim itu sendiri.
  * - Maks 1 bel per anggota per pesan (disebut berkali-kali
@@ -1307,7 +1307,7 @@ const HUB_BEL_JEDA_AKUN_MS = 4000;
 function hubDeteksiBel(msg, members, sudahDibel, pesanAsal) {
   if (!msg || typeof msg.id !== 'number' || msg.id <= 0) return [];
   const pengirim = String(msg.sender || '').toLowerCase();
-  if (!pengirim || pengirim === 'robby') return [];
+  if (!pengirim || pengirim === 'bos') return [];
   if (Array.isArray(sudahDibel) && sudahDibel.indexOf(msg.id) >= 0) return [];
   if (hubKonfirmasiKosong(msg.body, members)) return [];
   const anggotaPengirim = hubCariAnggota(pengirim, members);
@@ -1319,7 +1319,7 @@ function hubDeteksiBel(msg, members, sudahDibel, pesanAsal) {
   const sudahTarget = new Set();
   cocok.forEach((t) => {
     const slug = t.slice(1).toLowerCase();
-    if (slug === 'robby' || slug === 'mate') return;
+    if (slug === 'bos' || slug === 'mate') return;
     const m = hubCariAnggota(slug, members);
     if (!m) return;
     if (anggotaPengirim && m === anggotaPengirim) return;
@@ -1339,7 +1339,7 @@ function hubDeteksiBel(msg, members, sudahDibel, pesanAsal) {
 }
 
 /*
- * Sasaran ANTAR-BANGUN kiriman Robby (1.0.26, amendemen 2 —
+ * Sasaran ANTAR-BANGUN kiriman Bos (1.0.26, amendemen 2 —
  * aturan @ lama pemilik dari mode relay: "@Nama -> hanya
  * anggota itu; tanpa @ -> semua"). Bila isi pesan memuat
  * mention eksplisit yang cocok ke anggota grup, sasaran =
@@ -1352,7 +1352,7 @@ function hubDeteksiBel(msg, members, sudahDibel, pesanAsal) {
  * aplikasi ini): pesan yang hanya menyebut @mate
  * membunyikan bel ke siapa-siapa — tapi tetap dianggap
  * ber-mention, jadi TIDAK jatuh ke siaran semua anggota.
- * ('@robby' tidak pernah cocok ke anggota mana pun.)
+ * ('@bos' tidak pernah cocok ke anggota mana pun.)
  */
 function hubSasaranBangun(isiPesan, anggotaGrup, penulisAsal) {
   const grup = anggotaGrup || [];
@@ -1363,7 +1363,7 @@ function hubSasaranBangun(isiPesan, anggotaGrup, penulisAsal) {
   const disebut = routerScanMentions(isiPesan, grup, null);
   if (!disebut.length) return grup;
   const hasil = disebut.filter((m) => hubSlugAnggota(m) !== 'mate');
-  // BALAS-KUTIP (1.0.30): bila kiriman Robby ini membalas
+  // BALAS-KUTIP (1.0.30): bila kiriman Bos ini membalas
   // pesan seorang anggota grup, penulis asalnya ikut
   // dibangunkan — diperlakukan persis seperti di-mention,
   // walau isi pesannya hanya menyebut anggota lain. Penulis
@@ -1599,8 +1599,8 @@ function hubStripKutipanHtml(msg, pesanAsal, members, ownerName) {
 function hubReaksiHtml(reaksiPesan, members, ownerName, slugSaya) {
   const chips = (reaksiPesan || []).filter((r) => r && r.emoji && (r.members || []).length);
   if (!chips.length) return '';
-  const namaSlug = (slug) => slug === 'robby'
-    ? (ownerName || 'Robby')
+  const namaSlug = (slug) => slug === 'bos'
+    ? (ownerName || 'Bos')
     : ((hubCariAnggota(slug, members) || {}).name || slug);
   return '<div class="hub-reaksi">' + chips.map((r) =>
     '<button type="button" class="hub-reaksi-chip' + (r.members.indexOf(slugSaya) >= 0 ? ' saya' : '') +
@@ -1651,12 +1651,12 @@ function hubGabungReaksi(daftar) {
  * membalas (replyTo) pesan anggota X mengebel X, seolah X
  * di-mention — "agent tau" tanpa perlu @. Syarat kerasnya:
  * - pesanAsal harus pesan yang dirujuk persis (id cocok);
- * - penulis asal adalah anggota (bukan 'robby' — pemilik
+ * - penulis asal adalah anggota (bukan 'bos' — pemilik
  *   tidak punya bel; bukan pengirim sendiri; bukan
  *   mate — akun pemilik di aplikasi ini, tidak pernah
  *   dibel, persis aturan mention);
  * - penulis asal harus terpetakan ke anggota aplikasi.
- * Di luar itu -> [] (balasan ke pesan Robby, ke pesan
+ * Di luar itu -> [] (balasan ke pesan Bos, ke pesan
  * sendiri, atau asal tak dikenal tidak membel siapa pun).
  */
 function hubTargetBelBalasan(msg, pesanAsal, members) {
@@ -1664,7 +1664,7 @@ function hubTargetBelBalasan(msg, pesanAsal, members) {
   if (Number(pesanAsal.id) !== Number(msg.replyTo)) return [];
   const penulis = String(pesanAsal.sender || '').toLowerCase();
   const pengirim = String(msg.sender || '').toLowerCase();
-  if (!penulis || penulis === 'robby' || penulis === 'mate' || penulis === pengirim) return [];
+  if (!penulis || penulis === 'bos' || penulis === 'mate' || penulis === pengirim) return [];
   const m = hubCariAnggota(penulis, members);
   return m ? [m] : [];
 }
@@ -1803,12 +1803,12 @@ function slotSudahTerikat(hubMember, members) {
 }
 
 /* Anggota hub yang BELUM ada jendelanya di Mac ini — buat
- * daftar jujur di UI. Pemilik sendiri ('robby') dilewati:
+ * daftar jujur di UI. Pemilik sendiri ('bos') dilewati:
  * ia bukan akun yang dibuka jendelanya. */
 function slotAnggotaTanpaJendela(hubMembers, members) {
   return (hubMembers || []).filter((h) => {
     if (!h || typeof h.slug !== 'string' || !h.slug) return false;
-    if (h.slug.toLowerCase() === 'robby') return false;
+    if (h.slug.toLowerCase() === 'bos') return false;
     return !slotSudahTerikat(h, members);
   }).map((h) => ({ slug: h.slug, name: h.name || h.slug, role: h.role || SLOT_PERAN_BAWAAN }));
 }
@@ -1979,7 +1979,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.35');
+    lines.push('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.35');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -2069,7 +2069,7 @@ async function kirimGrup() {
   if (!text && !att) return;
 
   // MODE HUB (1.0.25): grup ini tersambung ke hub — kirim =
-  // POST ke hub sebagai robby lewat kirimGrupHub, NON-BLOCKING
+  // POST ke hub sebagai bos lewat kirimGrupHub, NON-BLOCKING
   // (composer tidak pernah terkunci menunggu jawaban; pesan
   // tampil optimistis dan terkonfirmasi dari server). Relay
   // TIDAK jalan sama sekali di grup ini: tidak ada antar,
@@ -2116,17 +2116,17 @@ async function kirimGrup() {
   if (att) {
     const jenis = att.mime.indexOf('video/') === 0 ? 'video' : 'foto';
     relayText = (text ? text + '\n\n' : '') +
-      '[Lampiran ' + jenis + ': "' + att.name + '" — file ini tampil di feed grup Muse Productive di aplikasi. Dari sesi chat ini kamu hanya menerima keterangan lampirannya, bukan file aslinya; tanggapi berdasarkan konteks pesan Robby.]';
+      '[Lampiran ' + jenis + ': "' + att.name + '" — file ini tampil di feed grup KumpulMuse di aplikasi. Dari sesi chat ini kamu hanya menerima keterangan lampirannya, bukan file aslinya; tanggapi berdasarkan konteks pesan Bos.]';
   }
 
   // LABEL PENGIRIM ROUTER (1.0.24): hanya bila router grup ini
   // menyala, pesan pemilik diantar berlabel "[<nama grup> — dari
-  // Robby]" (DESAIN-ROUTER-AGEN 1.3) — obat kebingungan identitas
+  // Bos]" (DESAIN-ROUTER-AGEN 1.3) — obat kebingungan identitas
   // yang ditemukan pemilik sendiri: tanpa label, semua pesan
   // yang masuk ke akun anggota terbaca sebagai pesan pemilik
   // akun. Router mati: antarText === relayText persis, perilaku
   // 1.0.22 utuh sampai ke byte terakhir yang terkirim.
-  const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Robby', relayText) : relayText;
+  const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;
 
   const ownerMsg = { groupId: g.id, senderType: 'owner', memberId: null, body: text, round, verified: false };
   if (att) ownerMsg.attachment = att;
@@ -2407,7 +2407,7 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
     const others = members.filter((x) => x.id !== m.id && repliesByMember[x.id]);
     if (!others.length) { setLiveStatus(m.id, null); continue; }
     const prompt =
-      'Ronde diskusi grup (satu kali saja, tidak berlanjut): Robby baru saja bertanya di grup kami dan ini balasan teman-temanmu:\n\n' +
+      'Ronde diskusi grup (satu kali saja, tidak berlanjut): Bos baru saja bertanya di grup kami dan ini balasan teman-temanmu:\n\n' +
       others.map((x) => '- ' + x.name + ': ' + ringkas(repliesByMember[x.id])).join('\n') +
       '\n\nTanggapi singkat dari sudut pandang peranmu: setuju, tidak setuju, tambahan, atau koreksi — sebutkan nama teman yang kamu tanggapi. Kalau kamu tidak punya tanggapan, balas PERSIS: TANPA TANGGAPAN';
     try {
@@ -2459,7 +2459,7 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
   }
   liveRound = null;
   renderGroupFeed();
-  setRelayStatus('Ronde diskusi selesai. Lanjut menunggu pesan Robby berikutnya.');
+  setRelayStatus('Ronde diskusi selesai. Lanjut menunggu pesan Bos berikutnya.');
 }
 
 /*
@@ -2658,7 +2658,7 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
   // Setiap penutupan rantai meninggalkan catatan sebabnya di
   // feed (desain 2) — tidak ada rantai yang berhenti diam-diam.
   catatSistemGrup(g, round, routerCatatanTutup(sebabTutup, chain));
-  setRelayStatus('Rantai router selesai. Lanjut menunggu pesan Robby berikutnya.');
+  setRelayStatus('Rantai router selesai. Lanjut menunggu pesan Bos berikutnya.');
 }
 
 /*
@@ -2675,8 +2675,8 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
  *   terakhir> tiap ±5 detik selama grup itu terbuka. Pesan
  *   tampil dengan nama tampil + avatar anggota dari data akun
  *   aplikasi (slug hub dicocokkan ke akun; pesan pemilik
- *   tampil sebagai Robby).
- * - KIRIM = POST /messages sebagai robby, NON-BLOCKING:
+ *   tampil sebagai Bos).
+ * - KIRIM = POST /messages sebagai bos, NON-BLOCKING:
  *   composer dibersihkan seketika, pesan tampil optimistis,
  *   konfirmasi server menggantikannya; composer TIDAK PERNAH
  *   terkunci menunggu jawaban (relayBusy tidak disentuh).
@@ -2816,7 +2816,7 @@ async function hubSinkronGrup(g) {
     const rdata = await hubMinta('/reactions?channel=' + encodeURIComponent(hubSlugChannel(g.name)));
     feed.reactions = hubGabungReaksi((rdata && rdata.reactions) || []);
   } catch (e) { /* reaksi garnish: kegagalannya tidak menyentuh feed */ }
-  if (adaBaru && gabung.pesan.length && gabung.pesan[gabung.pesan.length - 1].sender !== 'robby') bunyiNotif();
+  if (adaBaru && gabung.pesan.length && gabung.pesan[gabung.pesan.length - 1].sender !== 'bos') bunyiNotif();
   // BEL OTOMATIS (1.0.26): pesan yang baru tiba pada sinkron
   // ini diproses bel — sinkron tambahan (lastIdSebelum > 0)
   // membunyikan bel; muat awal sesi (lastIdSebelum = 0,
@@ -2882,7 +2882,7 @@ function kirimGrupHub(g, text, att, balas) {
     renderKutipanBar();
   }
   const feed = hubFeedGrup(g.id);
-  const temp = { id: -Date.now(), sender: 'robby', senderName: state.owner.name, body: text, createdAt: new Date().toISOString(), _status: 'mengirim' };
+  const temp = { id: -Date.now(), sender: 'bos', senderName: state.owner.name, body: text, createdAt: new Date().toISOString(), _status: 'mengirim' };
   // Pratinjau optimistis memakai data URL lokal; begitu POST
   // server terkonfirmasi, pesan server (tautan hub) yang tampil.
   if (att) temp.attachment = { url: att.dataUrl, name: att.name, mime: att.mime, size: att.size || 0 };
@@ -2982,7 +2982,7 @@ function hubBangunkan(g, isiPesanTerkirim, penulisAsal) {
   // pun — anti-loop konfirmasi berlaku dua arah.
   if (hubKonfirmasiKosong(isiPesanTerkirim, anggotaGrup)) return;
   const teks = hubPesanBangun(isiPesanTerkirim, hubSlugChannel(g.name));
-  // Aturan @ (amendemen 2, 1.0.26): pesan Robby ber-mention
+  // Aturan @ (amendemen 2, 1.0.26): pesan Bos ber-mention
   // hanya membangunkan yang disebut; tanpa mention semua.
   // Balas-kutip (1.0.30): penulis asal ikut dibangunkan.
   hubSasaranBangun(isiPesanTerkirim, anggotaGrup, penulisAsal || null).forEach((m) => {
@@ -3168,9 +3168,9 @@ function renderHubFeed(g) {
     // membawa data-msgid untuk menu + lompatan kutipan.
     const asalPesan = msg.replyTo ? (msg._asal || hubCariPesan(feed.messages, msg.replyTo)) : null;
     const stripKutipan = hubStripKutipanHtml(msg, asalPesan, state.members, state.owner.name);
-    const chipReaksi = hubReaksiHtml(feed.reactions[msg.id] || [], state.members, state.owner.name, 'robby');
+    const chipReaksi = hubReaksiHtml(feed.reactions[msg.id] || [], state.members, state.owner.name, 'bos');
     if (typeof msg.id === 'number' && msg.id > 0) card.dataset.msgid = String(msg.id);
-    if (msg.sender === 'robby') {
+    if (msg.sender === 'bos') {
       card.classList.add('owner');
       card.innerHTML =
         '<div class="msg-head"><span class="msg-time">' + jam + '</span>' +
@@ -3314,7 +3314,7 @@ function tambahItemMenu(menu, label, aksi) {
   return b;
 }
 
-/* Kirim/toggle reaksi Robby ke hub: optimistis dulu (chip
+/* Kirim/toggle reaksi Bos ke hub: optimistis dulu (chip
  * berubah seketika), jawaban server merekonsiliasi entri
  * emoji itu; gagal -> keadaan lokal dikembalikan + status
  * menyebut sebabnya. */
@@ -3322,7 +3322,7 @@ async function hubKirimReaksi(g, msg, emoji) {
   if (!hubSiap()) { setRelayStatus('Reaksi butuh Mode Hub tersambung (alamat hub / token hub).'); return; }
   const feed = hubFeedGrup(g.id);
   const sebelum = feed.reactions[msg.id] || [];
-  feed.reactions[msg.id] = hubToggleReaksiLokal(sebelum, emoji, 'robby');
+  feed.reactions[msg.id] = hubToggleReaksiLokal(sebelum, emoji, 'bos');
   if (currentView === 'grup' && currentGroupId === g.id) renderGroupFeed();
   try {
     const data = await hubMinta('/reactions', {
@@ -3480,7 +3480,7 @@ function fieldValue(id) {
  * Alur Tambah Akun yang baru (menggantikan tambah lokal
  * murni versi lama — perubahan cara pakai ini dilaporkan
  * terbuka di catatan build 1.0.31):
- * 1. Token hub (Robby) belum terisi -> modal menjelaskan,
+ * 1. Token hub (Bos) belum terisi -> modal menjelaskan,
  *    tidak ada yang dibuat. Roster aplikasi = roster hub,
  *    jadi akun baru SELALU lahir di hub lebih dulu.
  * 2. Formulir nama (1–40) + peran (opsional, maks 60) —
@@ -3557,7 +3557,7 @@ function bukaModalGalatTambah(teks) {
 
 function promptAddMember() {
   // Tanpa hub, akun ditambah lokal untuk Mode Relay. Bila hub
-  // Robby sudah terisi, alur lama membuat akun di hub lebih dulu.
+  // Bos sudah terisi, alur lama membuat akun di hub lebih dulu.
   bukaModalTambahAkun('', '', '');
 }
 
@@ -3571,7 +3571,7 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi) {
       ? 'Semua slot terisi: <b>' + state.members.length + ' dari ' + SLOT_TOTAL_MAKS + ' akun</b> — tidak bisa tambah lagi di perangkat ini.'
       : 'Slot terpakai: <b>' + state.members.length + ' dari ' + SLOT_TOTAL_MAKS + ' akun</b> — akun baru menempati slot ' + slotKosongBerikutnya(state.members) + '.') + '</p>' +
     '<p id="f-tanpa-jendela"></p>' +
-    (hubSiap() ? '<p>Akun dibuat di hub dengan token hub; nama + peran di atas menjadi nama resmi akun itu di hub. Sesudah dibuat, token akunnya tampil <b>sekali</b> untuk disalin ke paket setup Claude pemiliknya.</p>' : '<p>Mode Hub belum terisi, jadi akun ditambah <b>lokal</b> untuk Mode Relay. Jendela akunnya dibuka dari daftar akun, lalu Robby login sendiri di perangkat ini.</p>'),
+    (hubSiap() ? '<p>Akun dibuat di hub dengan token hub; nama + peran di atas menjadi nama resmi akun itu di hub. Sesudah dibuat, token akunnya tampil <b>sekali</b> untuk disalin ke paket setup Claude pemiliknya.</p>' : '<p>Mode Hub belum terisi, jadi akun ditambah <b>lokal</b> untuk Mode Relay. Jendela akunnya dibuka dari daftar akun, lalu Bos login sendiri di perangkat ini.</p>'),
     'Tambah', () => {
       const namaMentah = fieldValue('f-nama');
       const peranMentah = fieldValue('f-peran');
@@ -3751,7 +3751,7 @@ function promptEditMember(m) {
 }
 
 /*
- * ATUR PROFIL BOS (1.0.12) — profil PENGGUNA sendiri (Robby,
+ * ATUR PROFIL BOS (1.0.12) — profil PENGGUNA sendiri (Bos,
  * pengirim pesan grup) diatur sejajar "Atur akun" anggota: nama
  * tampil + foto + warna avatar, memakai pipa foto yang sama
  * persis (prosesFoto: maks. 256 piksel, data URL JPEG, tersimpan
@@ -3761,12 +3761,12 @@ function promptEditMember(m) {
  * yang bidang owner.photo-nya belum ada tetap terbaca: tanpa
  * foto = avatar huruf seperti biasa.
  * BATAS SENGAJA: ini HANYA tampilan feed aplikasi. Label
- * pengirim relay antar-agen ("[Grup — dari Robby]") tetap nama
- * akun grup "Robby" demi konsistensi label antar-agen — teks
+ * pengirim relay antar-agen ("[Grup — dari Bos]") tetap nama
+ * akun grup "Bos" demi konsistensi label antar-agen — teks
  * relay tidak pernah memakai nama tampil Bos.
  */
 function promptEditOwner() {
-  if (!state.owner) state.owner = { name: 'Robby', role: 'Bos / pemilik', color: '#2f5233', photo: null };
+  if (!state.owner) state.owner = { name: 'Bos', role: 'Bos / pemilik', color: '#2f5233', photo: null };
   const o = state.owner;
   stagedPhoto = undefined;
   const swatches = PALETTE.map((c) =>
@@ -3779,7 +3779,7 @@ function promptEditOwner() {
     '<label>Nama tampil<input id="f-nama" value="' + esc(o.name) + '"></label>' +
     '<label>Warna avatar<input id="f-warna" type="color" value="' + esc(o.color || '#2f5233') + '"></label>' +
     '<div class="swatches">' + swatches + '</div>' +
-    '<p>Foto dipilih dari perangkat ini, diperkecil otomatis (maks. 256 piksel), dan tersimpan lokal di data aplikasi — tampil di samping namamu pada semua pesan grup kirimanmu di feed. Ini hanya tampilan di aplikasi; label pengirim relay ke akun anggota tetap "Robby".</p>',
+    '<p>Foto dipilih dari perangkat ini, diperkecil otomatis (maks. 256 piksel), dan tersimpan lokal di data aplikasi — tampil di samping namamu pada semua pesan grup kirimanmu di feed. Ini hanya tampilan di aplikasi; label pengirim relay ke akun anggota tetap "Bos".</p>',
     'Simpan', () => {
       const nama = fieldValue('f-nama');
       const warna = fieldValue('f-warna');
@@ -3862,7 +3862,7 @@ function promptSettings() {
       ? 'Tersimpan: ' + esc(hubTokenTersamar(s.hubToken)) + ' — biarkan kosong bila tidak diganti'
       : 'Tempel token hub di sini — cukup sekali') + '"></label>' +
     '<label class="check"><input type="checkbox" id="f-hub-hapus"> <span>Hapus token hub yang tersimpan.</span></label>' +
-    '<p>Token diisi <b>sekali olehmu sendiri</b>, tersimpan lokal di file data aplikasi di perangkat ini, dipakai hanya sebagai identitas Robby ke hub, dan <b>tidak pernah ditampilkan penuh lagi</b> sesudah disimpan (di atas hanya samarannya). Grup yang saklar "Hub"-nya menyala membaca + menulis ke hub lewat token ini; grup lain tidak terpengaruh.</p>',
+    '<p>Token diisi <b>sekali olehmu sendiri</b>, tersimpan lokal di file data aplikasi di perangkat ini, dipakai hanya sebagai identitas Bos ke hub, dan <b>tidak pernah ditampilkan penuh lagi</b> sesudah disimpan (di atas hanya samarannya). Grup yang saklar "Hub"-nya menyala membaca + menulis ke hub lewat token ini; grup lain tidak terpengaruh.</p>',
     'Simpan', () => {
       const url = fieldValue('f-url');
       if (url) {
@@ -3893,7 +3893,7 @@ function promptSettings() {
 
 function confirmRemoveMember(m) {
   openModal('Keluarkan akun',
-    '<p>Keluarkan <b>' + esc(m.name) + '</b> dari Muse Productive? Namanya hilang dari daftar dan grup. Sesi login akun ini di perangkat tidak ikut terhapus — untuk memutusnya, logout dari situs Muse di ruang akunnya sebelum dikeluarkan.</p>',
+    '<p>Keluarkan <b>' + esc(m.name) + '</b> dari KumpulMuse? Namanya hilang dari daftar dan grup. Sesi login akun ini di perangkat tidak ikut terhapus — untuk memutusnya, logout dari situs Muse di ruang akunnya sebelum dikeluarkan.</p>',
     'Keluarkan', () => {
       state.members = state.members.filter((x) => x.id !== m.id);
       state.groups.forEach((g) => { g.memberIds = g.memberIds.filter((id) => id !== m.id); });
