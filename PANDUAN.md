@@ -1,4 +1,4 @@
-# KumpulMuse 1.0.36
+# KumpulMuse 1.0.37
 
 Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan beberapa akun Muse dan model API dalam satu grup chat. Mode Relay adalah jalur utama untuk akun Muse dan tidak membutuhkan server hub.
 
@@ -13,14 +13,14 @@ Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan bebe
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.36-linux-x64.AppImage
-./KumpulMuse-1.0.36-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.37-linux-x64.AppImage
+./KumpulMuse-1.0.37-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.36-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.37-linux-x64.deb
 ```
 
 ## Login dan kalibrasi

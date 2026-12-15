@@ -62,14 +62,14 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.36-linux-x64.AppImage
-./KumpulMuse-1.0.36-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.37-linux-x64.AppImage
+./KumpulMuse-1.0.37-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.36-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.37-linux-x64.deb
 ```
 
 ## Login dan kalibrasi Relay Grup
