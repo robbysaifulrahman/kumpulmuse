@@ -44,6 +44,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#0e1116',
     title: 'KumpulMuse',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -51,6 +52,7 @@ function createWindow() {
       webviewTag: true
     }
   });
+  win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
