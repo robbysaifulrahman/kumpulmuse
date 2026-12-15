@@ -30,6 +30,22 @@
 
     <div class="side-section">
       <div class="side-section-head">
+        <span>PROVIDER API</span>
+        <button class="mini-btn" id="btn-add-provider" title="Tambah provider API">+</button>
+      </div>
+      <div id="provider-list"></div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-section-head">
+        <span>SKILL</span>
+        <button class="mini-btn" id="btn-add-skill" title="Tambah skill">+</button>
+      </div>
+      <div id="skill-list"></div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-section-head">
         <span>RUANG GRUP</span>
         <button class="mini-btn" id="btn-add-group" title="Buat grup">+</button>
       </div>
@@ -39,7 +55,7 @@
     <div class="side-foot">
       <p>Lokal di perangkat ini</p>
       <p class="muted">Aplikasi independen — bukan produk Meta</p>
-      <p class="muted">v1.0.35</p>
+      <p class="muted">v1.0.36</p>
       <button class="link-btn" id="btn-settings">Pengaturan</button>
     </div>
   </aside>
@@ -59,6 +75,12 @@
 
       <div class="section-label">PILIH AKUN <span class="section-count" id="member-count"></span></div>
       <div id="member-cards" class="card-row"></div>
+
+      <div class="section-label">PROVIDER API <span class="section-count" id="provider-count"></span></div>
+      <div id="provider-cards" class="card-row"></div>
+
+      <div class="section-label">SKILL <span class="section-count" id="skill-count"></span></div>
+      <div id="skill-cards" class="card-row"></div>
 
       <div class="section-label">RUANG GRUP</div>
       <div id="group-cards" class="card-row"></div>
@@ -83,6 +105,8 @@
           <span class="badge" id="akun-status">…</span>
         </div>
         <div class="head-actions">
+          <button class="btn ghost small" id="btn-akun-skill">Atur skill</button>
+          <button class="btn ghost small" id="btn-akun-skill-ulang" title="Tandai konteks skill dikirim ulang pada pesan grup berikutnya">Kirim ulang skill</button>
           <button class="btn ghost small" id="btn-akun-edit">Atur akun</button>
           <button class="btn ghost small" id="btn-akun-reload">Muat ulang</button>
           <button class="btn ghost small" id="btn-akun-lock" title="Tangkap sidik jari percakapan yang sedang terbuka ini (isi daftar pesannya) sebagai jangkar relay akun ini — tanpa kalibrasi ulang penuh">Kunci chat yang sedang terbuka ini</button>
@@ -92,6 +116,50 @@
       <div id="cal-banner" class="cal-banner hidden"></div>
       <div id="webview-stack"></div>
       <p class="hint" id="akun-hint">Kalau halaman situs Muse belum login, silakan login di sini dengan akun Muse pemilik akun ini. Sesi tersimpan di perangkat ini saja.</p>
+    </section>
+
+
+    <!-- ===== PROVIDER API ===== -->
+    <section id="view-provider" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name">Provider API</div>
+          <div class="head-sub">Model dari gateway OpenAI-compatible ikut jadi anggota grup.</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary small" id="btn-provider-tambah">+ Tambah provider</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div id="provider-rows"></div>
+        <div class="info-panel">
+          <h3>Cara kerja</h3>
+          <p>Pilih preset seperti 9Router lokal, OpenRouter, atau Ollama, isi API key bila provider membutuhkannya, lalu tes koneksi untuk mengambil daftar model. Provider yang aktif bisa ditambahkan sebagai anggota grup dan dipanggil dengan mention seperti anggota lain.</p>
+          <p>API key disimpan terenkripsi di perangkat ini memakai penyimpanan aman sistem operasi. Aplikasi tidak menampilkan key lagi sesudah disimpan.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SKILL ===== -->
+    <section id="view-skill" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name">Skill</div>
+          <div class="head-sub">Instruksi Markdown yang dipasang ke akun Muse atau anggota API.</div>
+        </div>
+        <div class="head-actions">
+          <label class="btn ghost small file-label">Upload .md<input id="skill-upload" type="file" accept=".md,text/markdown" hidden></label>
+          <button class="btn primary small" id="btn-skill-buat">+ Buat manual</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div id="skill-rows"></div>
+        <div class="info-panel">
+          <h3>Cara kerja</h3>
+          <p>Upload berkas SKILL.md atau tulis sendiri di editor. Nama dan deskripsi dibaca dari frontmatter bila ada. Pasang skill ke anggota lewat tombol Atur skill, satu anggota bisa memakai beberapa skill.</p>
+          <p>Anggota API menerima isi skill sebagai system prompt. Akun Muse menerima konteks skill di awal pesan relay pertama sesudah skill dipasang atau berubah.</p>
+        </div>
+      </div>
     </section>
 
     <!-- ===== RUANG GRUP ===== -->
@@ -157,6 +225,8 @@
 </div>
 
 <script src="relay.js"></script>
+<script src="gateway.js"></script>
+<script src="skill.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

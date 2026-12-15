@@ -72,6 +72,10 @@ function sidikJariCalib(c) {
   return Relay.fingerprintFromCalib(c || null);
 }
 function statusRelayTeks(m) {
+  if (isApiMember(m)) {
+    const p = providerUntukAnggota(m);
+    return p ? labelProvider(p) + (p.enabled === false ? ' · nonaktif' : '') : 'Provider API tidak ditemukan';
+  }
   if (!isCalibrated(m.id)) return 'Belum dikalibrasi';
   const fp = sidikJariCalib(calibOf(m.id));
   if (fp) return 'Relay dikonfigurasi · Chat terkunci (sidik jari)';
@@ -98,6 +102,8 @@ function showView(name) {
   $('#view-beranda').classList.toggle('hidden', name !== 'beranda');
   $('#view-akun').classList.toggle('hidden', name !== 'akun');
   $('#view-grup').classList.toggle('hidden', name !== 'grup');
+  $('#view-provider').classList.toggle('hidden', name !== 'provider');
+  $('#view-skill').classList.toggle('hidden', name !== 'skill');
   $('#nav-beranda').classList.toggle('active', name === 'beranda');
   document.querySelectorAll('#member-list .side-item').forEach((el) => {
     el.classList.toggle('active', name === 'akun' && Number(el.dataset.memberId) === currentMemberId);
@@ -144,6 +150,8 @@ function renderSidebar() {
     gl.appendChild(btn);
   });
   renderSlotKetersediaan();
+  renderProviderSidebar();
+  renderSkillSidebar();
 }
 
 /* ================= Render: beranda ================= */
@@ -169,6 +177,35 @@ function renderHome() {
     });
     wrap.appendChild(card);
   });
+
+  $('#provider-count').textContent = (state.providers || []).length + ' provider';
+  const pw = $('#provider-cards');
+  pw.innerHTML = '';
+  (state.providers || []).forEach((p) => {
+    const card = document.createElement('button');
+    card.className = 'group-card';
+    card.innerHTML = '<span class="group-icon">⇄</span><span><span class="gc-name">' + esc(p.name) +
+      '</span><span class="gc-meta" style="display:block">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
+    card.addEventListener('click', openProviderPage);
+    pw.appendChild(card);
+  });
+  if (!(state.providers || []).length) {
+    pw.innerHTML = '<p class="empty-note">Belum ada provider API. Klik + di sidebar untuk menambah 9Router dan lainnya.</p>';
+  }
+  $('#skill-count').textContent = (state.skills || []).length + ' skill';
+  const sw = $('#skill-cards');
+  sw.innerHTML = '';
+  (state.skills || []).forEach((sk) => {
+    const card = document.createElement('button');
+    card.className = 'group-card';
+    card.innerHTML = '<span class="group-icon">✦</span><span><span class="gc-name">' + esc(sk.name) +
+      '</span><span class="gc-meta" style="display:block">' + esc(sk.description || (sk.source === 'upload' ? 'Upload .md' : 'Manual')) + '</span></span>';
+    card.addEventListener('click', openSkillPage);
+    sw.appendChild(card);
+  });
+  if (!(state.skills || []).length) {
+    sw.innerHTML = '<p class="empty-note">Belum ada skill. Upload .md atau buat manual di menu Skill.</p>';
+  }
 
   const gw = $('#group-cards');
   gw.innerHTML = '';
@@ -233,6 +270,7 @@ function openMember(id) {
   currentMemberId = id;
   const m = memberById(id);
   if (!m) return;
+  if (isApiMember(m)) { openProviderPage(); return; }
   ensureWebview(m);
   Object.entries(webviews).forEach(([mid, wv]) => {
     wv.classList.toggle('active', Number(mid) === id);
@@ -647,7 +685,7 @@ function renderGroupComposerState() {
     }
     return;
   }
-  const belum = g.memberIds.map(memberById).filter((m) => m && !isCalibrated(m.id));
+  const belum = g.memberIds.map(memberById).filter((m) => m && !isApiMember(m) && !isCalibrated(m.id));
   const btn = $('#btn-kirim');
   const hint = $('#composer-hint');
   if (belum.length) {
@@ -1979,7 +2017,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.35');
+    lines.push('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.36');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -2171,10 +2209,26 @@ async function kirimGrup() {
      * berhasil terpanen, dengan aturan tepat-satu-kali yang sama.
      */
     const lanes = await Promise.all(members.map(async (m) => {
-      const wv = ensureWebview(m);
-      const calib = calibOf(m.id);
-      const lane = { m, wv, calib, ok: false, baseline: '', baselineNodeKey: '', diag: {}, beforeRows: null, beforeMeta: null, fingerprint: null };
+      const lane = { m, wv: null, calib: null, ok: false, baseline: '', baselineNodeKey: '', diag: {}, beforeRows: null, beforeMeta: null, fingerprint: null, sentText: antarText };
       try {
+        if (isApiMember(m)) {
+          setLiveStatus(m.id, m.name + ' sedang menjawab lewat API…');
+          setRelayStatus('Menunggu balasan API ' + m.name + '…');
+          const replyApi = await tanyaAnggotaApi(m, g, antarText);
+          terjawab += 1;
+          repliesByMember[m.id] = replyApi;
+          setLiveStatus(m.id, null);
+          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: replyApi, round, verified: true });
+          bunyiNotif();
+          save();
+          renderGroupFeed();
+          setRelayStatus('Balasan ' + m.name + ' masuk ✓');
+          return lane;
+        }
+        const wv = ensureWebview(m);
+        const calib = calibOf(m.id);
+        lane.wv = wv;
+        lane.calib = calib;
         // PEMANASAN (1.0.4): webview anggota bisa jadi baru dibuat di
         // baris ensureWebview di atas dan halaman Muse-nya belum
         // termuat — tunggu kolom ketik kalibrasi BENAR-BENAR muncul
@@ -2243,7 +2297,10 @@ async function kirimGrup() {
         const snapLane = await Relay.snapshotRows(wv, calib);
         lane.beforeRows = snapLane.rows;
         lane.beforeMeta = snapLane.meta;
-        await Relay.sendWithRetry(wv, calib, antarText);
+        const kiriman = teksDenganKonteksSkill(m, antarText);
+        lane.sentText = kiriman.teks;
+        await Relay.sendWithRetry(wv, calib, kiriman.teks);
+        tandaiKonteksSkillTerkirim(m, kiriman.hash);
         lane.ok = true;
         setLiveStatus(m.id, m.name + ' sedang menjawab…');
         setRelayStatus('Menunggu balasan ' + m.name + '… (balasan dipanen otomatis)');
@@ -2251,7 +2308,9 @@ async function kirimGrup() {
         setLiveStatus(m.id, null);
         addMessageToState({
           groupId: g.id, senderType: 'system', memberId: m.id, round, verified: false,
-          body: 'Pesan gagal diantar ke ' + m.name + ': ' + err.message + ' Cek ruang akunnya (login + kalibrasi).'
+          body: isApiMember(m)
+            ? 'Provider API ' + m.name + ' gagal menjawab: ' + err.message
+            : 'Pesan gagal diantar ke ' + m.name + ': ' + err.message + ' Cek ruang akunnya (login + kalibrasi).'
         });
         save();
         renderGroupFeed();
@@ -2266,7 +2325,7 @@ async function kirimGrup() {
       const m = lane.m;
       const wv = lane.wv;
       const calib = lane.calib;
-      const reply = await Relay.waitReply(wv, calib, { baseline: lane.baseline, baselineNodeKey: lane.baselineNodeKey, timeout: 150000, sentText: antarText, diag: lane.diag, beforeRows: lane.beforeRows, beforeMeta: lane.beforeMeta, fingerprint: lane.fingerprint || null });
+      const reply = await Relay.waitReply(wv, calib, { baseline: lane.baseline, baselineNodeKey: lane.baselineNodeKey, timeout: 150000, sentText: lane.sentText || antarText, diag: lane.diag, beforeRows: lane.beforeRows, beforeMeta: lane.beforeMeta, fingerprint: lane.fingerprint || null });
       if (reply) {
         terjawab += 1;
         repliesByMember[m.id] = reply;
@@ -2413,6 +2472,18 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
     try {
       setLiveStatus(m.id, 'Membaca balasan teman-temannya…');
       setRelayStatus('Ronde diskusi: menunggu tanggapan ' + m.name + '…');
+      if (isApiMember(m)) {
+        const replyApi = await tanyaAnggotaApi(m, g, prompt);
+        setLiveStatus(m.id, null);
+        if (replyApi && !/^\s*TANPA TANGGAPAN/i.test(replyApi)) {
+          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: replyApi, round, verified: true, discussion: true });
+          bunyiNotif();
+          save();
+          renderGroupFeed();
+          setRelayStatus('Tanggapan diskusi ' + m.name + ' masuk ✓');
+        }
+        continue;
+      }
       const wv = ensureWebview(m);
       const calib = calibOf(m.id);
       // Pemanasan + antar-ulang yang sama seperti ronde utama (1.0.4);
@@ -2434,10 +2505,12 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
       }
       const baseDiskusi = await Relay.readBaseline(wv, calib);
       const snapDiskusi = await Relay.snapshotRows(wv, calib);
-      await Relay.sendWithRetry(wv, calib, prompt);
+      const kirimanDiskusi = teksDenganKonteksSkill(m, prompt);
+      await Relay.sendWithRetry(wv, calib, kirimanDiskusi.teks);
+      tandaiKonteksSkillTerkirim(m, kirimanDiskusi.hash);
       setLiveStatus(m.id, m.name + ' sedang menanggapi diskusi…');
       const diagDiskusi = {};
-      const reply = await Relay.waitReply(wv, calib, { baseline: baseDiskusi.text, baselineNodeKey: baseDiskusi.nodeKey, timeout: 90000, sentText: prompt, beforeRows: snapDiskusi.rows, beforeMeta: snapDiskusi.meta, diag: diagDiskusi, fingerprint: sjD.fingerprint || null });
+      const reply = await Relay.waitReply(wv, calib, { baseline: baseDiskusi.text, baselineNodeKey: baseDiskusi.nodeKey, timeout: 90000, sentText: kirimanDiskusi.teks, beforeRows: snapDiskusi.rows, beforeMeta: snapDiskusi.meta, diag: diagDiskusi, fingerprint: sjD.fingerprint || null });
       if (!reply) {
         // Diskusi tetap tanpa catatan memaksa di feed (aturan
         // 1.0.3), tapi timeout-nya kini meninggalkan berkas
@@ -2533,6 +2606,15 @@ function renderRouterToggle() {
  * tiba sesudahnya tidak dirouting).
  */
 async function antarRantaiKeAnggota(g, m, teksAntar, chain) {
+  if (isApiMember(m)) {
+    setLiveStatus(m.id, m.name + ' sedang menjawab lewat API (rantai)…');
+    const balasanApi = await Promise.race([
+      tanyaAnggotaApi(m, g, teksAntar),
+      chain._janjiBatal
+    ]);
+    setLiveStatus(m.id, null);
+    return balasanApi || null;
+  }
   const wv = ensureWebview(m);
   const calib = calibOf(m.id);
   setLiveStatus(m.id, 'Menyiapkan ' + m.name + '…');
@@ -2545,11 +2627,13 @@ async function antarRantaiKeAnggota(g, m, teksAntar, chain) {
   }
   const base = await Relay.readBaseline(wv, calib);
   const snap = await Relay.snapshotRows(wv, calib);
-  await Relay.sendWithRetry(wv, calib, teksAntar);
+  const kirimanRantai = teksDenganKonteksSkill(m, teksAntar);
+  await Relay.sendWithRetry(wv, calib, kirimanRantai.teks);
+  tandaiKonteksSkillTerkirim(m, kirimanRantai.hash);
   setLiveStatus(m.id, m.name + ' sedang menjawab (rantai)…');
   const diagR = {};
   const balasan = await Promise.race([
-    Relay.waitReply(wv, calib, { baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 90000, sentText: teksAntar, beforeRows: snap.rows, beforeMeta: snap.meta, diag: diagR, fingerprint: sj.fingerprint || null }),
+    Relay.waitReply(wv, calib, { baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 90000, sentText: kirimanRantai.teks, beforeRows: snap.rows, beforeMeta: snap.meta, diag: diagR, fingerprint: sj.fingerprint || null }),
     chain._janjiBatal
   ]);
   setLiveStatus(m.id, null);
@@ -3454,6 +3538,406 @@ function renderHubToggle() {
   btn.textContent = hubModeAktif(g) ? 'Hub: Nyala' : 'Hub: Mati';
 }
 
+/* ================= PROVIDER API + SKILL (1.0.36) =================
+ * Provider OpenAI-compatible menjadi anggota grup sejajar akun
+ * Muse. Panggilan HTTP dan vault API key hidup di proses main
+ * (gateway.js); renderer hanya mengirim konfigurasi + pesan dan
+ * menerima balasan. Skill.md dipasang per anggota: anggota API
+ * menerimanya sebagai system prompt, akun Muse sebagai konteks
+ * di awal pesan relay pertama sesudah skill berubah.
+ */
+function isApiMember(m) { return !!(m && m.kind === 'api'); }
+function providerById(id) { return (state.providers || []).find((p) => p.id === id) || null; }
+function providerUntukAnggota(m) { return isApiMember(m) ? providerById(m.providerId) : null; }
+function skillById(id) { return (state.skills || []).find((s) => s.id === id) || null; }
+function labelProvider(p) {
+  if (!p) return 'Provider API';
+  const preset = Gateway.presetById(p.preset);
+  return preset.nama + (p.model ? ' · ' + p.model : ' · model belum dipilih');
+}
+function normalisasiStateBaru() {
+  if (!Array.isArray(state.providers)) state.providers = [];
+  if (!Array.isArray(state.skills)) state.skills = [];
+  state.members.forEach((m) => {
+    if (!m.kind) m.kind = 'muse';
+    if (!Array.isArray(m.skillIds)) m.skillIds = [];
+  });
+}
+function anggotaDariProvider(p) {
+  return state.members.find((m) => isApiMember(m) && m.providerId === p.id) || null;
+}
+function sinkronAnggotaProvider(p) {
+  let m = anggotaDariProvider(p);
+  if (!m) {
+    m = {
+      id: nextId(state.members), name: p.name, role: labelProvider(p),
+      color: PALETTE[state.members.length % PALETTE.length],
+      kind: 'api', providerId: p.id, skillIds: [], photo: null, personaSent: true
+    };
+    state.members.push(m);
+  } else {
+    m.name = p.name;
+    m.role = labelProvider(p);
+  }
+  return m;
+}
+function renderProviderSidebar() {
+  const wrap = $('#provider-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  (state.providers || []).forEach((p) => {
+    const btn = document.createElement('button');
+    btn.className = 'side-item';
+    btn.innerHTML = '<span class="group-icon" style="width:30px;height:30px;flex-basis:30px;font-size:13px">⇄</span>' +
+      '<span class="grow">' + esc(p.name) + '<span class="sub">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
+    btn.addEventListener('click', openProviderPage);
+    wrap.appendChild(btn);
+  });
+  if (!(state.providers || []).length) {
+    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada provider. Klik + untuk menambah 9Router, OpenRouter, Ollama, dan lainnya.</p>';
+  }
+}
+function renderSkillSidebar() {
+  const wrap = $('#skill-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  (state.skills || []).forEach((s) => {
+    const btn = document.createElement('button');
+    btn.className = 'side-item';
+    btn.innerHTML = '<span class="group-icon" style="width:30px;height:30px;flex-basis:30px;font-size:13px">✦</span>' +
+      '<span class="grow">' + esc(s.name) + '<span class="sub">' + esc(s.source === 'upload' ? 'Upload .md' : 'Manual') + (s.enabled === false ? ' · nonaktif' : '') + '</span></span>';
+    btn.addEventListener('click', openSkillPage);
+    wrap.appendChild(btn);
+  });
+  if (!(state.skills || []).length) {
+    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada skill. Klik + untuk upload atau buat manual.</p>';
+  }
+}
+function openProviderPage() {
+  renderProviderPage();
+  showView('provider');
+}
+function openSkillPage() {
+  renderSkillPage();
+  showView('skill');
+}
+async function statusKeyTeks(p) {
+  try {
+    const st = await window.api.providerKeyStatus(p.id);
+    if (!st.ada) return Gateway.presetById(p.preset).butuhKey ? 'API key belum tersimpan' : 'Tanpa API key';
+    return st.terenkripsi ? 'API key tersimpan terenkripsi' : 'API key tersimpan, enkripsi sistem tidak tersedia di perangkat ini';
+  } catch (err) {
+    return 'Status API key tidak terbaca';
+  }
+}
+function renderProviderPage() {
+  const wrap = $('#provider-rows');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  if (!(state.providers || []).length) {
+    wrap.innerHTML = '<p class="empty-note">Belum ada provider. Tambah 9Router lokal, OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, atau endpoint Custom.</p>';
+    return;
+  }
+  state.providers.forEach((p) => {
+    const anggota = anggotaDariProvider(p);
+    const grupAnggota = anggota ? state.groups.filter((g) => g.memberIds.includes(anggota.id)).map((g) => g.name) : [];
+    const row = document.createElement('div');
+    row.className = 'row-card' + (p.enabled === false ? ' off' : '');
+    row.innerHTML =
+      '<div class="row-main"><div class="row-title">' + esc(p.name) + '</div>' +
+      '<div class="row-sub">' + esc(labelProvider(p)) + ' · ' + esc(p.baseUrl) + '</div>' +
+      '<div class="row-sub"><span class="pill ' + (p.enabled === false ? '' : 'on') + '">' + (p.enabled === false ? 'Nonaktif' : 'Aktif') + '</span>' +
+      '<span class="pill">' + (grupAnggota.length ? 'Anggota: ' + esc(grupAnggota.join(', ')) : 'Belum masuk grup') + '</span>' +
+      '<span class="pill key-status">Memeriksa API key…</span></div></div>' +
+      '<div class="row-actions">' +
+      '<button class="btn ghost small act-skill">Atur skill</button>' +
+      '<button class="btn ghost small act-toggle">' + (p.enabled === false ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+      '<button class="btn ghost small act-edit">Edit</button>' +
+      '<button class="btn ghost small act-delete">Hapus</button></div>';
+    statusKeyTeks(p).then((teks) => {
+      const el = row.querySelector('.key-status');
+      if (el) el.textContent = teks;
+    });
+    row.querySelector('.act-edit').addEventListener('click', () => promptProvider(p));
+    row.querySelector('.act-toggle').addEventListener('click', () => {
+      p.enabled = p.enabled === false;
+      save(); renderSidebar(); renderHome(); renderProviderPage();
+    });
+    row.querySelector('.act-delete').addEventListener('click', () => confirmDeleteProvider(p));
+    row.querySelector('.act-skill').addEventListener('click', () => {
+      const m = sinkronAnggotaProvider(p);
+      save(); renderSidebar();
+      promptAturSkill(m);
+    });
+    wrap.appendChild(row);
+  });
+}
+function promptProvider(existing) {
+  const p = existing || { name: '', preset: '9router', baseUrl: Gateway.presetById('9router').baseUrl, model: '', enabled: true };
+  const presetOptions = Gateway.PRESET.map((pr) =>
+    '<option value="' + pr.id + '"' + (pr.id === p.preset ? ' selected' : '') + '>' + esc(pr.nama) + '</option>').join('');
+  const grupOptions = state.groups.map((g) =>
+    '<option value="' + g.id + '">' + esc(g.name) + '</option>').join('');
+  openModal(existing ? 'Edit provider API' : 'Tambah provider API',
+    '<label>Preset<select id="f-preset">' + presetOptions + '</select></label>' +
+    '<p id="f-preset-catatan"></p>' +
+    '<label>Nama tampil<input id="f-provider-nama" value="' + esc(p.name) + '" placeholder="mis. 9Router Lokal"></label>' +
+    '<label>Base URL<input id="f-provider-url" value="' + esc(p.baseUrl) + '" placeholder="http://localhost:20128/v1"></label>' +
+    '<label>API key<input id="f-provider-key" type="password" autocomplete="off" placeholder="' +
+    (existing ? 'Biarkan kosong bila tidak diganti' : 'Tempel API key di sini bila provider membutuhkannya') + '"></label>' +
+    '<label>Model<input id="f-provider-model" list="f-model-list" value="' + esc(p.model || '') + '" placeholder="Pilih dari tes koneksi atau ketik manual"></label>' +
+    '<datalist id="f-model-list"></datalist>' +
+    '<div class="form-row"><button type="button" class="btn ghost small" id="f-provider-tes">Tes koneksi</button>' +
+    '<span class="test-status" id="f-provider-status"></span></div>' +
+    '<label class="check"><input type="checkbox" id="f-provider-aktif"' + (p.enabled === false ? '' : ' checked') + '> <span>Provider aktif</span></label>' +
+    '<label class="check"><input type="checkbox" id="f-provider-grup" checked> <span>Tambahkan sebagai anggota grup</span></label>' +
+    '<label>Grup tujuan<select id="f-provider-grup-id">' + grupOptions + '</select></label>' +
+    '<p>API key dikirim ke proses utama aplikasi dan disimpan terenkripsi di perangkat ini. Key tidak ditampilkan lagi sesudah disimpan.</p>',
+    existing ? 'Simpan' : 'Tambah', () => {
+      const hasil = Gateway.validasiProvider({
+        name: fieldValue('f-provider-nama'),
+        preset: fieldValue('f-preset'),
+        baseUrl: fieldValue('f-provider-url'),
+        model: fieldValue('f-provider-model'),
+        enabled: document.getElementById('f-provider-aktif').checked
+      });
+      if (!hasil.ok) {
+        setTimeout(() => openModal('Provider belum valid', '<p>' + esc(hasil.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      const keyBaru = fieldValue('f-provider-key');
+      const masukGrup = document.getElementById('f-provider-grup').checked;
+      const grupId = Number(fieldValue('f-provider-grup-id'));
+      let provider = existing;
+      if (provider) Object.assign(provider, hasil.provider);
+      else {
+        provider = Object.assign({ id: nextId(state.providers) }, hasil.provider);
+        state.providers.push(provider);
+      }
+      const anggota = sinkronAnggotaProvider(provider);
+      if (masukGrup) {
+        const g = groupById(grupId);
+        if (g && !g.memberIds.includes(anggota.id)) g.memberIds.push(anggota.id);
+      }
+      save(); renderSidebar(); renderHome(); renderProviderPage();
+      if (keyBaru) {
+        window.api.providerSetKey(provider.id, keyBaru).then(() => {
+          renderProviderPage();
+        }).catch((err) => {
+          openModal('API key gagal disimpan', '<p>' + esc(err.message) + '</p>', 'Tutup', () => {});
+        });
+      }
+    });
+  const presetEl = document.getElementById('f-preset');
+  const catatanEl = document.getElementById('f-preset-catatan');
+  const namaEl = document.getElementById('f-provider-nama');
+  const urlEl = document.getElementById('f-provider-url');
+  const tampilCatatan = () => {
+    const preset = Gateway.presetById(presetEl.value);
+    catatanEl.textContent = preset.catatan + (preset.butuhKey ? ' Provider ini membutuhkan API key.' : ' API key boleh kosong untuk preset ini.');
+  };
+  tampilCatatan();
+  presetEl.addEventListener('change', () => {
+    const preset = Gateway.presetById(presetEl.value);
+    tampilCatatan();
+    if (preset.baseUrl) urlEl.value = preset.baseUrl;
+    if (!namaEl.value.trim()) namaEl.value = preset.nama;
+  });
+  if (!existing && !namaEl.value) namaEl.value = Gateway.presetById(p.preset).nama;
+  document.getElementById('f-provider-tes').addEventListener('click', async () => {
+    const status = document.getElementById('f-provider-status');
+    status.textContent = 'Menghubungi provider…';
+    try {
+      const hasil = await window.api.providerTest({
+        id: existing ? existing.id : 0,
+        baseUrl: fieldValue('f-provider-url'),
+        model: fieldValue('f-provider-model')
+      }, fieldValue('f-provider-key'));
+      const list = document.getElementById('f-model-list');
+      list.innerHTML = hasil.models.map((m) => '<option value="' + esc(m) + '"></option>').join('');
+      status.textContent = 'Terhubung. ' + hasil.models.length + ' model ditemukan, pilih di kolom Model.';
+      const modelEl = document.getElementById('f-provider-model');
+      if (!modelEl.value && hasil.models.length) modelEl.value = hasil.models[0];
+    } catch (err) {
+      status.textContent = 'Gagal: ' + err.message;
+    }
+  });
+}
+function confirmDeleteProvider(p) {
+  openModal('Hapus provider API',
+    '<p>Hapus <b>' + esc(p.name) + '</b>? Anggota API-nya keluar dari semua grup dan API key tersimpannya ikut dihapus dari perangkat ini.</p>',
+    'Hapus', () => {
+      const anggota = anggotaDariProvider(p);
+      if (anggota) {
+        state.members = state.members.filter((m) => m.id !== anggota.id);
+        state.groups.forEach((g) => { g.memberIds = g.memberIds.filter((id) => id !== anggota.id); });
+      }
+      state.providers = state.providers.filter((x) => x.id !== p.id);
+      save(); renderSidebar(); renderHome(); renderProviderPage();
+      window.api.providerDeleteKey(p.id).catch(() => {});
+    });
+}
+function renderSkillPage() {
+  const wrap = $('#skill-rows');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  if (!(state.skills || []).length) {
+    wrap.innerHTML = '<p class="empty-note">Belum ada skill. Upload berkas .md atau buat manual, lalu pasang ke anggota.</p>';
+    return;
+  }
+  state.skills.forEach((s) => {
+    const pemakai = state.members.filter((m) => (m.skillIds || []).includes(s.id)).map((m) => m.name);
+    const row = document.createElement('div');
+    row.className = 'row-card' + (s.enabled === false ? ' off' : '');
+    row.innerHTML =
+      '<div class="row-main"><div class="row-title">' + esc(s.name) + '</div>' +
+      '<div class="row-sub">' + esc(s.description || 'Tanpa deskripsi') + '</div>' +
+      '<div class="row-sub"><span class="pill ' + (s.enabled === false ? '' : 'on') + '">' + (s.enabled === false ? 'Nonaktif' : 'Aktif') + '</span>' +
+      '<span class="pill">' + (s.source === 'upload' ? 'Upload .md' : 'Manual') + '</span>' +
+      '<span class="pill">' + Math.max(1, Math.round(SkillMd.ukuranByte(s.content) / 1024)) + ' KB</span>' +
+      '<span class="pill">' + (pemakai.length ? 'Dipakai: ' + esc(pemakai.join(', ')) : 'Belum dipasang') + '</span></div></div>' +
+      '<div class="row-actions">' +
+      '<button class="btn ghost small act-lihat">Lihat isi</button>' +
+      '<button class="btn ghost small act-toggle">' + (s.enabled === false ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+      '<button class="btn ghost small act-edit">Edit</button>' +
+      '<button class="btn ghost small act-delete">Hapus</button></div>';
+    row.querySelector('.act-edit').addEventListener('click', () => promptSkill(s));
+    row.querySelector('.act-lihat').addEventListener('click', () => {
+      openModal('Skill: ' + s.name,
+        '<label>Isi skill<textarea class="skill-editor" readonly>' + esc(s.content) + '</textarea></label>',
+        'Tutup', () => {});
+    });
+    row.querySelector('.act-toggle').addEventListener('click', () => {
+      s.enabled = s.enabled === false;
+      save(); renderSidebar(); renderHome(); renderSkillPage();
+    });
+    row.querySelector('.act-delete').addEventListener('click', () => {
+      openModal('Hapus skill',
+        '<p>Hapus skill <b>' + esc(s.name) + '</b>? Skill ini lepas dari semua anggota.</p>',
+        'Hapus', () => {
+          state.skills = state.skills.filter((x) => x.id !== s.id);
+          state.members.forEach((m) => { m.skillIds = (m.skillIds || []).filter((id) => id !== s.id); });
+          save(); renderSidebar(); renderHome(); renderSkillPage();
+        });
+    });
+    wrap.appendChild(row);
+  });
+}
+function promptSkill(existing, isiAwal, sumberAwal) {
+  const isi = existing ? existing.content
+    : (isiAwal != null ? isiAwal : '---\nname: skill-baru\ndescription: Keterangan singkat skill ini\n---\n\n# Skill Baru\n\nTulis instruksi untuk anggota di sini.\n');
+  openModal(existing ? 'Edit skill' : 'Buat skill manual',
+    '<p>Nama dan deskripsi dibaca dari frontmatter <b>name</b> dan <b>description</b> bila ada, selain itu dari judul pertama. Batas isi 200 KB.</p>' +
+    '<label>Isi skill Markdown<textarea id="f-skill-isi" class="skill-editor">' + esc(isi) + '</textarea></label>' +
+    '<p class="test-status" id="f-skill-status"></p>',
+    existing ? 'Simpan' : 'Buat skill', () => {
+      const teks = document.getElementById('f-skill-isi').value;
+      const valid = SkillMd.validasiSkill(teks);
+      if (!valid.ok) {
+        setTimeout(() => openModal('Skill belum valid', '<p>' + esc(valid.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      const terbaca = SkillMd.parseSkill(teks, existing ? existing.name : 'skill-manual.md');
+      if (existing) {
+        existing.name = terbaca.name;
+        existing.description = terbaca.description;
+        existing.content = teks;
+        existing.updatedAt = Date.now();
+      } else {
+        state.skills.push({
+          id: nextId(state.skills), name: terbaca.name, description: terbaca.description,
+          content: teks, source: sumberAwal || 'manual', enabled: true, updatedAt: Date.now()
+        });
+      }
+      save(); renderSidebar(); renderHome(); renderSkillPage();
+    });
+}
+function prosesUploadSkill(file) {
+  if (!file) return;
+  if (file.size > SkillMd.UKURAN_MAKS) {
+    openModal('Skill terlalu besar', '<p>Berkas ' + esc(file.name) + ' berukuran ' + Math.round(file.size / 1024) + ' KB, batasnya 200 KB.</p>', 'Tutup', () => {});
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const teks = String(reader.result || '');
+    const valid = SkillMd.validasiSkill(teks);
+    if (!valid.ok) {
+      openModal('Skill belum valid', '<p>' + esc(valid.galat) + '</p>', 'Tutup', () => {});
+      return;
+    }
+    const terbaca = SkillMd.parseSkill(teks, file.name);
+    state.skills.push({
+      id: nextId(state.skills), name: terbaca.name, description: terbaca.description,
+      content: teks, source: 'upload', enabled: true, updatedAt: Date.now()
+    });
+    save(); renderSidebar(); renderHome(); renderSkillPage();
+  };
+  reader.readAsText(file);
+}
+function promptAturSkill(m) {
+  if (!m) return;
+  if (!(state.skills || []).length) {
+    openModal('Atur skill ' + m.name,
+      '<p>Belum ada skill. Upload berkas .md atau buat manual dulu di menu Skill.</p>',
+      'Buka menu Skill', () => openSkillPage());
+    return;
+  }
+  const daftar = state.skills.map((s) =>
+    '<label class="check"><input type="checkbox" class="f-skill-pilih" value="' + s.id + '"' +
+    ((m.skillIds || []).includes(s.id) ? ' checked' : '') + '> <span><b>' + esc(s.name) + '</b>' +
+    (s.enabled === false ? ' (nonaktif)' : '') + '<br>' + esc(s.description || '') + '</span></label>').join('');
+  openModal('Atur skill ' + m.name,
+    '<p>Pilih skill yang dipakai ' + esc(m.name) + '. ' +
+    (isApiMember(m)
+      ? 'Isi skill aktif dikirim sebagai system prompt pada tiap panggilan API.'
+      : 'Konteks skill ditempel di awal pesan grup berikutnya, lalu hanya dikirim ulang bila skill berubah atau kamu menekan Kirim ulang skill.') +
+    '</p><div class="check-list">' + daftar + '</div>',
+    'Simpan', () => {
+      m.skillIds = Array.from(document.querySelectorAll('.f-skill-pilih:checked')).map((el) => Number(el.value));
+      save(); renderSidebar(); renderHome();
+      if (currentView === 'skill') renderSkillPage();
+    });
+}
+function riwayatUntukApi(g, m) {
+  const pesan = state.messages.filter((x) => x.groupId === g.id && x.senderType !== 'system')
+    .sort((a, b) => a.id - b.id);
+  // Pesan pemilik terakhir adalah pemicu ronde ini dan dikirim
+  // terpisah sebagai pesan user, jadi riwayat berhenti sebelum itu.
+  const riwayat = pesan.slice(0, -1).slice(-12);
+  return riwayat.map((x) => {
+    if (x.senderType === 'owner') return { role: 'user', content: 'Bos: ' + x.body };
+    const pengirim = memberById(x.memberId);
+    if (pengirim && pengirim.id === m.id) return { role: 'assistant', content: x.body };
+    return { role: 'user', content: (pengirim ? pengirim.name : 'Anggota') + ': ' + x.body };
+  });
+}
+async function tanyaAnggotaApi(m, g, teks) {
+  const p = providerUntukAnggota(m);
+  if (!p) throw new Error('Provider untuk ' + m.name + ' sudah tidak ada. Buka menu Provider API untuk memeriksanya.');
+  if (p.enabled === false) throw new Error('Provider ' + p.name + ' sedang nonaktif. Aktifkan dulu di menu Provider API.');
+  const messages = [{ role: 'system', content: SkillMd.systemPrompt(m, state.skills) }]
+    .concat(riwayatUntukApi(g, m))
+    .concat([{ role: 'user', content: teks }]);
+  const hasil = await window.api.providerChat(
+    { id: p.id, name: p.name, preset: p.preset, baseUrl: p.baseUrl, model: p.model },
+    messages
+  );
+  return hasil.balasan;
+}
+function teksDenganKonteksSkill(m, teks) {
+  if (isApiMember(m)) return { teks, hash: '' };
+  const konteks = SkillMd.perluKirimKonteks(m, state.skills);
+  if (!konteks) return { teks, hash: '' };
+  return { teks: konteks.teks + teks, hash: konteks.hash };
+}
+function tandaiKonteksSkillTerkirim(m, hash) {
+  if (hash) {
+    m.skillContextHash = hash;
+    save();
+  }
+}
+
 /* ================= Modal sederhana ================= */
 let modalSubmit = null;
 function openModal(title, fieldsHtml, okLabel, onSubmit) {
@@ -3993,6 +4477,27 @@ function bind() {
   $('#btn-add-group').addEventListener('click', promptAddGroup);
   $('#btn-home-add-group').addEventListener('click', promptAddGroup);
   $('#btn-settings').addEventListener('click', promptSettings);
+  $('#btn-add-provider').addEventListener('click', () => promptProvider(null));
+  $('#btn-provider-tambah').addEventListener('click', () => promptProvider(null));
+  $('#btn-add-skill').addEventListener('click', openSkillPage);
+  $('#btn-skill-buat').addEventListener('click', () => promptSkill(null));
+  $('#skill-upload').addEventListener('change', (e) => {
+    prosesUploadSkill(e.target.files && e.target.files[0]);
+    e.target.value = '';
+  });
+  $('#btn-akun-skill').addEventListener('click', () => {
+    const m = memberById(currentMemberId);
+    if (m) promptAturSkill(m);
+  });
+  $('#btn-akun-skill-ulang').addEventListener('click', () => {
+    const m = memberById(currentMemberId);
+    if (!m) return;
+    m.skillContextHash = '';
+    save();
+    openModal('Konteks skill akan dikirim ulang',
+      '<p>Konteks skill aktif untuk <b>' + esc(m.name) + '</b> akan ditempel lagi di awal pesan grup berikutnya.</p>',
+      'Oke', () => {});
+  });
   $('#btn-akun-edit').addEventListener('click', () => {
     const m = memberById(currentMemberId);
     if (m) promptEditMember(m);
@@ -4193,6 +4698,7 @@ async function init() {
   // token kosong (diisi pemilik sekali lewat Pengaturan).
   if (typeof state.settings.hubUrl !== 'string') state.settings.hubUrl = HUB_URL_BAWAAN;
   if (typeof state.settings.hubToken !== 'string') state.settings.hubToken = '';
+  normalisasiStateBaru();
   terapkanLebarPanel(panelLebarTersimpan()); // lebar panel pilihan pemilik (1.0.24)
   currentGroupId = state.groups.length ? state.groups[0].id : null;
   bind();
@@ -4202,7 +4708,7 @@ async function init() {
   // Uji diri keterbacaan (1.0.8): semua akun terkalibrasi diperiksa
   // paralel begitu aplikasi dibuka — masalah ketahuan di titik
   // status sidebar, bukan sesudah ronde menunggu batas waktu.
-  state.members.forEach((m) => { if (isCalibrated(m.id)) cekDiriAnggota(m); });
+  state.members.forEach((m) => { if (!isApiMember(m) && isCalibrated(m.id)) cekDiriAnggota(m); });
   // Pengawas balasan baru di ruang personal (1.0.5) — best-effort,
   // lihat catatan kejujuran di pollRuangPersonal.
   setInterval(() => { pollRuangPersonal().catch(() => {}); }, 4000);
