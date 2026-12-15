@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Proses utama Muse Productive (Electron).
+ * Proses utama KumpulMuse (Electron).
  * - Membuat jendela aplikasi.
  * - Menjembatani penyimpanan JSON lokal (store.js) lewat IPC.
  * - Mengizinkan jendela popup dari webview anggota (halaman login
@@ -40,7 +40,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     backgroundColor: '#0e1116',
-    title: 'Muse Productive Robby',
+    title: 'KumpulMuse',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

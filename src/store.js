@@ -1,10 +1,10 @@
 'use strict';
 /*
- * Penyimpanan lokal Muse Productive.
+ * Penyimpanan lokal KumpulMuse.
  * Modul ini murni Node (fs/path saja) supaya bisa diuji tanpa Electron.
  * Proses utama (main.js) memakainya dengan folder userData aplikasi,
  * dan seluruh data (anggota, grup, pesan, kalibrasi) disimpan sebagai
- * satu file JSON di perangkat pengguna: muse-productive-data.json
+ * satu file JSON di perangkat pengguna: kumpulmuse-data.json
  *
  * CATATAN PENTING: yang disimpan di sini HANYA data aplikasi (nama tampil,
  * peran, riwayat grup, selector kalibrasi). Kata sandi akun Muse TIDAK
@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FILE_NAME = 'muse-productive-data.json';
+const FILE_NAME = 'kumpulmuse-data.json';
 const DEFAULT_MUSE_URL = 'https://muse.ai/';
 
 function personaText(name, role, angle) {
@@ -58,7 +58,7 @@ function defaultData() {
   members.forEach((m) => { m.photo = null; }); // foto profil pilihan pemilik, data URL atau null
 
   const bodies = [
-    'Halo, aku Mate. Di grup ini aku membantu koordinasi dan tindak lanjut pekerjaan Robby.',
+    'Halo, aku Mate. Di grup ini aku membantu koordinasi dan tindak lanjut pekerjaanmu.',
     'Halo, aku Nexa. Aku membantu riset, data, dan angka.',
     'Halo, aku Pepper. Aku membantu visual dan produksi.',
     'Halo, aku Ziggy. Aku membantu ide dan naskah.',
@@ -79,13 +79,13 @@ function defaultData() {
   return {
     version: 1,
     settings: { museUrl: DEFAULT_MUSE_URL, hubUrl: '', hubToken: '' },
-    owner: { name: 'Robby', role: 'Pemilik', color: '#2f5233', photo: null },
+    owner: { name: 'Bos', role: 'Pemilik', color: '#2f5233', photo: null },
     members,
     groups: [
       {
         id: 1,
-        name: 'Grup Robby',
-        topic: 'Koordinasi akun Muse Robby',
+        name: 'Grup Tim',
+        topic: 'Koordinasi akun Muse',
         memberIds: [1, 2, 3, 4, 5]
       }
     ],
