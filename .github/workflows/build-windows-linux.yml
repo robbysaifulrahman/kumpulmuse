@@ -49,17 +49,21 @@ jobs:
         with:
           path: aset
           merge-multiple: true
+      - name: Baca versi dari package.json
+        id: versi
+        run: echo "versi=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Buat checksum
         run: |
           cd aset
-          sha256sum KumpulMuse-* > KumpulMuse-1.0.35-SHA256SUMS.txt
+          sha256sum KumpulMuse-* > "KumpulMuse-${{ steps.versi.outputs.versi }}-SHA256SUMS.txt"
           ls -la
       - name: Terbitkan release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSI: ${{ steps.versi.outputs.versi }}
         run: |
-          if gh release view v1.0.35 >/dev/null 2>&1; then
-            gh release upload v1.0.35 aset/KumpulMuse-* --clobber
+          if gh release view "v$VERSI" >/dev/null 2>&1; then
+            gh release upload "v$VERSI" aset/KumpulMuse-* --clobber
           else
-            gh release create v1.0.35 aset/KumpulMuse-* --title "KumpulMuse v1.0.35" --notes-file RELEASE-NOTES-v1.0.35.md
+            gh release create "v$VERSI" aset/KumpulMuse-* --title "KumpulMuse v$VERSI" --notes-file "RELEASE-NOTES-v$VERSI.md"
           fi
