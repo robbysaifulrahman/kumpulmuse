@@ -35,14 +35,56 @@ function initials(name) {
 function memberById(id) { return state.members.find((m) => m.id === id); }
 function avatarInner(m) {
   if (m && m.photo) return '<img class="avatar-photo" src="' + m.photo + '" alt="">';
-  return esc(initials(m ? m.name : '?'));
+  return AvatarRobot.svgAnggota(m || { name: '?' });
 }
 function avatarStyle(m) {
-  return m && m.photo ? 'background:transparent' : 'background:' + (m ? m.color : '#555');
+  return 'background:transparent';
 }
 function setAvatarEl(el, m) {
-  el.style.background = m && m.photo ? 'transparent' : (m ? m.color : '#555');
+  el.style.background = 'transparent';
   el.innerHTML = avatarInner(m);
+}
+/* Pemilih wajah dan warna robot pada modal Atur akun dan
+ * Atur profil Bos. Pilihan tersimpan di bidang avatar anggota
+ * dan ikut snapshot sinkron ke Android. */
+let stagedAvatar = null;
+function pemilihAvatarHtml(m) {
+  const a = m && m.avatar ? m.avatar : AvatarRobot.bawaanUntuk(m);
+  stagedAvatar = { wajah: a.wajah, warna: a.warna };
+  const wajah = AvatarRobot.WAJAH.map((w) =>
+    '<button type="button" class="avatar-pilih' + (w.id === a.wajah ? ' active' : '') +
+    '" data-wajah="' + w.id + '" title="' + esc(w.nama) + '" aria-label="Wajah ' + esc(w.nama) + '">' +
+    AvatarRobot.svg(w.id, a.warna) + '</button>').join('');
+  const warna = AvatarRobot.WARNA.map((w) =>
+    '<button type="button" class="avatar-warna' + (w.hex === a.warna ? ' active' : '') +
+    '" data-warna-avatar="' + w.hex + '" style="background:' + w.hex +
+    '" title="' + esc(w.nama) + '" aria-label="Warna ' + esc(w.nama) + '"></button>').join('');
+  return '<div class="avatar-picker"><span class="avatar-picker-label">Wajah robot, ' +
+    AvatarRobot.WAJAH.length + ' pilihan</span><div class="avatar-grid">' + wajah + '</div>' +
+    '<span class="avatar-picker-label">Warna kepala</span><div class="avatar-warna-row">' + warna + '</div></div>';
+}
+function ikatPemilihAvatar(preview) {
+  const segarkan = () => {
+    document.querySelectorAll('#modal-fields .avatar-pilih').forEach((b) => {
+      b.classList.toggle('active', b.dataset.wajah === stagedAvatar.wajah);
+      b.innerHTML = AvatarRobot.svg(b.dataset.wajah, stagedAvatar.warna);
+    });
+    document.querySelectorAll('#modal-fields .avatar-warna').forEach((b) => {
+      b.classList.toggle('active', b.dataset.warnaAvatar === stagedAvatar.warna);
+    });
+    const input = document.getElementById('f-warna');
+    if (input) input.value = stagedAvatar.warna;
+    if (preview) {
+      preview.style.background = 'transparent';
+      preview.innerHTML = AvatarRobot.svg(stagedAvatar.wajah, stagedAvatar.warna);
+    }
+  };
+  document.querySelectorAll('#modal-fields .avatar-pilih').forEach((b) => {
+    b.addEventListener('click', () => { stagedAvatar.wajah = b.dataset.wajah; stagedPhoto = null; segarkan(); });
+  });
+  document.querySelectorAll('#modal-fields .avatar-warna').forEach((b) => {
+    b.addEventListener('click', () => { stagedAvatar.warna = b.dataset.warnaAvatar; stagedPhoto = null; segarkan(); });
+  });
 }
 function groupById(id) { return state.groups.find((g) => g.id === id); }
 function calibOf(memberId) { return state.calibrations[String(memberId)] || null; }
@@ -1887,7 +1929,8 @@ function slotBentukMemberLokal(idBaru, nomorSlot, hasil, warna) {
     hubSlug: hasil.slug,
     slot: nomorSlot,
     personaSent: false,
-    photo: null
+    photo: null,
+    avatar: typeof AvatarRobot !== 'undefined' ? AvatarRobot.bawaanUntuk({ id: idBaru, name: hasil.name, color: warna }) : null
   };
 }
 /*mp-slot-helpers-end*/
@@ -2040,7 +2083,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.38');
+    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.39');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -3586,7 +3629,10 @@ function normalisasiStateBaru() {
   state.members.forEach((m) => {
     if (!m.kind) m.kind = 'muse';
     if (!Array.isArray(m.skillIds)) m.skillIds = [];
+    AvatarRobot.normalisasi(m);
   });
+  if (!state.owner) state.owner = { name: 'Bos', role: 'Pemilik', color: '#3e7cb1', photo: null };
+  AvatarRobot.normalisasi(state.owner);
   if (!Array.isArray(state.projects) || !Array.isArray(state.reports)) {
     const contoh = Proyek.contohAwal(state.members);
     if (!Array.isArray(state.projects)) state.projects = contoh.projects;
@@ -3607,7 +3653,8 @@ function sinkronAnggotaProvider(p) {
     m = {
       id: nextId(state.members), name: p.name, role: labelProvider(p),
       color: PALETTE[state.members.length % PALETTE.length],
-      kind: 'api', providerId: p.id, skillIds: [], photo: null, personaSent: true
+      kind: 'api', providerId: p.id, skillIds: [], photo: null, personaSent: true,
+      avatar: AvatarRobot.bawaanUntuk({ id: nextId(state.members), name: p.name, color: PALETTE[state.members.length % PALETTE.length] })
     };
     state.members.push(m);
   } else {
@@ -4204,21 +4251,23 @@ function promptEditMember(m) {
     '<div class="photo-row"><span class="avatar large" id="f-photo-preview"></span>' +
     '<span class="photo-actions"><label class="file-label">Pilih foto dari perangkat<input id="f-foto" type="file" accept="image/*" hidden></label>' +
     '<button type="button" class="btn ghost small" id="f-lepas-foto">Lepas foto</button></span></div>' +
+    pemilihAvatarHtml(m) +
     '<label>Nama tampil<input id="f-nama" value="' + esc(m.name) + '"></label>' +
     '<label>Peran<input id="f-peran" value="' + esc(m.role) + '"></label>' +
     '<label>Warna avatar<input id="f-warna" type="color" value="' + esc(m.color) + '"></label>' +
     '<div class="swatches">' + swatches + '</div>' +
     '<label class="check"><input type="checkbox" id="f-resend"> <span>Kirim ulang perkenalan persona ke akun ini pada pesan grup berikutnya (perlu bila nama/peran diganti dan persona lama sudah pernah terkirim).</span></label>' +
-    '<p>Foto dipilih dari perangkat ini, diperkecil otomatis (maks. 256 piksel), dan tersimpan lokal di data aplikasi — tampil di sidebar, kartu akun, dan feed chat menggantikan avatar huruf. Semua perubahan tersimpan lokal dan langsung berlaku. Nama ini hanya label tampilan — akun Muse yang login di ruang akun ini tidak berubah.</p>',
+    '<p>Foto dipilih dari perangkat ini, diperkecil otomatis (maks. 256 piksel), dan tersimpan lokal di data aplikasi — tampil di sidebar, kartu akun, dan feed chat. Memilih wajah robot melepas foto itu. Semua perubahan tersimpan lokal dan langsung berlaku. Nama ini hanya label tampilan — akun Muse yang login di ruang akun ini tidak berubah.</p>',
     'Simpan', () => {
       const nama = fieldValue('f-nama');
       const peran = fieldValue('f-peran');
       const warna = fieldValue('f-warna');
       const resend = document.getElementById('f-resend') && document.getElementById('f-resend').checked;
       if (stagedPhoto !== undefined) m.photo = stagedPhoto;
+      if (stagedAvatar) { m.avatar = Object.assign({}, stagedAvatar); }
       if (nama) m.name = nama;
       if (peran) m.role = peran;
-      if (warna) m.color = warna;
+      if (warna) { m.color = warna; if (m.avatar) m.avatar.warna = warna; }
       if (!m.personaSent || resend) {
         m.persona = buatPersona(m.name, m.role);
         m.personaSent = false;
@@ -4239,10 +4288,12 @@ function promptEditMember(m) {
     sw.addEventListener('click', () => {
       const input = document.getElementById('f-warna');
       if (input) input.value = sw.dataset.color;
+      if (stagedAvatar) stagedAvatar.warna = sw.dataset.color;
     });
   });
   const preview = document.getElementById('f-photo-preview');
   if (preview) setAvatarEl(preview, m);
+  ikatPemilihAvatar(preview);
   const fileInput = document.getElementById('f-foto');
   if (fileInput) {
     fileInput.addEventListener('change', () => {
@@ -4262,8 +4313,8 @@ function promptEditMember(m) {
     lepas.addEventListener('click', () => {
       stagedPhoto = null;
       if (preview) {
-        preview.style.background = m.color;
-        preview.textContent = initials(m.name);
+        preview.style.background = 'transparent';
+        preview.innerHTML = AvatarRobot.svg(stagedAvatar.wajah, stagedAvatar.warna);
       }
     });
   }
@@ -4295,6 +4346,7 @@ function promptEditOwner() {
     '<div class="photo-row"><span class="avatar large" id="f-photo-preview"></span>' +
     '<span class="photo-actions"><label class="file-label">Pilih foto dari perangkat<input id="f-foto" type="file" accept="image/*" hidden></label>' +
     '<button type="button" class="btn ghost small" id="f-lepas-foto">Lepas foto</button></span></div>' +
+    pemilihAvatarHtml(o) +
     '<label>Nama tampil<input id="f-nama" value="' + esc(o.name) + '"></label>' +
     '<label>Warna avatar<input id="f-warna" type="color" value="' + esc(o.color || '#2f5233') + '"></label>' +
     '<div class="swatches">' + swatches + '</div>' +
@@ -4303,8 +4355,9 @@ function promptEditOwner() {
       const nama = fieldValue('f-nama');
       const warna = fieldValue('f-warna');
       if (stagedPhoto !== undefined) o.photo = stagedPhoto;
+      if (stagedAvatar) { o.avatar = Object.assign({}, stagedAvatar); }
       if (nama) o.name = nama;
-      if (warna) o.color = warna;
+      if (warna) { o.color = warna; if (o.avatar) o.avatar.warna = warna; }
       save();
       renderGroupFeed();
     });
@@ -4312,10 +4365,12 @@ function promptEditOwner() {
     sw.addEventListener('click', () => {
       const input = document.getElementById('f-warna');
       if (input) input.value = sw.dataset.color;
+      if (stagedAvatar) stagedAvatar.warna = sw.dataset.color;
     });
   });
   const preview = document.getElementById('f-photo-preview');
   if (preview) setAvatarEl(preview, o);
+  ikatPemilihAvatar(preview);
   const fileInput = document.getElementById('f-foto');
   if (fileInput) {
     fileInput.addEventListener('change', () => {
@@ -4335,8 +4390,8 @@ function promptEditOwner() {
     lepas.addEventListener('click', () => {
       stagedPhoto = null;
       if (preview) {
-        preview.style.background = o.color;
-        preview.textContent = initials(o.name);
+        preview.style.background = 'transparent';
+        preview.innerHTML = AvatarRobot.svg(stagedAvatar.wajah, stagedAvatar.warna);
       }
     });
   }
@@ -5020,10 +5075,10 @@ function bangunSnapshot() {
       }));
   });
   return {
-    versi: 2,
-    owner: { name: state.owner.name, role: state.owner.role || 'Pemilik', color: state.owner.color },
+    versi: 3,
+    owner: { name: state.owner.name, role: state.owner.role || 'Pemilik', color: state.owner.color, avatar: state.owner.avatar },
     members: state.members.map((m) => ({
-      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse'
+      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse', avatar: m.avatar
     })),
     groups: state.groups.map((g) => ({ id: g.id, name: g.name, topic: g.topic || '', memberIds: g.memberIds })),
     projects: state.projects,

@@ -1087,3 +1087,24 @@ body { background: var(--bg); color: var(--text); }
  * tidak mengintip di celah padding. */
 #sidebar { padding-bottom: 0; }
 .side-foot { padding-bottom: 14px; }
+
+/* Avatar robot geometris (1.0.39) */
+.avatar { overflow: visible; }
+.avatar-robot { width: 100%; height: 100%; display: block; }
+.avatar .avatar-photo { border-radius: 50%; overflow: hidden; }
+.avatar-picker { margin: 4px 0 14px; }
+.avatar-picker-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 0 7px; }
+.avatar-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; }
+.avatar-pilih {
+  aspect-ratio: 1; padding: 4px; border-radius: 13px; cursor: pointer;
+  background: var(--surface-2); border: 2px solid transparent;
+}
+.avatar-pilih:hover { border-color: var(--border); }
+.avatar-pilih.active { border-color: var(--teal); background: var(--teal-pale, var(--surface-2)); }
+.avatar-warna-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.avatar-warna {
+  width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+  border: 2px solid transparent; padding: 0;
+}
+.avatar-warna.active { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--teal); }
+@media (max-width: 560px) { .avatar-grid { grid-template-columns: repeat(4, 1fr); } }
