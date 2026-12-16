@@ -21,6 +21,7 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/*.zip
+            dist/latest.yml
   linux:
     runs-on: ubuntu-latest
     steps:
@@ -38,6 +39,7 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/latest-linux.yml
   release:
     needs: [windows, linux]
     runs-on: ubuntu-latest
@@ -63,7 +65,7 @@ jobs:
           VERSI: ${{ steps.versi.outputs.versi }}
         run: |
           if gh release view "v$VERSI" >/dev/null 2>&1; then
-            gh release upload "v$VERSI" aset/KumpulMuse-* --clobber
+            gh release upload "v$VERSI" aset/KumpulMuse-* aset/latest.yml aset/latest-linux.yml --clobber
           else
-            gh release create "v$VERSI" aset/KumpulMuse-* --title "KumpulMuse v$VERSI" --notes-file "RELEASE-NOTES-v$VERSI.md"
+            gh release create "v$VERSI" aset/KumpulMuse-* aset/latest.yml aset/latest-linux.yml --title "KumpulMuse v$VERSI" --notes-file "RELEASE-NOTES-v$VERSI.md"
           fi
