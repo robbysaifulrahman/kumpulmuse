@@ -91,8 +91,8 @@ assert.ok(appJs.includes("wv.addEventListener('did-navigate-in-page', segar);"),
 });
 
 // Versi konsisten.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.39', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.39'), 'footer sidebar harus v1.0.38');
-assert.ok(appJs.includes('KumpulMuse v1.0.39'), 'label diagnostik harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.40'), 'footer sidebar harus v1.0.38');
+assert.ok(appJs.includes('KumpulMuse v1.0.40'), 'label diagnostik harus v1.0.38');
 
 console.log('SEMUA TES TITIK LOLOS: fungsi murni titikStatusDariSinyal (belum termuat -> mati/abu; halaman login -> bad/merah; login tanpa sidik jari -> warn/kuning; login + terkunci -> ok/hijau); akunDotHtml dari liveStatus + sidik jari (readStatus tidak lagi penentu warna); segarkanStatusHidup via Relay.waitForInput + renderSidebar saat berubah; pendengar did-finish-load + did-navigate-in-page di ensureWebview; berkas terlindung bersih; versi 1.0.28.');

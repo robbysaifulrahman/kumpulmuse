@@ -36,7 +36,7 @@ assert.ok(mainJs.includes('autoHideMenuBar: true'), 'menu bar bawaan disembunyik
 assert.ok(mainJs.includes('setMenuBarVisibility(false)'), 'menu bar dimatikan eksplisit');
 // Redesign 1.0.38: tema terang konsep A, tiga mode tema, peran di bawah nama.
 const html = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
-assert.strictEqual(pkg.version, '1.0.39', 'versi 1.0.38');
+assert.strictEqual(pkg.version, '1.0.40', 'versi 1.0.38');
 assert.ok(css.includes('--bg: #f7f1e5'), 'tema Terang latar krem konsep A terpasang');
 assert.ok(css.includes(':root[data-tema="gelap"]'), 'tema Gelap sekeluarga konsep A terpasang');
 assert.ok(css.includes('.tema-pilih'), 'pilihan tema tampil di kaki sidebar');
