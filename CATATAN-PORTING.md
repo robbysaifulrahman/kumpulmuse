@@ -73,3 +73,13 @@ Tahap berikutnya adalah server relay terenkripsi ujung ke ujung untuk sinkron HP
 ## 1.0.39 avatar robot geometris
 
 Avatar agent memakai Konsep A wajah robot geometris. Pustaka di src/renderer/avatar.js berisi 16 wajah vektor SVG dan palet 10 warna. Bawaan Mate kotak antena teal, Nexa lingkaran visor oranye, Pepper kubah senyum ungu, Ziggy segi enam zigzag hijau, Elsa kapsul cincin merah muda. Pemilih wajah dan warna ada di modal Atur akun dan Atur profil Bos. Pilihan tersimpan di bidang avatar anggota, ikut snapshot sinkron versi 3, dan digambar ulang di Android oleh AvatarRobot.kt. Versi lokal ditampilkan dulu ke Robby sebelum build GitHub.
+
+## Perbaikan APK Android 1.0.39
+
+APK debug 1.0.39 rakitan manual ditolak HP dengan pesan paket tampaknya tidak valid. Diagnosisnya, tanda tangan v2 dan v3 lulus, manifest terbaca package id.kumpulmuse.app versionCode 39 versionName 1.0.39, dan dex berisi AvatarRobotView serta MainActivity. Cacatnya ada pada pengemasan ulang. Pustaka native .so tersimpan tanpa kompresi dengan extractNativeLibs false, tetapi posisi datanya tidak sejajar halaman. APK Gradle asli sejajar 16 KB, rakitan manual bergeser ratusan byte dari batas halaman. Android memetakan .so langsung dari APK pada mode itu, jadi pergeseran tersebut cukup untuk membuat pemasangan ditolak.
+
+Perbaikannya, APK dikemas ulang dari isi yang sama dengan tanda tangan lama dibuang, .so disejajarkan 16 KB, resources.arsc tetap sejajar 4 byte, lalu ditandatangani ulang memakai apksigner skema v1, v2, dan v3. Verifikasinya apksigner verify lulus untuk ketiga skema, zipalign -c -p 4 lulus, dan aapt2 membaca versi yang benar.
+
+Kunci debug sekarang tetap di android/keystore/debug.keystore dan folder itu masuk .gitignore, jadi kunci tidak ikut repo. Semua APK debug berikutnya wajib ditandatangani dengan kunci yang sama supaya bisa menimpa versi lama di HP tanpa uninstall. APK Gradle asli pertama memakai sertifikat debug yang berbeda, jadi HP yang masih memegang versi pertama itu perlu uninstall sekali sebelum memasang APK berkunci tetap ini. Sesudah itu pembaruan berikutnya jalan sebagai update biasa.
+
+Cara rakit manual yang benar bila Gradle daemon terblokir di VM: ganti dex atau manifest pada salinan APK, kemas ulang seluruh isi tanpa berkas tanda tangan lama, sejajarkan .so ke 16 KB dan entri tersimpan lain ke 4 byte, tandatangani dengan apksigner memakai kunci tetap di atas, lalu verifikasi dengan apksigner verify dan zipalign -c -p 4 sebelum berkas dikirim.
