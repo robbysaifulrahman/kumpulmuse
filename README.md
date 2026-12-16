@@ -81,7 +81,7 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 
 ## Pasang di Windows
 
-Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.39-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.40-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
 
 Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
 
@@ -92,25 +92,25 @@ Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandata
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.39-linux-x64.AppImage
-./KumpulMuse-1.0.39-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.40-linux-x64.AppImage
+./KumpulMuse-1.0.40-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.39-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.40-linux-x64.deb
 ```
 
 Beranda juga menampilkan ringkasan angka, proyek aktif, hambatan, proyek yang menunggu persetujuan Bos, dan laporan terakhir dari agent. Proyek bisa ditambah, diubah, dan dihapus. Status terhambat wajib disertai catatan hambatan. Proyek yang menunggu persetujuan punya tombol Setujui dan Minta revisi, keputusannya tercatat di proyek itu. Laporan bisa ditambah manual, dan balasan agent dari chat pribadi bisa disimpan jadi laporan.
 
 Klik nama agent untuk membuka chat pribadi dengannya. Riwayat chat pribadi tersimpan per agent di perangkat ini, terpisah dari feed Grup Tim. Akun Muse menjawab lewat relay ke jendela akun itu saja, anggota Provider API menjawab lewat chat completions.
 
-## Android pendamping lewat QR pairing
+## Android bisa dipakai tanpa desktop
 
-KumpulMuse punya aplikasi Android pendamping di folder android. HP terhubung ke desktop lewat QR code seperti WhatsApp Web. Buka Pengaturan di desktop bagian Perangkat terhubung, tekan Tampilkan QR pairing, lalu pindai kode itu dari aplikasi Android. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.
+Aplikasi Android di folder android dibuka langsung ke Monitor. Tab Anggota, Monitor, Sesi, Skill, Analitik, dan Pengaturan semuanya bisa dibuka dengan data lokal di HP: lima agent bawaan beravatar robot, proyek, sesi, skill, dan laporan contoh. Data lokal tersimpan di HP dan selamat dari mulai ulang. Chat grup dan chat pribadi tanpa desktop tersimpan lokal, agent menjawab sesudah desktop terhubung.
 
-Sesudah terhubung, Beranda di HP menampilkan proyek aktif, hambatan, menunggu persetujuan dengan tombol Setujui dan Minta revisi, dan laporan. Snapshot sinkron versi 2 dari desktop juga membawa sesi dan daftar ringkas skill beserta pemakainya, jadi HP membaca jadwal dan skill yang sama. Tab Grup dan Chat pribadi tersinkron dari desktop. Pesan dari HP diteruskan desktop ke agent yang dituju, balasannya kembali ke HP lewat sinkron yang sama.
+Menghubungkan desktop bersifat opsional dan ada di Pengaturan HP bagian Koneksi desktop opsional. Buka Pengaturan di desktop bagian Perangkat terhubung, tekan Tampilkan QR pairing, lalu pindai kode itu dari HP. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama. Sesudah terhubung, data desktop menggantikan data lokal lewat snapshot sinkron, tombol Setujui dan Minta revisi serta pesan dari HP diteruskan ke desktop, dan balasan agent kembali lewat sinkron yang sama. Putuskan koneksi di Pengaturan HP untuk kembali ke data lokal terakhir.
 
 Kode pairing berlaku 5 menit dan hanya bisa dipakai sekali. Sambungan berikutnya berjalan sendiri tanpa QR. Perangkat bisa dicabut dari Pengaturan desktop, sesudah itu HP harus memindai QR lagi. Pesan sinkron terenkripsi ujung ke ujung dengan kunci yang diturunkan dari pertukaran X25519 dan rahasia di QR. Sesi pairing di HP tersimpan terenkripsi Android Keystore, kunci sesi di desktop tersimpan di vault terenkripsi.
 

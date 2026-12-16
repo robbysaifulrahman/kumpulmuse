@@ -83,3 +83,27 @@ Perbaikannya, APK dikemas ulang dari isi yang sama dengan tanda tangan lama dibu
 Kunci debug sekarang tetap di android/keystore/debug.keystore dan folder itu masuk .gitignore, jadi kunci tidak ikut repo. Semua APK debug berikutnya wajib ditandatangani dengan kunci yang sama supaya bisa menimpa versi lama di HP tanpa uninstall. APK Gradle asli pertama memakai sertifikat debug yang berbeda, jadi HP yang masih memegang versi pertama itu perlu uninstall sekali sebelum memasang APK berkunci tetap ini. Sesudah itu pembaruan berikutnya jalan sebagai update biasa.
 
 Cara rakit manual yang benar bila Gradle daemon terblokir di VM: ganti dex atau manifest pada salinan APK, kemas ulang seluruh isi tanpa berkas tanda tangan lama, sejajarkan .so ke 16 KB dan entri tersimpan lain ke 4 byte, tandatangani dengan apksigner memakai kunci tetap di atas, lalu verifikasi dengan apksigner verify dan zipalign -c -p 4 sebelum berkas dikirim.
+
+## Pengaman startup Android 1.0.39
+
+Sesudah APK perbaikan terpasang, aplikasi dilaporkan mental langsung saat dibuka di HP, sebelum pairing dan sebelum pindah tab. Pemeriksaan lokal menunjukkan isi APK 1.0.39 hanya berbeda dari 1.0.38 pada manifest versi, tanda tangan, dan classes2.dex. Sumber daya, pustaka native, font ikon, dan dex pustaka identik. Dex aplikasi berisi 51 kelas termasuk AvatarRobotView, referensi metode startup terbaca sah, dan kompilasi ulang dari sumber yang sama menghasilkan dex berukuran hampir sama. Penyebab pasti crash belum terbukti tanpa logcat dari HP.
+
+Sebagai pengaman, tampilkan() di MainActivity sekarang menangkap Throwable dari pembangunan layar dan menampilkan nama error beserta pesannya sebagai teks di layar, jadi aplikasi tidak mental dan penyebabnya terbaca untuk ditangkap layar. onDraw avatar robot juga dibungkus pengaman yang sama. Dex dikompilasi ulang dengan kotlinc 2.0.20 dan classpath dependensi resmi, di-dex dengan d8 min-api 26, dikemas dengan .so sejajar 16 KB, lalu ditandatangani kunci debug tetap skema v1, v2, dan v3. Versi tetap 1.0.39 supaya bisa menimpa pemasangan sebelumnya.
+
+## Crash startup Android 1.0.39, dex yang hilang
+
+APK pengaman startup tetap mental langsung dengan dialog Android "KumpulMuse terus berhenti", jadi crash terjadi sebelum tampilkan() jalan. Perbandingan daftar kelas semua dex membuktikan penyebabnya. APK Gradle asli dari CI berisi empat dex dan 9.788 kelas. APK rakitan manual hanya berisi tiga dex dan 9.550 kelas. Selisih 249 kelas hilang, termasuk semua kelas R androidx dan aplikasi, kelas anotasi androidx, dan sebagian kelas lifecycle. Satu dex utuh hilang pada rakitan manual pertama, lalu dex terakhir digeser namanya. AppCompatActivity menyentuh kelas R pada super.onCreate, jadi aplikasi jatuh dengan NoClassDefFoundError sebelum layar pertama dibangun. Pengaman di tampilkan() tidak pernah tercapai.
+
+Perbaikannya memakai APK Gradle asli workflow Android sebagai basis. Dex aplikasi hasil kompilasi sumber terbaru menggantikan classes3.dex saja, tiga dex lain tidak disentuh. Daftar kelas hasil akhir identik dengan APK CI, 9.788 kelas, nol hilang. Pengaman startup juga diperluas: sambung ulang sesi dan baca sesi Keystore menangkap Throwable, sesi rusak dihapus dan pengguna pairing ulang lewat QR.
+
+Aturan rakit manual berikutnya: basis selalu APK hasil Gradle CI, jumlah dex dan daftar kelas wajib dibandingkan sebelum dan sesudah, mengganti dex aplikasi hanya pada posisi dex aplikasi aslinya. Gradle di VM tetap terhalang daemon yang tidak bisa menerima pesan lewat socket lokal, jadi build resmi Android jalan di GitHub Actions.
+
+## 1.0.40 Android bisa dipakai tanpa desktop
+
+Robby menegaskan tampilan utama Android tidak harus menghubungkan ke desktop dulu, koneksi desktop itu opsi. Aplikasi Android sekarang dibuka langsung ke Monitor dengan enam tab Anggota, Monitor, Sesi, Skill, Analitik, Pengaturan selalu tampil. Gerbang layar pairing di awal dihapus.
+
+DataLokal.kt membuat data awal berbentuk snapshot yang sama dengan desktop: lima agent bawaan beravatar robot dengan peran di bawah nama, tiga proyek contoh berstatus berjalan, terhambat, dan menunggu, tiga sesi contoh bertanggal relatif, tiga skill contoh, dua laporan, Grup Tim berisi pesan perkenalan. Data lokal tersimpan di SharedPreferences HP dan selamat dari mulai ulang. Chat grup dan pribadi tanpa desktop tersimpan lokal sebagai pesan Bos dengan catatan di layar bahwa agent menjawab sesudah desktop terhubung, tanpa balasan pura pura. Keputusan Setujui dan Minta revisi di mode lokal tercatat di data HP mengikuti aturan desktop.
+
+Pengaturan HP memuat bagian Koneksi desktop opsional: pil status Belum terhubung atau Terhubung, tombol Pindai QR pairing, tempel isi QR, sambungkan ulang bila pairing tersimpan, dan tombol Putuskan koneksi. Layar pemindai hanya muncul dari tombol itu, tombol kembali menutup pemindai. Sesudah pairing dan snapshot tiba, data desktop menggantikan data lokal dan aksi diteruskan ke desktop seperti sebelumnya. Putus koneksi atau desktop lepas di tengah jalan kembali ke data lokal terakhir. Pairing gagal atau perangkat dicabut tetap di mode lokal.
+
+Versi naik 1.0.40 di Android versionCode 40 dan desktop. Perilaku desktop tidak berubah. Uji unit baru DataLokalTest memeriksa data awal lengkap, pesan lokal tersimpan tanpa balasan, dan keputusan lokal tercatat.
