@@ -43,12 +43,12 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * KumpulMuse Android, pendamping desktop. HP terhubung lewat
- * QR pairing seperti WhatsApp Web, lalu Anggota, Monitor, Sesi,
- * Skill, Analitik, dan Pengaturan tersinkron dari desktop di
- * jaringan lokal. Chat grup dan chat pribadi dibuka dari tab
- * Anggota atau Monitor. Pesan dari HP diteruskan desktop ke
- * agent yang dituju.
+ * KumpulMuse Android. Aplikasi dibuka langsung ke Monitor dan
+ * semua tab bisa dipakai dengan data lokal di HP. Menghubungkan
+ * ke desktop lewat QR pairing adalah opsi di Pengaturan. Sesudah
+ * pairing, data desktop menggantikan data lokal lewat snapshot
+ * sinkron di jaringan lokal, dan aksi dari HP diteruskan ke
+ * desktop.
  */
 class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     private lateinit var statusTeks: TextView
 
     private var snapshot: JSONObject? = null
+    private var dataLokal: JSONObject? = null
+    private var desktopTerhubung = false
     private var tabAktif = "monitor"
     private var chatMemberId: Int? = null
     private var grupTerbuka = false
@@ -96,19 +98,27 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         penyimpanan = PenyimpananAman(this)
         terapkanTema(penyimpanan.temaMode)
         klien = SinkronKlien(this)
+        dataLokal = muatDataLokal()
+        snapshot = dataLokal
         bangunKerangka()
+        statusTeks.text = "Mode lokal di HP ini. Desktop opsional, ada di Pengaturan." 
         val sesiTersimpan = penyimpanan.ambilSesi()
         if (sesiTersimpan != null) {
             sudahPasang = true
             try {
                 klien.sambungUlang(JSONObject(sesiTersimpan))
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Sesi lama yang rusak tidak boleh menjatuhkan
+                // startup. Pengguna pairing ulang lewat QR.
                 sudahPasang = false
+                penyimpanan.hapusSesi()
+                statusTeks.text = "Mode lokal di HP ini. Desktop opsional, ada di Pengaturan." 
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    memindai -> tutupPindai()
                     grupTerbuka -> {
                         grupTerbuka = false
                         tampilkan()
@@ -131,6 +141,30 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         pelaksanaKamera.shutdown()
         super.onDestroy()
     }
+
+    /* Data lokal dimuat dari penyimpanan HP. Pertama kali dibuka
+       atau data lama rusak, data awal dibuat lalu disimpan. */
+    private fun muatDataLokal(): JSONObject {
+        val tersimpan = penyimpanan.ambilDataLokal()
+        if (tersimpan != null) {
+            try {
+                val data = JSONObject(tersimpan)
+                if (data.optJSONArray("members") != null) return data
+            } catch (e: Throwable) {
+                // Data lokal rusak diganti data awal di bawah.
+            }
+        }
+        val awal = DataLokal.buatAwal()
+        penyimpanan.simpanDataLokal(awal.toString())
+        return awal
+    }
+
+    private fun simpanDataLokal() {
+        dataLokal?.let { penyimpanan.simpanDataLokal(it.toString()) }
+    }
+
+    private val modeLokal: Boolean
+        get() = !desktopTerhubung
 
     private fun terapkanTema(mode: String) {
         AppCompatDelegate.setDefaultNightMode(
@@ -159,7 +193,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         judul.setTextColor(warnaTeks)
         kepala.addView(judul)
         statusTeks = TextView(this)
-        statusTeks.text = "Belum terhubung ke desktop."
+        statusTeks.text = "Mode lokal di HP ini. Desktop opsional, ada di Pengaturan."
         statusTeks.textSize = 13f
         statusTeks.setTextColor(warnaRedup)
         kepala.addView(statusTeks)
@@ -209,13 +243,35 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun tampilkan() {
         if (memindai) return
+        try {
+            tampilkanIsi()
+        } catch (e: Throwable) {
+            // Pengaman startup: error tampilan awal ditampilkan
+            // sebagai teks supaya aplikasi tidak mental dan
+            // penyebabnya terbaca di layar.
+            try {
+                konten.removeAllViews()
+                val k = kartu()
+                k.addView(teks("Aplikasi gagal menampilkan layar.", 16f, true))
+                k.addView(teks(
+                    e.javaClass.simpleName + ": " + (e.message ?: "tanpa pesan"),
+                    13f, false, warnaRedup
+                ))
+                k.addView(teks(
+                    "Tangkap layar pesan ini lalu kirim ke pengembang.",
+                    13f, false, warnaRedup
+                ))
+                konten.addView(k)
+            } catch (abaikan: Throwable) {
+                // Kerangka dasar pun gagal, tidak ada layar cadangan.
+            }
+        }
+    }
+
+    private fun tampilkanIsi() {
         tangkapDraf()
         konten.removeAllViews()
         bangunTabBar()
-        if (!sudahPasang) {
-            layarPasang()
-            return
-        }
         when {
             grupTerbuka -> layarGrup()
             chatMemberId != null -> layarChat()
@@ -232,10 +288,6 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun bangunTabBar() {
         tabBar.removeAllViews()
-        if (!sudahPasang) {
-            wadahTab.visibility = View.GONE
-            return
-        }
         wadahTab.visibility = View.VISIBLE
         // Ikon Flaticon Uicons Regular Rounded yang sama dengan desktop.
         val tab = listOf(
@@ -467,12 +519,28 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun menungguSnapshot(): Boolean {
         if (snapshot != null) return false
+        // Hanya terjadi sesudah pairing sebelum snapshot pertama
+        // tiba. Mode lokal selalu punya data di HP.
         konten.addView(teks(
             "Menunggu data dari desktop. Pastikan KumpulMuse desktop terbuka " +
                 "dan HP satu jaringan lokal dengan desktop.",
             14f, false, warnaRedup
         ))
         return true
+    }
+
+    /* Catatan mode lokal di layar chat: pesan tersimpan di HP,
+       agent menjawab sesudah desktop terhubung. */
+    private fun catatanModeLokal() {
+        if (!modeLokal) return
+        val k = kartu()
+        k.addView(teks("Mode lokal", 14f, true, warnaTeal))
+        k.addView(teks(
+            "Pesanmu tersimpan di HP ini. Agent menjawab sesudah desktop " +
+                "terhubung. Menghubungkan desktop ada di Pengaturan, sifatnya opsional.",
+            13f, false, warnaRedup
+        ))
+        konten.addView(k)
     }
 
     /* Kartu menumpuk di lebar kecil dan berdampingan di lebar
@@ -638,35 +706,76 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         return k
     }
 
-    /* ---------- Layar pairing ---------- */
+    /* ---------- Koneksi desktop opsional ---------- */
 
-    private fun layarPasang() {
-        judulBagian("Hubungkan ke desktop")
+    /* Bagian Pengaturan untuk menghubungkan desktop. Ini opsi,
+       aplikasi tetap bisa dipakai penuh tanpa pairing. Layar
+       pemindai hanya muncul dari tombol di sini. */
+    private fun bagianKoneksiDesktop() {
+        judulBagian("Koneksi desktop opsional")
         val k = kartu()
-        k.addView(teks(
-            "Buka KumpulMuse di desktop, masuk Pengaturan bagian Perangkat terhubung, " +
-                "lalu tampilkan QR pairing. Pindai kode itu dari sini. HP dan desktop " +
-                "perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.",
-            14f, false, warnaRedup
+        k.addView(pilStatus(
+            if (desktopTerhubung) "Terhubung" else "Belum terhubung",
+            if (desktopTerhubung) warnaHijau else warnaAmber
         ))
-        k.addView(tombol("Pindai QR pairing", true) { mulaiPindai() })
+        k.addView(teks(statusTeks.text.toString(), 13f, false, warnaRedup))
+        if (desktopTerhubung) {
+            k.addView(teks(
+                "Data yang tampil sekarang dari desktop. Putuskan koneksi " +
+                    "untuk kembali ke data lokal terakhir di HP ini.",
+                13f, false, warnaRedup
+            ))
+            k.addView(tombol("Putuskan koneksi", true) { putuskanDesktop() })
+        } else {
+            k.addView(teks(
+                "Tanpa desktop, aplikasi memakai data lokal di HP ini. " +
+                    "Hubungkan desktop bila ingin data dan balasan agent dari sana. " +
+                    "Buka KumpulMuse di desktop, masuk Pengaturan bagian Perangkat " +
+                    "terhubung, lalu tampilkan QR pairing dan pindai dari sini. " +
+                    "HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.",
+                13f, false, warnaRedup
+            ))
+            k.addView(tombol("Pindai QR pairing", true) { mulaiPindai() })
+            if (sudahPasang) {
+                k.addView(tombol("Sambungkan ulang") {
+                    val sesi = penyimpanan.ambilSesi()
+                    if (sesi != null) klien.sambungUlang(JSONObject(sesi))
+                })
+            }
+        }
         konten.addView(k)
-        val manual = kartu()
-        manual.addView(teks("Tidak bisa memindai", 15f, true))
-        manual.addView(teks(
-            "Tempel isi QR pairing di kolom ini. Isi QR ada di desktop saat kode ditampilkan.",
-            13f, false, warnaRedup
-        ))
-        val kolom = EditText(this)
-        kolom.hint = "Tempel isi QR di sini"
-        kolom.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        manual.addView(kolom)
-        manual.addView(tombol("Hubungkan", true) {
-            val isi = kolom.text.toString().trim()
-            if (isi.isNotEmpty()) klien.pasangDariQr(isi)
-        })
-        konten.addView(manual)
-        bagianTema()
+        if (!desktopTerhubung) {
+            val manual = kartu()
+            manual.addView(teks("Tidak bisa memindai", 15f, true))
+            manual.addView(teks(
+                "Tempel isi QR pairing di kolom ini. Isi QR ada di desktop saat kode ditampilkan.",
+                13f, false, warnaRedup
+            ))
+            val kolom = EditText(this)
+            kolom.hint = "Tempel isi QR di sini"
+            kolom.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            manual.addView(kolom)
+            manual.addView(tombol("Hubungkan", true) {
+                val isi = kolom.text.toString().trim()
+                if (isi.isNotEmpty()) klien.pasangDariQr(isi)
+            })
+            konten.addView(manual)
+        }
+    }
+
+    /* Putus koneksi kembali ke data lokal terakhir. Pairing
+       dihapus dari HP, pairing berikutnya memindai QR lagi. */
+    private fun putuskanDesktop() {
+        klien.putuskan()
+        penyimpanan.hapusSesi()
+        sudahPasang = false
+        desktopTerhubung = false
+        snapshot = dataLokal
+        tabAktif = "monitor"
+        grupTerbuka = false
+        chatMemberId = null
+        statusTeks.text = "Mode lokal di HP ini. Desktop opsional, ada di Pengaturan."
+        tampilkan()
     }
 
     private fun mulaiPindai() {
@@ -686,7 +795,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             bukaKameraPindai()
         } else if (requestCode == 41) {
-            statusTeks.text = "Izin kamera ditolak. Pakai tempel isi QR di bawah."
+            statusTeks.text = "Izin kamera ditolak. Pakai tempel isi QR di Pengaturan."
         }
     }
 
@@ -753,7 +862,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             } catch (e: Exception) {
                 runOnUiThread {
                     tutupPindai()
-                    statusTeks.text = "Kamera tidak bisa dibuka. Pakai tempel isi QR di bawah."
+                    statusTeks.text = "Kamera tidak bisa dibuka. Pakai tempel isi QR di Pengaturan."
                 }
             }
         }, ContextCompat.getMainExecutor(this))
@@ -781,7 +890,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         grup.addView(teks("Chat grup", 16f, true))
         val grupDaftar = daftarJson(snapshot?.optJSONArray("groups"))
         grup.addView(teks(
-            if (grupDaftar.isEmpty()) "Belum ada grup di desktop."
+            if (grupDaftar.isEmpty()) if (modeLokal) "Belum ada grup lokal." else "Belum ada grup di desktop."
             else grupDaftar.joinToString(", ") { it.optString("name") },
             13f, false, warnaRedup
         ))
@@ -793,7 +902,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         judulBagian("Agent")
         val anggotaDaftar = anggotaDaftar()
         if (anggotaDaftar.isEmpty()) {
-            konten.addView(teks("Belum ada agent di desktop.", 14f, false, warnaRedup))
+            konten.addView(teks(if (modeLokal) "Belum ada agent lokal." else "Belum ada agent di desktop.", 14f, false, warnaRedup))
             return
         }
         gridKartu(anggotaDaftar.map { m ->
@@ -854,7 +963,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val kegiatan = sesi.filter { it.optString("status") != "selesai" }.take(5)
         if (kegiatan.isEmpty()) {
             konten.addView(teks(
-                "Belum ada sesi yang belum selesai. Sesi dari desktop akan tampil di sini.",
+                if (modeLokal) "Belum ada sesi yang belum selesai di HP ini." else "Belum ada sesi yang belum selesai. Sesi dari desktop akan tampil di sini.",
                 14f, false, warnaRedup
             ))
         } else {
@@ -909,7 +1018,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             val k = kartu()
             k.addView(teks("Belum ada sesi", 16f, true))
             k.addView(teks(
-                "Sesi yang dijadwalkan di desktop akan tampil di sini urut tanggal dan jam.",
+                if (modeLokal) "Sesi lokal akan tampil di sini urut tanggal dan jam." else "Sesi yang dijadwalkan di desktop akan tampil di sini urut tanggal dan jam.",
                 14f, false, warnaRedup
             ))
             konten.addView(k)
@@ -928,7 +1037,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             val k = kartu()
             k.addView(teks("Belum ada skill", 16f, true))
             k.addView(teks(
-                "Skill yang terdaftar di desktop akan tampil di sini beserta status dan pemakainya.",
+                if (modeLokal) "Skill lokal akan tampil di sini beserta status dan pemakainya." else "Skill yang terdaftar di desktop akan tampil di sini beserta status dan pemakainya.",
                 14f, false, warnaRedup
             ))
             konten.addView(k)
@@ -1023,7 +1132,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
         judulBagian("Per agent")
         if (anggotaDaftar.isEmpty()) {
-            konten.addView(teks("Belum ada agent di desktop.", 14f, false, warnaRedup))
+            konten.addView(teks(if (modeLokal) "Belum ada agent lokal." else "Belum ada agent di desktop.", 14f, false, warnaRedup))
             return
         }
         val tabel = kartu()
@@ -1086,21 +1195,27 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
         if (denganKeputusan) {
             k.addView(barisTombol(
-                tombol("Setujui", true) {
-                    klien.kirimAksi(JSONObject()
-                        .put("aksi", "putuskan")
-                        .put("projectId", p.optInt("id"))
-                        .put("keputusan", "setujui"))
-                },
-                tombol("Minta revisi") {
-                    klien.kirimAksi(JSONObject()
-                        .put("aksi", "putuskan")
-                        .put("projectId", p.optInt("id"))
-                        .put("keputusan", "revisi"))
-                }
+                tombol("Setujui", true) { putuskanProyek(p.optInt("id"), "setujui") },
+                tombol("Minta revisi") { putuskanProyek(p.optInt("id"), "revisi") }
             ))
         }
         return k
+    }
+
+    /* Keputusan diteruskan ke desktop saat terhubung. Di mode
+       lokal keputusan tercatat di data HP. */
+    private fun putuskanProyek(projectId: Int, keputusan: String) {
+        if (desktopTerhubung) {
+            klien.kirimAksi(JSONObject()
+                .put("aksi", "putuskan")
+                .put("projectId", projectId)
+                .put("keputusan", keputusan))
+        } else {
+            dataLokal?.let { DataLokal.putuskan(it, projectId, keputusan) }
+            simpanDataLokal()
+            snapshot = dataLokal
+            tampilkan()
+        }
     }
 
     /* ---------- Grup ---------- */
@@ -1116,12 +1231,13 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
         val grupDaftar = daftarJson(snap.optJSONArray("groups"))
         if (grupDaftar.isEmpty()) {
-            konten.addView(teks("Belum ada grup di desktop.", 14f, false, warnaRedup))
+            konten.addView(teks(if (modeLokal) "Belum ada grup lokal." else "Belum ada grup di desktop.", 14f, false, warnaRedup))
             return
         }
         val grup = grupDaftar.firstOrNull { it.optInt("id") == grupId } ?: grupDaftar[0]
         grupId = grup.optInt("id")
         judulBagian(grup.optString("name"))
+        catatanModeLokal()
         val pemilih = LinearLayout(this)
         pemilih.orientation = LinearLayout.HORIZONTAL
         grupDaftar.forEach { g ->
@@ -1161,10 +1277,18 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             if (isi.isEmpty()) return@tombol
             drafGrup = ""
             kolom.setText("")
-            klien.kirimAksi(JSONObject()
-                .put("aksi", "kirim-grup")
-                .put("groupId", grupId)
-                .put("teks", isi))
+            if (desktopTerhubung) {
+                klien.kirimAksi(JSONObject()
+                    .put("aksi", "kirim-grup")
+                    .put("groupId", grupId)
+                    .put("teks", isi))
+            } else {
+                val idGrup = grupId ?: 1
+                dataLokal?.let { DataLokal.tambahPesanGrup(it, idGrup, isi) }
+                simpanDataLokal()
+                snapshot = dataLokal
+                tampilkan()
+            }
         })
     }
 
@@ -1192,6 +1316,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         })
         judulBagian(m.optString("name"))
         konten.addView(barisAgent(m, m.optString("name"), m.optString("role")))
+        catatanModeLokal()
         val pesanDaftar = daftarJson(
             snap.optJSONObject("privateChats")?.optJSONArray(memberId.toString())
         )
@@ -1234,10 +1359,17 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             if (isi.isEmpty()) return@tombol
             drafPribadi = ""
             kolom.setText("")
-            klien.kirimAksi(JSONObject()
-                .put("aksi", "kirim-pribadi")
-                .put("memberId", memberId)
-                .put("teks", isi))
+            if (desktopTerhubung) {
+                klien.kirimAksi(JSONObject()
+                    .put("aksi", "kirim-pribadi")
+                    .put("memberId", memberId)
+                    .put("teks", isi))
+            } else {
+                dataLokal?.let { DataLokal.tambahPesanPribadi(it, memberId, isi) }
+                simpanDataLokal()
+                snapshot = dataLokal
+                tampilkan()
+            }
         })
     }
 
@@ -1259,39 +1391,16 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun layarPengaturan() {
         judulBagian("Pengaturan")
-        val k = kartu()
-        k.addView(teks("Sambungan desktop", 15f, true))
-        k.addView(teks(statusTeks.text.toString(), 13f, false, warnaRedup))
-        k.addView(teks(
-            "Sinkron jalan saat HP dan desktop satu jaringan lokal. " +
-                "Pesan terenkripsi ujung ke ujung dengan kunci dari QR pairing.",
-            13f, false, warnaRedup
-        ))
-        k.addView(barisTombol(
-            tombol("Sambungkan ulang", true) {
-                val sesi = penyimpanan.ambilSesi()
-                if (sesi != null) klien.sambungUlang(JSONObject(sesi))
-            },
-            tombol("Putuskan pairing") {
-                klien.putuskan()
-                penyimpanan.hapusSesi()
-                sudahPasang = false
-                snapshot = null
-                tabAktif = "monitor"
-                grupTerbuka = false
-                chatMemberId = null
-                statusTeks.text = "Pairing diputus dari HP ini."
-                tampilkan()
-            }
-        ))
-        konten.addView(k)
+        bagianKoneksiDesktop()
         bagianTema()
         val tentang = kartu()
         tentang.addView(teks("Tentang", 15f, true))
         tentang.addView(teks(
-            "KumpulMuse Android adalah pendamping desktop. Data dan sesi login " +
-                "akun Muse tetap di desktop, HP hanya menampilkan dan mengirim lewat sinkron. " +
-                "Ikon menu memakai Uicons by Flaticon, https://www.flaticon.com/uicons",
+            "KumpulMuse Android bisa dipakai dengan data lokal di HP ini. " +
+                "Menghubungkan desktop bersifat opsional. Sesudah terhubung, data " +
+                "dan balasan agent datang dari desktop, dan sesi login akun Muse " +
+                "tetap di desktop. Ikon menu memakai Uicons by Flaticon, " +
+                "https://www.flaticon.com/uicons",
             13f, false, warnaRedup
         ))
         konten.addView(tentang)
@@ -1300,11 +1409,22 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     /* ---------- Pendengar sinkron ---------- */
 
     override fun onStatus(teks: String, terhubung: Boolean) {
-        runOnUiThread { statusTeks.text = teks }
+        runOnUiThread {
+            statusTeks.text = teks
+            if (!terhubung && desktopTerhubung) {
+                // Desktop lepas di tengah jalan: kembali ke data
+                // lokal, pairing tersimpan tetap untuk sambung ulang.
+                desktopTerhubung = false
+                snapshot = dataLokal
+                tampilkan()
+            }
+        }
     }
 
     override fun onSnapshot(snapshotBaru: JSONObject) {
         runOnUiThread {
+            // Data desktop menggantikan data lokal selama terhubung.
+            desktopTerhubung = true
             snapshot = snapshotBaru
             tampilkan()
         }
@@ -1313,6 +1433,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     override fun onPasangOk(sesi: JSONObject) {
         runOnUiThread {
             sudahPasang = true
+            desktopTerhubung = true
             tabAktif = "monitor"
             grupTerbuka = false
             chatMemberId = null
@@ -1324,13 +1445,16 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     override fun onGalat(pesan: String) {
         runOnUiThread {
             statusTeks.text = pesan
-            if (!klien.terhubung && snapshot == null) {
-                // Pairing gagal atau perangkat dicabut: kembali ke
-                // layar pairing supaya pengguna bisa memindai lagi.
+            if (!klien.terhubung) {
+                // Pairing gagal atau perangkat dicabut: tetap di
+                // mode lokal, pengguna bisa memindai lagi dari
+                // Pengaturan kapan saja.
                 if (pesan.contains("dicabut") || pesan.contains("tidak dikenal")) {
                     penyimpanan.hapusSesi()
                     sudahPasang = false
                 }
+                desktopTerhubung = false
+                snapshot = dataLokal
                 tampilkan()
             }
         }
