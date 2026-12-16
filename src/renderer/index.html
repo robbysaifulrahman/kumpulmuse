@@ -11,26 +11,31 @@
   <!-- ============ SIDEBAR ============ -->
   <aside id="sidebar">
     <div class="brand">
-      <div class="brand-mark">◐</div>
+      <div class="brand-mark">K</div>
       <div class="brand-name">Kumpul<span>Muse</span></div>
     </div>
 
-    <nav class="side-nav">
-      <button class="nav-item active" id="nav-beranda">⌂&nbsp; Beranda</button>
+    <nav class="side-nav" aria-label="Navigasi utama">
+      <button class="nav-item" id="nav-beranda" data-nav="beranda" title="Beranda"><span class="nav-ikon fi fi-rr-home" aria-hidden="true"></span><span class="nav-label">Beranda</span></button>
+      <button class="nav-item active" id="nav-monitor" data-nav="monitor" title="Monitor"><span class="nav-ikon fi fi-rr-dashboard" aria-hidden="true"></span><span class="nav-label">Monitor</span></button>
+      <button class="nav-item" id="nav-sesi" data-nav="sesi" title="Sesi"><span class="nav-ikon fi fi-rr-calendar-clock" aria-hidden="true"></span><span class="nav-label">Sesi</span></button>
+      <button class="nav-item" id="nav-skill" data-nav="skill" title="Skill"><span class="nav-ikon fi fi-rr-badge" aria-hidden="true"></span><span class="nav-label">Skill</span></button>
+      <button class="nav-item" id="nav-analitik" data-nav="analitik" title="Analitik"><span class="nav-ikon fi fi-rr-chart-histogram" aria-hidden="true"></span><span class="nav-label">Analitik</span></button>
+      <button class="nav-item" id="nav-provider" data-nav="provider" title="Provider API"><span class="nav-ikon fi fi-rr-api" aria-hidden="true"></span><span class="nav-label">Provider API</span></button>
     </nav>
 
     <div class="side-section">
       <div class="side-section-head">
-        <span>AKUN MUSE</span>
+        <span class="side-section-label"><span class="fi fi-rr-user" aria-hidden="true"></span>AKUN MUSE</span>
         <button class="mini-btn" id="btn-add-member" title="Tambah akun">+</button>
       </div>
       <div id="member-list"></div>
-      <p class="muted hidden" id="slot-note">Maksimal 10 akun — semua slot di perangkat ini sudah terisi.</p>
+      <p class="side-desc hidden" id="slot-note">Maksimal 10 akun. Semua slot di perangkat ini sudah terisi.</p>
     </div>
 
     <div class="side-section">
       <div class="side-section-head">
-        <span>PROVIDER API</span>
+        <span class="side-section-label"><span class="fi fi-rr-api" aria-hidden="true"></span>PROVIDER API</span>
         <button class="mini-btn" id="btn-add-provider" title="Tambah provider API">+</button>
       </div>
       <div id="provider-list"></div>
@@ -38,7 +43,7 @@
 
     <div class="side-section">
       <div class="side-section-head">
-        <span>SKILL</span>
+        <span class="side-section-label"><span class="fi fi-rr-badge" aria-hidden="true"></span>SKILL</span>
         <button class="mini-btn" id="btn-add-skill" title="Tambah skill">+</button>
       </div>
       <div id="skill-list"></div>
@@ -46,49 +51,146 @@
 
     <div class="side-section">
       <div class="side-section-head">
-        <span>RUANG GRUP</span>
+        <span class="side-section-label"><span class="fi fi-rr-users" aria-hidden="true"></span>RUANG GRUP</span>
         <button class="mini-btn" id="btn-add-group" title="Buat grup">+</button>
       </div>
       <div id="group-list"></div>
     </div>
 
     <div class="side-foot">
-      <p>Lokal di perangkat ini</p>
-      <p class="muted">Aplikasi independen — bukan produk Meta</p>
-      <p class="muted">v1.0.37</p>
-      <button class="link-btn" id="btn-settings">Pengaturan</button>
+      <p class="tema-label">Tema</p>
+      <div class="tema-pilih" role="group" aria-label="Pilih tema">
+        <button type="button" data-tema-mode="terang">Terang</button>
+        <button type="button" data-tema-mode="gelap">Gelap</button>
+        <button type="button" data-tema-mode="sistem">Sistem</button>
+      </div>
+      <button type="button" class="settings-btn" id="btn-settings">
+        <span class="settings-ikon fi fi-rr-settings" aria-hidden="true"></span>
+        <span>Pengaturan</span>
+      </button>
+      <div class="side-versi">
+        <span class="versi-pill">v1.0.38</span>
+        <span id="side-lokal">Lokal di perangkat ini</span>
+      </div>
     </div>
   </aside>
 
   <!-- ============ AREA UTAMA ============ -->
   <main id="main">
-    <!-- ===== BERANDA ===== -->
-    <section id="view-beranda" class="view">
-      <div class="home-hero">
-        <h1>Kumpul<span>Muse</span></h1>
-        <p>Akun punya ruang sendiri.<br>Ide bertemu di ruang bersama.</p>
-        <div class="hero-actions">
-          <button class="btn primary" id="btn-home-add-member">+ Tambah akun</button>
-          <button class="btn ghost" id="btn-home-add-group">◎ Buat grup</button>
+    <!-- ===== MONITOR (tampilan awal) ===== -->
+    <section id="view-monitor" class="view">
+      <div class="page-hero">
+        <p class="eyebrow">Monitor</p>
+        <h1>Pantau tim hari ini, <span>Bos</span>.</h1>
+        <p>Angka ringkas dari proyek, laporan, sesi, agent, dan perangkat yang terhubung. Rincian proyek dan laporan ada di Beranda.</p>
+      </div>
+
+      <div class="ringkasan-row monitor-grid" id="monitor-cards"></div>
+
+      <div class="section-head">
+        <div class="section-label">Kegiatan terdekat <span class="section-count" id="monitor-kegiatan-count"></span></div>
+        <button class="btn ghost small" id="btn-monitor-ke-sesi">Buka Sesi</button>
+      </div>
+      <div id="monitor-kegiatan" class="daftar-baris"></div>
+
+      <div class="section-head">
+        <div class="section-label">Butuh perhatian <span class="section-count" id="monitor-perhatian-count"></span></div>
+        <button class="btn ghost small" id="btn-monitor-ke-beranda">Buka Beranda</button>
+      </div>
+      <div id="monitor-perhatian" class="daftar-baris"></div>
+    </section>
+
+    <!-- ===== SESI ===== -->
+    <section id="view-sesi" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name">Sesi</div>
+          <div class="head-sub">Jadwal sesi tim, tersimpan di perangkat ini dan ikut terkirim ke HP yang terhubung.</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary small" id="btn-sesi-tambah">+ Tambah sesi</button>
+        </div>
+      </header>
+      <div id="sesi-list"></div>
+    </section>
+
+    <!-- ===== ANALITIK ===== -->
+    <section id="view-analitik" class="view hidden">
+      <div class="page-hero">
+        <p class="eyebrow">Analitik</p>
+        <h1>Angka kerja tim.</h1>
+        <p>Semua angka dihitung dari proyek, laporan, dan sesi yang tersimpan di perangkat ini.</p>
+      </div>
+
+      <div class="ringkasan-row monitor-grid" id="analitik-cards"></div>
+
+      <div class="grafik-grid">
+        <div class="grafik-kartu">
+          <h3>Proyek per status</h3>
+          <div id="grafik-proyek"></div>
+        </div>
+        <div class="grafik-kartu">
+          <h3>Sesi per status</h3>
+          <div id="grafik-sesi"></div>
+        </div>
+        <div class="grafik-kartu">
+          <h3>Laporan per agent</h3>
+          <div id="grafik-laporan"></div>
         </div>
       </div>
 
-      <div class="section-label">PILIH AKUN <span class="section-count" id="member-count"></span></div>
+      <div class="section-label">Per agent</div>
+      <div class="tabel-geser" id="analitik-tabel"></div>
+    </section>
+
+    <!-- ===== BERANDA ===== -->
+    <section id="view-beranda" class="view hidden">
+      <div class="home-hero">
+        <p class="eyebrow">Beranda</p>
+        <h1>Selamat datang, <span>Bos</span>.</h1>
+        <p>Pilih akun untuk membuka ruangnya, atau masuk ke grup untuk bicara dengan semua anggota.</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="btn-home-add-member">+ Tambah akun</button>
+          <button class="btn ghost" id="btn-home-add-group">Buat grup</button>
+        </div>
+      </div>
+
+      <div class="ringkasan-row" id="ringkasan-row"></div>
+
+      <div class="section-head">
+        <div class="section-label">Proyek aktif <span class="section-count" id="proyek-count"></span></div>
+        <button class="btn ghost small" id="btn-proyek-tambah">+ Tambah proyek</button>
+      </div>
+      <div id="proyek-list" class="proyek-list"></div>
+
+      <div class="section-label">Hambatan <span class="section-count" id="hambatan-count"></span></div>
+      <div id="hambatan-list" class="proyek-list"></div>
+
+      <div class="section-label">Menunggu persetujuan <span class="section-count" id="menunggu-count"></span></div>
+      <div id="menunggu-list" class="proyek-list"></div>
+
+      <div class="section-head">
+        <div class="section-label">Laporan <span class="section-count" id="laporan-count"></span></div>
+        <button class="btn ghost small" id="btn-laporan-tambah">+ Tambah laporan</button>
+      </div>
+      <div id="laporan-list" class="proyek-list"></div>
+
+      <div class="section-label">Akun Muse <span class="section-count" id="member-count"></span></div>
       <div id="member-cards" class="card-row"></div>
 
-      <div class="section-label">PROVIDER API <span class="section-count" id="provider-count"></span></div>
+      <div class="section-label">Provider API <span class="section-count" id="provider-count"></span></div>
       <div id="provider-cards" class="card-row"></div>
 
-      <div class="section-label">SKILL <span class="section-count" id="skill-count"></span></div>
+      <div class="section-label">Skill <span class="section-count" id="skill-count"></span></div>
       <div id="skill-cards" class="card-row"></div>
 
-      <div class="section-label">RUANG GRUP</div>
+      <div class="section-label">Ruang grup</div>
       <div id="group-cards" class="card-row"></div>
 
       <div class="info-panel">
         <h3>Sebelum mulai</h3>
         <p>Login langsung di situs Muse. Tiap akun adalah akun Muse beneran milik teman yang berbeda, dan yang login adalah pemilik akun itu sendiri di dalam aplikasi ini, di perangkat ini. Tiap akun memiliki sesi browser sendiri; percakapan grup dan sesi disimpan di perangkat ini.</p>
-        <p>Aplikasi ini <strong>tidak menyimpan kata sandi</strong> — yang tersimpan hanya sesi login di perangkat ini, dan sesi tetap hidup sampai pemilik akun logout atau memutusnya.</p>
+        <p>Aplikasi ini <strong>tidak menyimpan kata sandi</strong>. Yang tersimpan hanya sesi login di perangkat ini, dan sesi tetap hidup sampai pemilik akun logout atau memutusnya.</p>
         <p>Relay browser masih eksperimental: kalibrasi elemen chat sebelum mengirim. Tidak ada pesan yang dikirim sampai Bos menekan tombol kirim di grup.</p>
       </div>
     </section>
@@ -99,8 +201,8 @@
         <div class="head-person">
           <div class="avatar" id="akun-avatar">?</div>
           <div>
-            <div class="head-name" id="akun-name">—</div>
-            <div class="head-sub" id="akun-role">—</div>
+            <div class="head-name" id="akun-name">Memuat</div>
+            <div class="head-sub" id="akun-role">Memuat</div>
           </div>
           <span class="badge" id="akun-status">…</span>
         </div>
@@ -109,7 +211,7 @@
           <button class="btn ghost small" id="btn-akun-skill-ulang" title="Tandai konteks skill dikirim ulang pada pesan grup berikutnya">Kirim ulang skill</button>
           <button class="btn ghost small" id="btn-akun-edit">Atur akun</button>
           <button class="btn ghost small" id="btn-akun-reload">Muat ulang</button>
-          <button class="btn ghost small" id="btn-akun-lock" title="Tangkap sidik jari percakapan yang sedang terbuka ini (isi daftar pesannya) sebagai jangkar relay akun ini — tanpa kalibrasi ulang penuh">Kunci chat yang sedang terbuka ini</button>
+          <button class="btn ghost small" id="btn-akun-lock" title="Tangkap sidik jari percakapan yang sedang terbuka ini (isi daftar pesannya) sebagai jangkar relay akun ini, tanpa kalibrasi ulang penuh">Kunci chat yang sedang terbuka ini</button>
           <button class="btn primary small" id="btn-akun-calibrate">Kalibrasi relay</button>
         </div>
       </header>
@@ -118,6 +220,35 @@
       <p class="hint" id="akun-hint">Kalau halaman situs Muse belum login, silakan login di sini dengan akun Muse pemilik akun ini. Sesi tersimpan di perangkat ini saja.</p>
     </section>
 
+
+    <!-- ===== CHAT PRIBADI PER AGENT ===== -->
+    <section id="view-pribadi" class="view hidden">
+      <header class="view-head">
+        <div class="head-person">
+          <div class="avatar" id="pribadi-avatar">?</div>
+          <div>
+            <div class="head-name" id="pribadi-name">Memuat</div>
+            <div class="head-sub" id="pribadi-role">Memuat</div>
+          </div>
+          <span class="badge">Chat pribadi</span>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost small" id="btn-pribadi-simpan-laporan">Simpan balasan terakhir jadi laporan</button>
+          <button class="btn ghost small hidden" id="btn-pribadi-ruang">Buka ruang akun</button>
+        </div>
+      </header>
+      <div id="pribadi-feed"></div>
+      <div class="composer">
+        <div class="relay-status" id="pribadi-status"></div>
+        <textarea id="pribadi-input" rows="3" placeholder="Tulis pesan pribadi... (Enter untuk kirim, Shift+Enter baris baru)"></textarea>
+        <div class="composer-row">
+          <span class="hint">Riwayat chat pribadi tersimpan di perangkat ini, terpisah dari Grup Tim.</span>
+          <span class="composer-actions">
+            <button class="btn primary" id="btn-pribadi-kirim">Kirim</button>
+          </span>
+        </div>
+      </div>
+    </section>
 
     <!-- ===== PROVIDER API ===== -->
     <section id="view-provider" class="view hidden">
@@ -166,22 +297,22 @@
     <section id="view-grup" class="view hidden">
       <header class="view-head">
         <div>
-          <div class="head-name" id="grup-name">—</div>
-          <div class="head-sub" id="grup-meta">—</div>
+          <div class="head-name" id="grup-name">Memuat</div>
+          <div class="head-sub" id="grup-meta">Memuat</div>
         </div>
         <div class="head-actions">
           <div class="avatar-stack" id="grup-avatars"></div>
           <button class="btn ghost small" id="btn-owner-edit" title="Atur nama tampil, foto, dan warna avatar kamu sendiri (Bos) di feed grup">Atur profil Bos</button>
           <button class="btn ghost small" id="btn-notif" title="Suara notifikasi saat balasan anggota masuk (grup + ruang personal)">🔔 Suara: Nyala</button>
           <button class="btn ghost small" id="btn-router" title="Router agen-ke-agen di grup ini: balasan anggota yang men-@ anggota lain diteruskan berlabel pengirim, berantai dengan pengaman (maks 6 lompatan / 12 antar / 15 menit). Mati = perilaku relay biasa persis seperti sebelumnya.">Router: Mati</button>
-          <button class="btn ghost small" id="btn-hub" title="Mode Hub di grup ini: feed grup membaca + menulis ke hub (server tim) — pesan terkirim langsung sebagai Bos tanpa menunggu jawaban, balasan anggota muncul sendiri tiap ±5 detik. Relay TIDAK jalan di grup ini selama Mode Hub menyala. Mati = perilaku relay biasa persis seperti sebelumnya.">Hub: Mati</button>
+          <button class="btn ghost small" id="btn-hub" title="Mode Hub di grup ini: feed grup membaca + menulis ke hub (server tim), pesan terkirim langsung sebagai Bos tanpa menunggu jawaban, balasan anggota muncul sendiri tiap ±5 detik. Relay TIDAK jalan di grup ini selama Mode Hub menyala. Mati = perilaku relay biasa persis seperti sebelumnya.">Hub: Mati</button>
           <button class="btn ghost small hidden" id="btn-stop-rantai" title="Hentikan rantai router yang sedang berjalan di grup ini sekarang">⏹ Hentikan rantai</button>
           <button class="btn ghost small" id="btn-grup-topic">Atur topik</button>
         </div>
       </header>
       <div class="topic-banner" id="grup-topic"></div>
       <div id="grup-feed"></div>
-      <button type="button" id="btn-pesan-baru" class="hidden" title="Ada pesan baru di bawah — klik untuk melompat ke pesan terbaru">Pesan baru ↓</button>
+      <button type="button" id="btn-pesan-baru" class="hidden" title="Ada pesan baru di bawah, klik untuk melompat ke pesan terbaru">Pesan baru ↓</button>
       <div class="composer">
         <div id="relay-status" class="relay-status"></div>
         <div id="lampiran-chip" class="lampiran-chip hidden">
@@ -194,10 +325,90 @@
         <div class="composer-row">
           <span class="hint" id="composer-hint"></span>
           <span class="composer-actions">
-            <button type="button" class="btn ghost" id="btn-lampirkan" title="Lampirkan file — Mode Hub: tipe apa pun, maks. 30 MB, diunggah beneran ke hub; relay: foto (PNG/JPG/WebP) atau video (MP4), maks. 15 MB">📎 Lampirkan</button>
+            <button type="button" class="btn ghost" id="btn-lampirkan" title="Lampirkan file, Mode Hub: tipe apa pun, maks. 30 MB, diunggah beneran ke hub; relay: foto (PNG/JPG/WebP) atau video (MP4), maks. 15 MB">📎 Lampirkan</button>
             <input id="f-lampiran" type="file" hidden>
             <button class="btn primary" id="btn-kirim">Kirim →</button>
           </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== PENGATURAN ===== -->
+    <section id="view-pengaturan" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name">Pengaturan</div>
+          <div class="head-sub">Tema tampilan, pembaruan aplikasi, dan perangkat terhubung.</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost small" id="btn-pengaturan-lanjutan">Pengaturan lanjutan</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Versi terpasang</div>
+            <div class="row-sub" id="pengaturan-versi">Memuat</div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Tema</div>
+            <div class="row-sub">Mode Sistem mengikuti tema sistem operasi dan berubah sendiri saat tema sistem berubah.</div>
+            <div class="tema-pilih tema-pilih-besar" role="group" aria-label="Pilih tema">
+              <button type="button" data-tema-mode="terang">Terang</button>
+              <button type="button" data-tema-mode="gelap">Gelap</button>
+              <button type="button" data-tema-mode="sistem">Sistem</button>
+            </div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Pembaruan</div>
+            <div class="row-sub">Versi baru diambil dari GitHub Releases. Repo rilis ini privat, jadi cek pembaruan butuh token GitHub milikmu sendiri. Token tersimpan terenkripsi di perangkat ini dan tidak ditampilkan lagi sesudah disimpan.</div>
+            <div class="update-status" id="update-status">Belum dicek.</div>
+            <div class="update-catatan hidden" id="update-catatan"></div>
+            <div class="update-progres hidden" id="update-progres">
+              <div class="update-progres-bar"><span id="update-progres-isi"></span></div>
+              <div class="row-sub" id="update-progres-teks"></div>
+            </div>
+            <div class="update-actions">
+              <button class="btn primary small" id="btn-update-cek">Cek pembaruan</button>
+              <button class="btn small hidden" id="btn-update-unduh">Unduh pembaruan</button>
+              <button class="btn primary small hidden" id="btn-update-pasang">Pasang dan mulai ulang</button>
+              <button class="btn ghost small hidden" id="btn-update-tautan">Buka halaman rilis</button>
+            </div>
+            <label class="update-token-label">Token GitHub
+              <input id="update-token" type="password" autocomplete="off" placeholder="Tempel token GitHub di sini">
+            </label>
+            <div class="row-sub" id="update-token-status"></div>
+            <div class="update-actions">
+              <button class="btn small" id="btn-update-token-simpan">Simpan token</button>
+              <button class="btn ghost small hidden" id="btn-update-token-hapus">Hapus token</button>
+            </div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Perangkat terhubung</div>
+            <div class="row-sub">Hubungkan HP Android ke desktop ini lewat QR code, seperti WhatsApp Web. Buka aplikasi KumpulMuse di HP, ketuk Pindai QR, lalu arahkan kamera ke kode di bawah. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.</div>
+            <div class="sinkron-qr-wrap hidden" id="sinkron-qr-wrap">
+              <div class="sinkron-qr" id="sinkron-qr"></div>
+              <div class="row-sub" id="sinkron-qr-keterangan"></div>
+            </div>
+            <div class="update-actions">
+              <button class="btn primary small" id="btn-sinkron-qr">Tampilkan QR pairing</button>
+              <button class="btn ghost small hidden" id="btn-sinkron-batal">Batalkan kode</button>
+            </div>
+            <div class="row-sub" id="sinkron-status"></div>
+            <div id="sinkron-perangkat-list"></div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Tentang</div>
+            <div class="row-sub">KumpulMuse adalah aplikasi independen, bukan produk Meta. Data dan sesi login tersimpan di perangkat ini. Ikon menu memakai Uicons by <a href="https://www.flaticon.com/uicons" target="_blank" rel="noreferrer">Flaticon</a>.</div>
+          </div>
         </div>
       </div>
     </section>
@@ -208,6 +419,17 @@
   </main>
 </div>
 
+<!-- Navigasi bawah untuk lebar kecil. Daftar akun, provider,
+     skill, dan grup tetap bisa dibuka dari kartu di Beranda. -->
+<nav id="bottom-nav" aria-label="Navigasi utama">
+  <button class="bottom-nav-item" data-nav="beranda"><span class="nav-ikon fi fi-rr-home" aria-hidden="true"></span><span class="nav-label">Beranda</span></button>
+  <button class="bottom-nav-item active" data-nav="monitor"><span class="nav-ikon fi fi-rr-dashboard" aria-hidden="true"></span><span class="nav-label">Monitor</span></button>
+  <button class="bottom-nav-item" data-nav="sesi"><span class="nav-ikon fi fi-rr-calendar-clock" aria-hidden="true"></span><span class="nav-label">Sesi</span></button>
+  <button class="bottom-nav-item" data-nav="skill"><span class="nav-ikon fi fi-rr-badge" aria-hidden="true"></span><span class="nav-label">Skill</span></button>
+  <button class="bottom-nav-item" data-nav="analitik"><span class="nav-ikon fi fi-rr-chart-histogram" aria-hidden="true"></span><span class="nav-label">Analitik</span></button>
+  <button class="bottom-nav-item" data-nav="pengaturan"><span class="nav-ikon fi fi-rr-settings" aria-hidden="true"></span><span class="nav-label">Pengaturan</span></button>
+</nav>
+
 <!-- Menu pesan (1.0.30): klik kanan / tahan pada balon pesan —
      reaksi emoji, Balas, Salin, Bagikan. Diisi app.js. -->
 <div id="pesan-menu" class="hidden"></div>
@@ -215,7 +437,7 @@
 <!-- ============ MODAL ============ -->
 <div id="modal-backdrop" class="hidden">
   <div id="modal-box">
-    <h3 id="modal-title">—</h3>
+    <h3 id="modal-title">Memuat</h3>
     <div id="modal-fields"></div>
     <div class="modal-actions">
       <button class="btn ghost" id="modal-cancel">Batal</button>
@@ -227,6 +449,8 @@
 <script src="relay.js"></script>
 <script src="gateway.js"></script>
 <script src="skill.js"></script>
+<script src="proyek.js"></script>
+<script src="sesi.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

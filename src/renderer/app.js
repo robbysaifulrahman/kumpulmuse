@@ -8,9 +8,11 @@
  */
 
 let state = null;
-let currentView = 'beranda'; // 'beranda' | 'akun' | 'grup'
+let currentView = 'monitor'; // 'monitor' | 'beranda' | 'sesi' | 'analitik' | 'akun' | 'grup'
 let currentMemberId = null;
 let currentGroupId = null;
+let currentPrivateId = null;
+let privateBusy = false;
 let relayBusy = false;
 const webviews = {}; // memberId -> elemen <webview>
 /* Hasil uji diri keterbacaan per anggota (1.0.8; 'satu' ditambah
@@ -85,7 +87,7 @@ function fmtTime(ts) {
   const d = new Date(ts);
   return String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0');
 }
-function save() { window.api.saveData(state); }
+function save() { window.api.saveData(state); jadwalKirimSnapshot(); }
 function esc(text) {
   return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
@@ -99,15 +101,24 @@ function addMessageToState(msg) {
 /* ================= Navigasi ================= */
 function showView(name) {
   currentView = name;
-  document.body.classList.toggle('panel-agen', name === 'grup');
+  const pribadiMember = name === 'pribadi' ? memberById(currentPrivateId) : null;
+  document.body.classList.toggle('panel-agen', name === 'grup' || !!(pribadiMember && !isApiMember(pribadiMember)));
+  $('#view-monitor').classList.toggle('hidden', name !== 'monitor');
   $('#view-beranda').classList.toggle('hidden', name !== 'beranda');
+  $('#view-sesi').classList.toggle('hidden', name !== 'sesi');
+  $('#view-analitik').classList.toggle('hidden', name !== 'analitik');
   $('#view-akun').classList.toggle('hidden', name !== 'akun');
+  $('#view-pribadi').classList.toggle('hidden', name !== 'pribadi');
   $('#view-grup').classList.toggle('hidden', name !== 'grup');
   $('#view-provider').classList.toggle('hidden', name !== 'provider');
   $('#view-skill').classList.toggle('hidden', name !== 'skill');
-  $('#nav-beranda').classList.toggle('active', name === 'beranda');
+  $('#view-pengaturan').classList.toggle('hidden', name !== 'pengaturan');
+  document.querySelectorAll('[data-nav]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.nav === name);
+  });
+  $('#btn-settings').classList.toggle('active', name === 'pengaturan');
   document.querySelectorAll('#member-list .side-item').forEach((el) => {
-    el.classList.toggle('active', name === 'akun' && Number(el.dataset.memberId) === currentMemberId);
+    el.classList.toggle('active', (name === 'akun' && Number(el.dataset.memberId) === currentMemberId) || (name === 'pribadi' && Number(el.dataset.memberId) === currentPrivateId));
   });
   document.querySelectorAll('#group-list .side-item').forEach((el) => {
     el.classList.toggle('active', name === 'grup' && Number(el.dataset.groupId) === currentGroupId);
@@ -126,7 +137,7 @@ function renderSidebar() {
       '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
       '<span class="grow">' + esc(m.name) + '<span class="sub">' + esc(m.role) + '</span></span>' +
       akunDotHtml(m);
-    btn.addEventListener('click', () => openMember(m.id));
+    btn.addEventListener('click', () => openPribadi(m.id));
     const rm = document.createElement('span');
     rm.className = 'remove-btn';
     rm.textContent = '−';
@@ -145,8 +156,8 @@ function renderSidebar() {
     const btn = document.createElement('button');
     btn.className = 'side-item';
     btn.dataset.groupId = g.id;
-    btn.innerHTML = '<span class="group-icon" style="width:30px;height:30px;flex-basis:30px;font-size:14px">◎</span>' +
-      '<span class="grow">' + esc(g.name) + '</span>';
+    btn.innerHTML = '<span class="group-icon fi fi-rr-users" style="width:30px;height:30px;flex-basis:30px;font-size:14px" aria-hidden="true"></span>' +
+      '<span class="grow">' + esc(g.name) + '<span class="sub">' + g.memberIds.length + ' anggota</span></span>';
     btn.addEventListener('click', () => openGroup(g.id));
     gl.appendChild(btn);
   });
@@ -157,6 +168,7 @@ function renderSidebar() {
 
 /* ================= Render: beranda ================= */
 function renderHome() {
+  renderProyekBeranda();
   $('#member-count').textContent = state.members.length + ' akun';
   const wrap = $('#member-cards');
   wrap.innerHTML = '';
@@ -167,11 +179,11 @@ function renderHome() {
     card.style.borderColor = m.color + '88';
     card.innerHTML =
       '<span class="mc-top"><span class="avatar large" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-      '<span class="mc-name">' + esc(m.name) + '</span></span>' +
+      '<span class="mc-who"><span class="mc-name">' + esc(m.name) + '</span>' +
+      '<span class="mc-role">' + esc(m.role) + '</span></span></span>' +
       '<span class="mc-foot"><span class="mc-status">' + statusRelayTeks(m) + '</span>' +
-      '<span class="mc-edit" title="Ganti nama, peran, dan warna akun ini">Atur ⚙</span></span>' +
-      '<div class="mc-role">' + esc(m.role) + '</div>';
-    card.addEventListener('click', () => openMember(m.id));
+      '<span class="mc-edit" title="Ganti nama, peran, dan warna akun ini">Atur</span></span>';
+    card.addEventListener('click', () => openPribadi(m.id));
     card.querySelector('.mc-edit').addEventListener('click', (e) => {
       e.stopPropagation();
       promptEditMember(m);
@@ -185,9 +197,9 @@ function renderHome() {
   (state.providers || []).forEach((p) => {
     const card = document.createElement('button');
     card.className = 'group-card';
-    card.innerHTML = '<span class="group-icon">⇄</span><span><span class="gc-name">' + esc(p.name) +
+    card.innerHTML = '<span class="group-icon fi fi-rr-api" aria-hidden="true"></span><span><span class="gc-name">' + esc(p.name) +
       '</span><span class="gc-meta" style="display:block">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
-    card.addEventListener('click', openProviderPage);
+    card.addEventListener('click', () => { const a = anggotaDariProvider(p); if (a) openPribadi(a.id); else openProviderPage(); });
     pw.appendChild(card);
   });
   if (!(state.providers || []).length) {
@@ -199,7 +211,7 @@ function renderHome() {
   (state.skills || []).forEach((sk) => {
     const card = document.createElement('button');
     card.className = 'group-card';
-    card.innerHTML = '<span class="group-icon">✦</span><span><span class="gc-name">' + esc(sk.name) +
+    card.innerHTML = '<span class="group-icon fi fi-rr-badge" aria-hidden="true"></span><span><span class="gc-name">' + esc(sk.name) +
       '</span><span class="gc-meta" style="display:block">' + esc(sk.description || (sk.source === 'upload' ? 'Upload .md' : 'Manual')) + '</span></span>';
     card.addEventListener('click', openSkillPage);
     sw.appendChild(card);
@@ -213,12 +225,19 @@ function renderHome() {
   state.groups.forEach((g) => {
     const count = state.messages.filter((x) => x.groupId === g.id).length;
     const card = document.createElement('button');
-    card.className = 'group-card';
-    card.innerHTML = '<span class="group-icon">◎</span><span><span class="gc-name">' + esc(g.name) +
+    card.className = 'group-card grup-utama';
+    card.innerHTML = '<span class="group-icon fi fi-rr-users" aria-hidden="true"></span><span><span class="gc-name">' + esc(g.name) +
       '</span><span class="gc-meta" style="display:block">' + g.memberIds.length + ' anggota · ' + count + ' pesan</span></span>';
     card.addEventListener('click', () => openGroup(g.id));
     gw.appendChild(card);
   });
+
+  /* Monitor, Sesi, dan Analitik membaca data yang sama, jadi
+   * ikut disegarkan tiap Beranda dirender ulang sesudah data
+   * berubah. */
+  renderMonitor();
+  renderSesi();
+  renderAnalitik();
 }
 
 /* ================= Ruang akun (webview) ================= */
@@ -602,7 +621,8 @@ function renderGroupFeed() {
       }
       card.innerHTML =
         '<div class="msg-head"><span class="msg-time">' + fmtTime(msg.ts) + '</span>' +
-        '<span class="msg-name">' + esc(state.owner.name) + '</span>' +
+        '<span class="msg-who"><span class="msg-name">' + esc(state.owner.name) + '</span>' +
+        '<span class="msg-role">' + esc(state.owner.role || 'Pemilik') + '</span></span>' +
         '<span class="avatar" style="' + avatarStyle(state.owner) + '">' + avatarInner(state.owner) + '</span></div>' +
         (msg.body ? '<div>' + esc(msg.body) + '</div>' : '') + media;
     } else {
@@ -612,7 +632,8 @@ function renderGroupFeed() {
       card.style.borderColor = color + '77';
       card.innerHTML =
         '<div class="msg-head"><span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-        '<span class="msg-name">' + esc(m ? m.name : 'Anggota') + '</span>' +
+        '<span class="msg-who"><span class="msg-name">' + esc(m ? m.name : 'Anggota') + '</span>' +
+        '<span class="msg-role">' + esc(m ? m.role : '') + '</span></span>' +
         '<span class="msg-time">' + fmtTime(msg.ts) + '</span>' +
         (msg.verified ? '<span class="msg-verified">· balasan terverifikasi</span>' : '') +
         (msg.discussion ? '<span class="msg-verified">· tanggapan diskusi</span>' : '') +
@@ -640,7 +661,8 @@ function renderGroupFeed() {
       card.style.borderColor = m.color + '77';
       card.innerHTML =
         '<div class="msg-head"><span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-        '<span class="msg-name">' + esc(m.name) + '</span>' +
+        '<span class="msg-who"><span class="msg-name">' + esc(m.name) + '</span>' +
+        '<span class="msg-role">' + esc(m.role) + '</span></span>' +
         '<span class="live-dot">●</span></div>' +
         '<div class="live-text">' + esc(text) + '</div>';
       feed.appendChild(card);
@@ -1901,8 +1923,8 @@ function renderMentionPopup() {
     item.className = 'mention-item' + (i === mentionState.active ? ' active' : '');
     item.innerHTML =
       '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-      '<span class="mention-name">' + esc(m.name) + '</span>' +
-      '<span class="mention-role">' + esc(m.role || '') + '</span>';
+      '<span class="mention-who"><span class="mention-name">' + esc(m.name) + '</span>' +
+      '<span class="mention-role">' + esc(m.role || '') + '</span></span>';
     // mousedown (bukan click): pilihan terjadi sebelum textarea blur.
     item.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -2018,7 +2040,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.37');
+    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.38');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -3259,7 +3281,8 @@ function renderHubFeed(g) {
       card.classList.add('owner');
       card.innerHTML =
         '<div class="msg-head"><span class="msg-time">' + jam + '</span>' +
-        '<span class="msg-name">' + esc(state.owner.name) + '</span>' + status +
+        '<span class="msg-who"><span class="msg-name">' + esc(state.owner.name) + '</span>' +
+        '<span class="msg-role">' + esc(state.owner.role || 'Pemilik') + '</span></span>' + status +
         '<span class="avatar" style="' + avatarStyle(state.owner) + '">' + avatarInner(state.owner) + '</span></div>' +
         stripKutipan + '<div>' + hubLinkify(msg.body) + '</div>' + hubLampiranHtml(msg.attachment) + chipReaksi;
     } else {
@@ -3269,7 +3292,8 @@ function renderHubFeed(g) {
       card.style.borderColor = tampil.color + '77';
       card.innerHTML =
         '<div class="msg-head"><span class="avatar" style="' + avatarStyle(tampil) + '">' + avatarInner(tampil) + '</span>' +
-        '<span class="msg-name">' + esc(tampil.name) + '</span>' +
+        '<span class="msg-who"><span class="msg-name">' + esc(tampil.name) + '</span>' +
+        '<span class="msg-role">' + esc(tampil.role || '') + '</span></span>' +
         '<span class="msg-time">' + jam + '</span>' + status + '</div>' +
         stripKutipan + '<div>' + hubLinkify(msg.body) + '</div>' + hubLampiranHtml(msg.attachment) + chipReaksi;
     }
@@ -3563,6 +3587,16 @@ function normalisasiStateBaru() {
     if (!m.kind) m.kind = 'muse';
     if (!Array.isArray(m.skillIds)) m.skillIds = [];
   });
+  if (!Array.isArray(state.projects) || !Array.isArray(state.reports)) {
+    const contoh = Proyek.contohAwal(state.members);
+    if (!Array.isArray(state.projects)) state.projects = contoh.projects;
+    if (!Array.isArray(state.reports)) state.reports = contoh.reports;
+  }
+  state.projects = state.projects.map((x) => Proyek.normalisasiProyek(x, state.members));
+  state.reports = state.reports.map((x) => Proyek.normalisasiLaporan(x));
+  if (!Array.isArray(state.sessions)) state.sessions = [];
+  state.sessions = state.sessions.map((x) => Sesi.normalisasiSesi(x, state.members));
+  state.privateChats = Proyek.normalisasiChatPribadi(state.privateChats);
 }
 function anggotaDariProvider(p) {
   return state.members.find((m) => isApiMember(m) && m.providerId === p.id) || null;
@@ -3589,13 +3623,13 @@ function renderProviderSidebar() {
   (state.providers || []).forEach((p) => {
     const btn = document.createElement('button');
     btn.className = 'side-item';
-    btn.innerHTML = '<span class="group-icon" style="width:30px;height:30px;flex-basis:30px;font-size:13px">⇄</span>' +
+    btn.innerHTML = '<span class="group-icon fi fi-rr-api" style="width:30px;height:30px;flex-basis:30px;font-size:13px" aria-hidden="true"></span>' +
       '<span class="grow">' + esc(p.name) + '<span class="sub">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
-    btn.addEventListener('click', openProviderPage);
+    btn.addEventListener('click', () => { const a = anggotaDariProvider(p); if (a) openPribadi(a.id); else openProviderPage(); });
     wrap.appendChild(btn);
   });
   if (!(state.providers || []).length) {
-    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada provider. Klik + untuk menambah OpenRouter, Ollama, Custom, dan lainnya.</p>';
+    wrap.innerHTML = '<p class="side-desc">Belum ada provider. Klik + untuk menambah OpenRouter, Ollama, Custom, dan lainnya.</p>';
   }
 }
 function renderSkillSidebar() {
@@ -3605,13 +3639,13 @@ function renderSkillSidebar() {
   (state.skills || []).forEach((s) => {
     const btn = document.createElement('button');
     btn.className = 'side-item';
-    btn.innerHTML = '<span class="group-icon" style="width:30px;height:30px;flex-basis:30px;font-size:13px">✦</span>' +
+    btn.innerHTML = '<span class="group-icon fi fi-rr-badge" style="width:30px;height:30px;flex-basis:30px;font-size:13px" aria-hidden="true"></span>' +
       '<span class="grow">' + esc(s.name) + '<span class="sub">' + esc(s.source === 'upload' ? 'Upload .md' : 'Manual') + (s.enabled === false ? ' · nonaktif' : '') + '</span></span>';
     btn.addEventListener('click', openSkillPage);
     wrap.appendChild(btn);
   });
   if (!(state.skills || []).length) {
-    wrap.innerHTML = '<p class="muted" style="padding:2px 6px">Belum ada skill. Klik + untuk upload atau buat manual.</p>';
+    wrap.innerHTML = '<p class="side-desc">Belum ada skill. Klik + untuk upload atau buat manual.</p>';
   }
 }
 function openProviderPage() {
@@ -4470,14 +4504,788 @@ function ikatPembatasPanel() {
   });
 }
 
+
+/* ================= Tema (1.0.38) =================
+ * Tiga mode: terang, gelap, sistem. Bawaan sistem mengikuti
+ * prefers-color-scheme dan berubah sendiri saat tema sistem
+ * operasi berubah. Pilihan tersimpan di settings.temaMode. */
+const TEMA_MODES = ['terang', 'gelap', 'sistem'];
+function temaMode() {
+  const m = state && state.settings ? state.settings.temaMode : null;
+  return TEMA_MODES.includes(m) ? m : 'sistem';
+}
+function temaTerapkan() {
+  const mode = temaMode();
+  const gelapSistem = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const aktif = mode === 'sistem' ? (gelapSistem ? 'gelap' : 'terang') : mode;
+  document.documentElement.dataset.tema = aktif;
+  document.documentElement.dataset.temaMode = mode;
+  document.querySelectorAll('[data-tema-mode]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.temaMode === mode);
+  });
+}
+function temaPilih(mode) {
+  if (!TEMA_MODES.includes(mode)) return;
+  if (!state.settings) state.settings = { museUrl: 'https://muse.ai/' };
+  state.settings.temaMode = mode;
+  save();
+  temaTerapkan();
+}
+
+
+
+/* ================= Proyek, hambatan, persetujuan, laporan ================= */
+function fmtTanggal(ts) {
+  const d = new Date(ts);
+  const bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return d.getDate() + ' ' + bulan[d.getMonth()] + ' ' + fmtTime(ts);
+}
+function penanggungJawabHtml(memberId) {
+  const m = memberId ? memberById(memberId) : null;
+  if (!m) return '<span class="pj-who"><span class="pj-nama">Belum ditentukan</span><span class="pj-peran">Penanggung jawab</span></span>';
+  return '<span class="avatar small" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+    '<span class="pj-who"><span class="pj-nama">' + esc(m.name) + '</span><span class="pj-peran">' + esc(m.role) + '</span></span>';
+}
+function proyekCardHtml(p, aksi) {
+  return '<div class="proyek-card status-' + p.status + '">' +
+    '<div class="pj-top"><div class="pj-judul">' + esc(p.nama) + '</div>' +
+    '<span class="pill status-pill">' + Proyek.labelStatus(p.status) + '</span></div>' +
+    '<div class="pj-agent">' + penanggungJawabHtml(p.memberId) + '</div>' +
+    (p.kemajuan ? '<div class="pj-kemajuan">' + esc(p.kemajuan) + '</div>' : '') +
+    (p.status === 'terhambat' && p.hambatan ? '<div class="pj-hambatan">Hambatan: ' + esc(p.hambatan) + '</div>' : '') +
+    (p.keputusan ? '<div class="pj-keputusan">' + esc(p.keputusan) + (p.keputusanAt ? ' · ' + fmtTanggal(p.keputusanAt) : '') + '</div>' : '') +
+    '<div class="pj-actions">' + aksi + '</div></div>';
+}
+function renderProyekBeranda() {
+  if (!$('#proyek-list')) return;
+  const ringkas = Proyek.ringkasan(state.projects, state.reports);
+  $('#ringkasan-row').innerHTML =
+    [['Proyek aktif', ringkas.aktif], ['Hambatan', ringkas.hambatan],
+     ['Menunggu persetujuan', ringkas.menunggu], ['Laporan', ringkas.laporan]]
+      .map((x) => '<div class="ringkasan-card"><span class="ringkasan-angka">' + x[1] + '</span><span class="ringkasan-label">' + x[0] + '</span></div>').join('');
+  const aktif = Proyek.proyekAktif(state.projects);
+  $('#proyek-count').textContent = aktif.length + ' proyek';
+  $('#proyek-list').innerHTML = aktif.length ? aktif.map((p) => proyekCardHtml(p,
+    '<button class="btn ghost small" data-proyek-ubah="' + p.id + '">Ubah</button>' +
+    '<button class="btn ghost small" data-proyek-hapus="' + p.id + '">Hapus</button>')).join('')
+    : '<p class="empty-note">Belum ada proyek aktif. Tambah proyek pertama lewat tombol di atas.</p>';
+  const hambatan = Proyek.proyekTerhambat(state.projects);
+  $('#hambatan-count').textContent = hambatan.length + ' proyek';
+  $('#hambatan-list').innerHTML = hambatan.length ? hambatan.map((p) => proyekCardHtml(p,
+    '<button class="btn ghost small" data-proyek-ubah="' + p.id + '">Ubah</button>')).join('')
+    : '<p class="empty-note">Tidak ada hambatan. Semua proyek berjalan.</p>';
+  const menunggu = Proyek.proyekMenunggu(state.projects);
+  $('#menunggu-count').textContent = menunggu.length + ' proyek';
+  $('#menunggu-list').innerHTML = menunggu.length ? menunggu.map((p) => proyekCardHtml(p,
+    '<button class="btn primary small" data-proyek-setujui="' + p.id + '">Setujui</button>' +
+    '<button class="btn ghost small" data-proyek-revisi="' + p.id + '">Minta revisi</button>')).join('')
+    : '<p class="empty-note">Tidak ada yang menunggu keputusan Bos.</p>';
+  const laporan = Proyek.laporanTerbaru(state.reports, 10);
+  $('#laporan-count').textContent = state.reports.length + ' laporan';
+  $('#laporan-list').innerHTML = laporan.length ? laporan.map((r) => {
+    const m = r.memberId ? memberById(r.memberId) : null;
+    const nama = m ? m.name : (r.nama || 'Bos');
+    const peran = m ? m.role : (r.peran || 'Pemilik');
+    return '<div class="proyek-card laporan-card"><div class="pj-agent">' +
+      (m ? '<span class="avatar small" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' : '') +
+      '<span class="pj-who"><span class="pj-nama">' + esc(nama) + '</span><span class="pj-peran">' + esc(peran) + '</span></span>' +
+      '<span class="pj-waktu">' + fmtTanggal(r.ts) + '</span></div>' +
+      '<div class="pj-kemajuan">' + esc(r.isi) + '</div></div>';
+  }).join('') : '<p class="empty-note">Belum ada laporan. Tambah laporan manual atau simpan balasan agent dari chat pribadi.</p>';
+  document.querySelectorAll('[data-proyek-ubah]').forEach((el) =>
+    el.addEventListener('click', () => promptProyek(state.projects.find((x) => x.id === Number(el.dataset.proyekUbah)))));
+  document.querySelectorAll('[data-proyek-hapus]').forEach((el) =>
+    el.addEventListener('click', () => hapusProyek(Number(el.dataset.proyekHapus))));
+  document.querySelectorAll('[data-proyek-setujui]').forEach((el) =>
+    el.addEventListener('click', () => putuskanProyek(Number(el.dataset.proyekSetujui), 'setujui')));
+  document.querySelectorAll('[data-proyek-revisi]').forEach((el) =>
+    el.addEventListener('click', () => putuskanProyek(Number(el.dataset.proyekRevisi), 'revisi')));
+}
+function opsiAnggota(terpilih) {
+  return '<option value="">Belum ditentukan</option>' + state.members.map((m) =>
+    '<option value="' + m.id + '"' + (m.id === terpilih ? ' selected' : '') + '>' + esc(m.name) + ', ' + esc(m.role) + '</option>').join('');
+}
+function promptProyek(p) {
+  const edit = !!p;
+  const v = p || { nama: '', memberId: null, status: 'berjalan', kemajuan: '', hambatan: '' };
+  openModal(edit ? 'Ubah proyek' : 'Tambah proyek',
+    '<label>Nama proyek<input id="f-proyek-nama" value="' + esc(v.nama) + '"></label>' +
+    '<label>Penanggung jawab<select id="f-proyek-agent">' + opsiAnggota(v.memberId) + '</select></label>' +
+    '<label>Status<select id="f-proyek-status">' + Proyek.STATUS.map((s) =>
+      '<option value="' + s.id + '"' + (s.id === v.status ? ' selected' : '') + '>' + s.label + '</option>').join('') + '</select></label>' +
+    '<label>Kemajuan singkat<textarea id="f-proyek-kemajuan" rows="2">' + esc(v.kemajuan) + '</textarea></label>' +
+    '<label>Catatan hambatan<textarea id="f-proyek-hambatan" rows="2" placeholder="Wajib diisi bila status Terhambat">' + esc(v.hambatan) + '</textarea></label>' +
+    '<p class="modal-galat hidden" id="f-proyek-galat"></p>',
+    edit ? 'Simpan' : 'Tambah', () => {
+      const input = {
+        nama: fieldValue('f-proyek-nama'),
+        memberId: Number(fieldValue('f-proyek-agent')) || null,
+        status: fieldValue('f-proyek-status'),
+        kemajuan: fieldValue('f-proyek-kemajuan'),
+        hambatan: fieldValue('f-proyek-hambatan')
+      };
+      const cek = Proyek.validasiProyek(input);
+      if (!cek.ok) { alert(cek.pesan); return; }
+      if (edit) {
+        Object.assign(p, input, { diubahAt: Date.now() });
+      } else {
+        state.projects.push(Proyek.normalisasiProyek(Object.assign({ id: Proyek.idBerikut(state.projects) }, input), state.members));
+      }
+      save(); renderHome();
+    });
+}
+function hapusProyek(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  openModal('Hapus proyek', '<p>Proyek <b>' + esc(p.nama) + '</b> dihapus dari Beranda. Data lain tidak berubah.</p>', 'Hapus', () => {
+    state.projects = state.projects.filter((x) => x.id !== id);
+    save(); renderHome();
+  });
+}
+function putuskanProyek(id, keputusan) {
+  const i = state.projects.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const p = state.projects[i];
+  openModal(keputusan === 'revisi' ? 'Minta revisi' : 'Setujui proyek',
+    '<p>' + esc(p.nama) + '</p><label>Catatan keputusan<textarea id="f-keputusan-catatan" rows="2" placeholder="Boleh dikosongkan"></textarea></label>',
+    keputusan === 'revisi' ? 'Minta revisi' : 'Setujui', () => {
+      state.projects[i] = Proyek.putuskan(p, keputusan, fieldValue('f-keputusan-catatan'));
+      save(); renderHome();
+    });
+}
+function promptLaporan() {
+  openModal('Tambah laporan',
+    '<label>Dari agent<select id="f-laporan-agent">' + opsiAnggota(null) + '</select></label>' +
+    '<label>Isi laporan<textarea id="f-laporan-isi" rows="4"></textarea></label>',
+    'Simpan laporan', () => {
+      const isi = fieldValue('f-laporan-isi');
+      if (!isi) { alert('Isi laporan perlu diisi.'); return; }
+      const m = memberById(Number(fieldValue('f-laporan-agent')));
+      state.reports.push(Proyek.normalisasiLaporan({
+        id: Proyek.idBerikut(state.reports), memberId: m ? m.id : null,
+        nama: m ? m.name : 'Bos', peran: m ? m.role : 'Pemilik', isi, sumber: 'manual', ts: Date.now()
+      }));
+      save(); renderHome();
+    });
+}
+function simpanLaporanDariChat(m, isi) {
+  state.reports.push(Proyek.normalisasiLaporan({
+    id: Proyek.idBerikut(state.reports), memberId: m.id, nama: m.name, peran: m.role,
+    isi, sumber: 'chat pribadi', ts: Date.now()
+  }));
+  save();
+}
+
+/* ================= Monitor, Sesi, Analitik (1.0.38) =================
+ * Monitor tampilan awal: angka ringkas, kegiatan terdekat dari
+ * sesi, dan proyek yang butuh perhatian. Beranda memegang
+ * rincian proyek, laporan, akun, provider, skill, dan grup.
+ * Sesi dan analitik dihitung modul murni sesi.js. */
+const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+  'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function fmtTanggalSesi(tanggal) {
+  const cocok = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(tanggal || ''));
+  if (!cocok) return 'Tanggal belum diisi';
+  const d = new Date(Number(cocok[1]), Number(cocok[2]) - 1, Number(cocok[3]));
+  return NAMA_HARI[d.getDay()] + ', ' + Number(cocok[3]) + ' ' + NAMA_BULAN[Number(cocok[2]) - 1] + ' ' + cocok[1];
+}
+function fmtTanggalSingkat(tanggal) {
+  const cocok = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(tanggal || ''));
+  if (!cocok) return '';
+  return Number(cocok[3]) + ' ' + NAMA_BULAN[Number(cocok[2]) - 1].slice(0, 3) + ' ' + cocok[1];
+}
+function kartuAngkaHtml(daftar) {
+  return daftar.map((x) =>
+    '<div class="ringkasan-card"><span class="ringkasan-angka"' +
+    (x.id ? ' id="' + x.id + '"' : '') + '>' + esc(String(x.angka)) + '</span>' +
+    '<span class="ringkasan-label">' + esc(x.label) + '</span></div>').join('');
+}
+
+/* Jumlah perangkat terhubung dibaca dari status sinkron dan
+ * disegarkan paling sering tiap 10 detik. Gagal baca tampil
+ * strip, supaya angka lama tidak dikira data sungguhan. */
+let monitorPerangkat = { teks: '…', at: 0 };
+function segarkanPerangkatMonitor() {
+  if (!window.api || !window.api.sinkronStatus) { monitorPerangkat = { teks: '-', at: Date.now() }; return; }
+  if (Date.now() - monitorPerangkat.at < 10000) return;
+  monitorPerangkat.at = Date.now();
+  window.api.sinkronStatus().then((st) => {
+    const daftar = st && Array.isArray(st.perangkat) ? st.perangkat : [];
+    monitorPerangkat.teks = String(daftar.filter((p) => p.terhubung).length);
+    const el = $('#monitor-perangkat-angka');
+    if (el) el.textContent = monitorPerangkat.teks;
+  }).catch(() => {
+    monitorPerangkat.teks = '-';
+    const el = $('#monitor-perangkat-angka');
+    if (el) el.textContent = '-';
+  });
+}
+
+function renderMonitor() {
+  if (!state || !$('#monitor-cards')) return;
+  const a = Sesi.analitikDari(state);
+  segarkanPerangkatMonitor();
+  $('#monitor-cards').innerHTML = kartuAngkaHtml([
+    { label: 'Proyek aktif', angka: a.ringkasan.proyekAktif },
+    { label: 'Hambatan', angka: a.ringkasan.hambatan },
+    { label: 'Menunggu persetujuan', angka: a.ringkasan.menunggu },
+    { label: 'Laporan', angka: a.ringkasan.laporan },
+    { label: 'Agent aktif', angka: a.ringkasan.agentAktif },
+    { label: 'Perangkat terhubung', angka: monitorPerangkat.teks, id: 'monitor-perangkat-angka' }
+  ]);
+
+  const kegiatan = Sesi.sesiTerdekat(state.sessions, 5);
+  $('#monitor-kegiatan-count').textContent = a.ringkasan.sesiBelumSelesai + ' sesi belum selesai';
+  $('#monitor-kegiatan').innerHTML = kegiatan.length ? kegiatan.map((s) =>
+    '<div class="baris-item">' +
+    '<div class="baris-waktu"><span class="baris-jam">' + esc(s.jam || 'Tanpa jam') + '</span>' +
+    '<span class="baris-tanggal">' + esc(fmtTanggalSingkat(s.tanggal)) + '</span></div>' +
+    '<div class="baris-isi"><div class="baris-judul">' + esc(s.judul) + '</div>' +
+    '<div class="pj-agent">' + penanggungJawabHtml(s.memberId) + '</div></div>' +
+    '<span class="pill status-pill sesi-' + s.status + '">' + Sesi.labelStatus(s.status) + '</span>' +
+    '<button class="btn ghost small" data-monitor-ke-sesi="1">Ke Sesi</button></div>').join('')
+    : '<p class="empty-note">Belum ada sesi terjadwal. Tambah sesi pertama di halaman Sesi.</p>';
+
+  const perhatian = state.projects.filter((p) => p.status === 'terhambat' || p.status === 'menunggu');
+  $('#monitor-perhatian-count').textContent = perhatian.length + ' proyek';
+  $('#monitor-perhatian').innerHTML = perhatian.length ? perhatian.map((p) =>
+    '<div class="baris-item">' +
+    '<div class="baris-isi"><div class="baris-judul">' + esc(p.nama) + '</div>' +
+    '<div class="pj-agent">' + penanggungJawabHtml(p.memberId) + '</div>' +
+    (p.status === 'terhambat' && p.hambatan
+      ? '<div class="pj-hambatan">Hambatan: ' + esc(p.hambatan) + '</div>'
+      : (p.kemajuan ? '<div class="pj-kemajuan">' + esc(p.kemajuan) + '</div>' : '')) +
+    '</div>' +
+    '<span class="pill status-pill status-' + p.status + '">' + Proyek.labelStatus(p.status) + '</span>' +
+    '<button class="btn ghost small" data-monitor-ke-beranda="1">Ke Beranda</button></div>').join('')
+    : '<p class="empty-note">Tidak ada proyek terhambat atau menunggu persetujuan.</p>';
+
+  document.querySelectorAll('[data-monitor-ke-sesi]').forEach((el) =>
+    el.addEventListener('click', openSesiPage));
+  document.querySelectorAll('[data-monitor-ke-beranda]').forEach((el) =>
+    el.addEventListener('click', openBeranda));
+}
+
+function sesiAksiCepat(s) {
+  if (s.status === 'terjadwal') return { ke: 'berjalan', label: 'Mulai' };
+  if (s.status === 'berjalan') return { ke: 'selesai', label: 'Selesai' };
+  return { ke: 'terjadwal', label: 'Jadwalkan lagi' };
+}
+function renderSesi() {
+  if (!state || !$('#sesi-list')) return;
+  const grup = Sesi.grupPerTanggal(state.sessions);
+  $('#sesi-list').innerHTML = grup.length ? grup.map((g) =>
+    '<div class="sesi-grup"><div class="sesi-tanggal">' + esc(fmtTanggalSesi(g.tanggal)) + '</div>' +
+    '<div class="daftar-baris">' + g.sesi.map((s) => {
+      const cepat = sesiAksiCepat(s);
+      return '<div class="baris-item sesi-item' + (s.status === 'selesai' ? ' sesi-selesai' : '') + '">' +
+        '<div class="baris-waktu"><span class="baris-jam">' + esc(s.jam || 'Tanpa jam') + '</span></div>' +
+        '<div class="baris-isi"><div class="baris-judul">' + esc(s.judul) + '</div>' +
+        '<div class="pj-agent">' + penanggungJawabHtml(s.memberId) + '</div>' +
+        (s.catatan ? '<div class="pj-kemajuan">' + esc(s.catatan) + '</div>' : '') + '</div>' +
+        '<span class="pill status-pill sesi-' + s.status + '">' + Sesi.labelStatus(s.status) + '</span>' +
+        '<div class="baris-aksi">' +
+        '<button class="btn primary small" data-sesi-status="' + s.id + '" data-ke="' + cepat.ke + '">' + cepat.label + '</button>' +
+        '<button class="btn ghost small" data-sesi-ubah="' + s.id + '">Ubah</button>' +
+        '<button class="btn ghost small" data-sesi-hapus="' + s.id + '">Hapus</button>' +
+        '</div></div>';
+    }).join('') + '</div></div>').join('')
+    : '<p class="empty-note">Belum ada sesi. Klik Tambah sesi untuk membuat jadwal pertama.</p>';
+  document.querySelectorAll('[data-sesi-ubah]').forEach((el) =>
+    el.addEventListener('click', () => promptSesi(state.sessions.find((x) => x.id === Number(el.dataset.sesiUbah)))));
+  document.querySelectorAll('[data-sesi-hapus]').forEach((el) =>
+    el.addEventListener('click', () => hapusSesi(Number(el.dataset.sesiHapus))));
+  document.querySelectorAll('[data-sesi-status]').forEach((el) =>
+    el.addEventListener('click', () => ubahStatusSesi(Number(el.dataset.sesiStatus), el.dataset.ke)));
+}
+function promptSesi(s) {
+  const edit = !!s;
+  const hariIni = new Date();
+  const tanggalAwal = hariIni.getFullYear() + '-' +
+    String(hariIni.getMonth() + 1).padStart(2, '0') + '-' + String(hariIni.getDate()).padStart(2, '0');
+  const v = s || { judul: '', tanggal: tanggalAwal, jam: '', memberId: null, status: 'terjadwal', catatan: '' };
+  openModal(edit ? 'Ubah sesi' : 'Tambah sesi',
+    '<label>Judul sesi<input id="f-sesi-judul" value="' + esc(v.judul) + '" placeholder="Contoh: Review hasil mingguan"></label>' +
+    '<div class="form-row">' +
+    '<label>Tanggal<input id="f-sesi-tanggal" type="date" value="' + esc(v.tanggal) + '"></label>' +
+    '<label>Jam<input id="f-sesi-jam" type="time" value="' + esc(v.jam) + '"></label>' +
+    '</div>' +
+    '<label>Penanggung jawab<select id="f-sesi-agent">' + opsiAnggota(v.memberId) + '</select></label>' +
+    '<label>Status<select id="f-sesi-status">' + Sesi.STATUS.map((x) =>
+      '<option value="' + x.id + '"' + (x.id === v.status ? ' selected' : '') + '>' + x.label + '</option>').join('') + '</select></label>' +
+    '<label>Catatan<textarea id="f-sesi-catatan" rows="3" placeholder="Boleh dikosongkan">' + esc(v.catatan) + '</textarea></label>',
+    edit ? 'Simpan' : 'Tambah', () => {
+      const input = {
+        judul: fieldValue('f-sesi-judul'),
+        tanggal: fieldValue('f-sesi-tanggal'),
+        jam: fieldValue('f-sesi-jam'),
+        memberId: Number(fieldValue('f-sesi-agent')) || null,
+        status: fieldValue('f-sesi-status'),
+        catatan: fieldValue('f-sesi-catatan')
+      };
+      const cek = Sesi.validasiSesi(input);
+      if (!cek.ok) { alert(cek.pesan); return; }
+      if (edit) {
+        Object.assign(s, Sesi.normalisasiSesi(
+          Object.assign({}, s, input, { diubahAt: Date.now() }), state.members));
+      } else {
+        state.sessions.push(Sesi.normalisasiSesi(
+          Object.assign({ id: Proyek.idBerikut(state.sessions) }, input), state.members));
+      }
+      save(); renderHome();
+    });
+}
+function hapusSesi(id) {
+  const s = state.sessions.find((x) => x.id === id);
+  if (!s) return;
+  openModal('Hapus sesi', '<p>Sesi <b>' + esc(s.judul) + '</b> pada ' + esc(fmtTanggalSesi(s.tanggal)) +
+    ' dihapus. Data lain tidak berubah.</p>', 'Hapus', () => {
+      state.sessions = state.sessions.filter((x) => x.id !== id);
+      save(); renderHome();
+    });
+}
+function ubahStatusSesi(id, status) {
+  const s = state.sessions.find((x) => x.id === id);
+  if (!s) return;
+  s.status = status;
+  s.diubahAt = Date.now();
+  save(); renderHome();
+}
+
+function grafikBatangHtml(items, pesanKosong) {
+  const total = items.reduce((n, x) => n + x.jumlah, 0);
+  if (!total) return '<p class="empty-note">' + esc(pesanKosong) + '</p>';
+  const maks = Math.max.apply(null, items.map((x) => x.jumlah).concat([1]));
+  return items.map((x) =>
+    '<div class="grafik-baris"><span class="grafik-label">' + esc(x.label) +
+    (x.peran ? '<span class="grafik-peran">' + esc(x.peran) + '</span>' : '') + '</span>' +
+    '<span class="grafik-rel"><span class="grafik-isi" style="width:' +
+    Math.round((x.jumlah / maks) * 100) + '%"></span></span>' +
+    '<span class="grafik-angka">' + x.jumlah + '</span></div>').join('');
+}
+function renderAnalitik() {
+  if (!state || !$('#analitik-cards')) return;
+  const a = Sesi.analitikDari(state);
+  $('#analitik-cards').innerHTML = kartuAngkaHtml([
+    { label: 'Total proyek', angka: a.ringkasan.totalProyek },
+    { label: 'Proyek aktif', angka: a.ringkasan.proyekAktif },
+    { label: 'Laporan', angka: a.ringkasan.laporan },
+    { label: 'Sesi belum selesai', angka: a.ringkasan.sesiBelumSelesai },
+    { label: 'Disetujui', angka: a.persetujuan.disetujui },
+    { label: 'Minta revisi', angka: a.persetujuan.mintaRevisi }
+  ]);
+  $('#grafik-proyek').innerHTML = grafikBatangHtml(
+    a.proyekPerStatus.map((x) => ({ label: x.label, jumlah: x.jumlah })),
+    'Belum ada proyek. Tambah proyek di Beranda, grafiknya muncul di sini.');
+  $('#grafik-sesi').innerHTML = grafikBatangHtml(
+    a.sesiPerStatus.map((x) => ({ label: x.label, jumlah: x.jumlah })),
+    'Belum ada sesi. Tambah sesi di halaman Sesi, grafiknya muncul di sini.');
+  $('#grafik-laporan').innerHTML = grafikBatangHtml(
+    a.laporanPerAgent.map((x) => ({ label: x.nama, peran: x.peran, jumlah: x.jumlah })),
+    'Belum ada laporan dari agent mana pun.');
+  $('#analitik-tabel').innerHTML = a.perAgent.length
+    ? '<table class="tabel-agent"><thead><tr><th>Agent</th><th>Proyek aktif</th><th>Laporan</th><th>Sesi</th></tr></thead><tbody>' +
+      a.perAgent.map((x) =>
+        '<tr><td><span class="pj-who"><span class="pj-nama">' + esc(x.nama) + '</span>' +
+        '<span class="pj-peran">' + esc(x.peran) + '</span></span></td>' +
+        '<td>' + x.proyekAktif + '</td><td>' + x.laporan + '</td><td>' + x.sesi + '</td></tr>').join('') +
+      '</tbody></table>'
+    : '<p class="empty-note">Belum ada agent. Tambah akun Muse atau provider API dulu.</p>';
+}
+
+function openBeranda() { renderHome(); showView('beranda'); }
+function openMonitor() { renderMonitor(); showView('monitor'); }
+function openSesiPage() { renderSesi(); showView('sesi'); }
+function openAnalitikPage() { renderAnalitik(); showView('analitik'); }
+
+/* ================= Chat pribadi per agent ================= */
+function openPribadi(id) {
+  const m = memberById(id);
+  if (!m) return;
+  currentPrivateId = id;
+  currentMemberId = id;
+  if (!isApiMember(m)) {
+    ensureWebview(m);
+    Object.entries(webviews).forEach(([mid, wv]) => wv.classList.toggle('active', Number(mid) === id));
+  }
+  setAvatarEl($('#pribadi-avatar'), m);
+  $('#pribadi-name').textContent = m.name;
+  $('#pribadi-role').textContent = m.role;
+  $('#btn-pribadi-ruang').classList.toggle('hidden', isApiMember(m));
+  $('#pribadi-status').textContent = '';
+  renderPribadiFeed();
+  showView('pribadi');
+}
+function renderPribadiFeed() {
+  const m = memberById(currentPrivateId);
+  const wrap = $('#pribadi-feed');
+  if (!m || !wrap) return;
+  const pesan = (state.privateChats[String(m.id)] || []);
+  wrap.innerHTML = pesan.length ? pesan.map((x) => {
+    if (x.dari === 'sistem') return '<div class="msg-card system"><div class="msg-body">' + esc(x.isi) + '</div></div>';
+    const bos = x.dari === 'bos';
+    return '<div class="msg-card' + (bos ? ' owner' : '') + '"><div class="msg-head">' +
+      '<span class="msg-who"><span class="msg-name">' + esc(bos ? state.owner.name : m.name) + '</span>' +
+      '<span class="msg-role">' + esc(bos ? 'Pemilik' : m.role) + '</span></span>' +
+      '<span class="msg-time">' + fmtTanggal(x.ts) + '</span></div>' +
+      '<div class="msg-body">' + esc(x.isi) + '</div></div>';
+  }).join('') : '<p class="empty-note">Belum ada pesan pribadi dengan ' + esc(m.name) + '. Tulis pesan pertama di bawah.</p>';
+  wrap.scrollTop = wrap.scrollHeight;
+}
+async function kirimPribadi(teksDariPerangkat) {
+  if (privateBusy || relayBusy) return;
+  const m = memberById(currentPrivateId);
+  const input = $('#pribadi-input');
+  const text = String(teksDariPerangkat || input.value).trim();
+  if (!m || !text) return;
+  Proyek.tambahPesanPribadi(state.privateChats, m.id, 'bos', text);
+  save(); input.value = ''; renderPribadiFeed();
+  privateBusy = true;
+  const status = $('#pribadi-status');
+  try {
+    let balasan;
+    if (isApiMember(m)) {
+      status.textContent = m.name + ' sedang menjawab lewat API.';
+      const riwayat = (state.privateChats[String(m.id)] || []).slice(-12)
+        .filter((x) => x.dari !== 'sistem')
+        .map((x) => ({ role: x.dari === 'bos' ? 'user' : 'assistant', content: x.isi }));
+      const p = providerUntukAnggota(m);
+      if (!p) throw new Error('Provider untuk ' + m.name + ' sudah tidak ada.');
+      if (p.enabled === false) throw new Error('Provider ' + p.name + ' sedang nonaktif.');
+      const hasil = await window.api.providerChat(
+        { id: p.id, name: p.name, preset: p.preset, baseUrl: p.baseUrl, model: p.model },
+        [{ role: 'system', content: SkillMd.systemPrompt(m, state.skills) }].concat(riwayat));
+      balasan = hasil.balasan;
+    } else {
+      const wv = ensureWebview(m);
+      const calib = calibOf(m.id);
+      status.textContent = 'Menyiapkan sesi ' + m.name + '.';
+      await Relay.warmUp(wv, calib, { timeout: 15000 });
+      const sj = await Relay.sidikJariUntukPanen(wv, calib);
+      let fingerprint = sj.fingerprint || null;
+      if (fingerprint && calib && (!calib.fingerprint || calib.fingerprint.anchorText !== fingerprint.anchorText)) {
+        calib.fingerprint = fingerprint; calib.anchorText = fingerprint.anchorText; delete calib.url; save();
+      }
+      if (!m.personaSent) {
+        const basePersona = await Relay.readBaseline(wv, calib);
+        await Relay.sendWithRetry(wv, calib, m.persona);
+        await Relay.waitReply(wv, calib, { baseline: basePersona.text, baselineNodeKey: basePersona.nodeKey, timeout: 90000, sentText: m.persona, fingerprint });
+        m.personaSent = true; save();
+      }
+      const base = await Relay.readBaseline(wv, calib);
+      const snap = await Relay.snapshotRows(wv, calib);
+      const kiriman = teksDenganKonteksSkill(m, text);
+      status.textContent = 'Mengirim pesan ke sesi Muse ' + m.name + '.';
+      await Relay.sendWithRetry(wv, calib, kiriman.teks);
+      tandaiKonteksSkillTerkirim(m, kiriman.hash);
+      status.textContent = 'Menunggu balasan ' + m.name + '.';
+      balasan = await Relay.waitReply(wv, calib, {
+        baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 150000,
+        sentText: kiriman.teks, diag: {}, beforeRows: snap.rows, beforeMeta: snap.meta, fingerprint
+      });
+      if (!balasan) throw new Error('Balasan ' + m.name + ' tidak terpanen. Cek ruang akunnya, pastikan login dan chat relay terbuka.');
+    }
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', balasan);
+    status.textContent = 'Balasan ' + m.name + ' masuk.';
+    bunyiNotif();
+  } catch (err) {
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', 'Pesan pribadi gagal: ' + err.message);
+    status.textContent = 'Gagal. Rincian ada di riwayat chat pribadi.';
+  } finally {
+    privateBusy = false;
+    save(); renderPribadiFeed();
+  }
+}
+
+
+/* ================= Sinkron perangkat Android =================
+ * HP terhubung lewat QR code seperti WhatsApp Web. Renderer
+ * mengirim snapshot data ke proses main, server sinkron di
+ * sana meneruskannya terenkripsi ke HP. Aksi dari HP masuk
+ * lewat onSinkronAksi dan dijalankan fungsi yang sama dengan
+ * aksi di desktop, jadi balasan agent kembali ke HP lewat
+ * snapshot berikutnya. */
+let sinkronTimerSnapshot = null;
+function bangunSnapshot() {
+  if (!state) return null;
+  const pesanGrup = {};
+  state.groups.forEach((g) => {
+    pesanGrup[g.id] = state.messages
+      .filter((x) => x.groupId === g.id)
+      .slice(-60)
+      .map((x) => ({
+        id: x.id, senderType: x.senderType, memberId: x.memberId,
+        body: String(x.body || '').slice(0, 8000), ts: x.ts
+      }));
+  });
+  return {
+    versi: 2,
+    owner: { name: state.owner.name, role: state.owner.role || 'Pemilik', color: state.owner.color },
+    members: state.members.map((m) => ({
+      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse'
+    })),
+    groups: state.groups.map((g) => ({ id: g.id, name: g.name, topic: g.topic || '', memberIds: g.memberIds })),
+    projects: state.projects,
+    reports: Proyek.laporanTerbaru(state.reports, 30),
+    sessions: state.sessions || [],
+    skills: (state.skills || []).map((sk) => ({
+      id: sk.id,
+      name: sk.name,
+      description: sk.description || '',
+      enabled: sk.enabled !== false,
+      source: sk.source || 'manual',
+      memberIds: state.members.filter((m) => (m.skillIds || []).includes(sk.id)).map((m) => m.id)
+    })),
+    pesanGrup,
+    privateChats: state.privateChats
+  };
+}
+function jadwalKirimSnapshot() {
+  if (!window.api || !window.api.sinkronKirimSnapshot) return;
+  if (sinkronTimerSnapshot) clearTimeout(sinkronTimerSnapshot);
+  sinkronTimerSnapshot = setTimeout(() => {
+    const snapshot = bangunSnapshot();
+    if (snapshot) window.api.sinkronKirimSnapshot(snapshot);
+  }, 400);
+}
+function tanganiAksiPerangkat(isi) {
+  const pesan = isi && isi.pesan;
+  if (!pesan || pesan.jenis !== 'aksi') return;
+  if (pesan.aksi === 'putuskan') {
+    const i = state.projects.findIndex((x) => x.id === Number(pesan.projectId));
+    if (i < 0) return;
+    state.projects[i] = Proyek.putuskan(
+      state.projects[i],
+      pesan.keputusan === 'revisi' ? 'revisi' : 'setujui',
+      String(pesan.catatan || ''));
+    save(); renderHome();
+  } else if (pesan.aksi === 'kirim-grup') {
+    const g = groupById(Number(pesan.groupId)) || state.groups[0];
+    const teks = String(pesan.teks || '').trim();
+    if (!g || !teks || relayBusy) return;
+    openGroup(g.id);
+    $('#composer-input').value = teks;
+    kirimGrup();
+  } else if (pesan.aksi === 'kirim-pribadi') {
+    const m = memberById(Number(pesan.memberId));
+    const teks = String(pesan.teks || '').trim();
+    if (!m || !teks || privateBusy || relayBusy) return;
+    openPribadi(m.id);
+    kirimPribadi(teks);
+  }
+}
+let sinkronQrTimer = null;
+function tampilStatusSinkron(st) {
+  if (!st) return;
+  const status = $('#sinkron-status');
+  if (st.galat) {
+    status.textContent = st.galat;
+  } else if (st.kodeAktif) {
+    const sisa = Math.max(0, Math.round((st.kedaluwarsa - Date.now()) / 1000));
+    status.textContent = 'Kode pairing aktif di ' + st.url + ', berlaku ' +
+      Math.floor(sisa / 60) + ' menit ' + (sisa % 60) + ' detik lagi. Kode hanya bisa dipakai sekali.';
+  } else {
+    status.textContent = 'Server sinkron jalan di ' + st.url + '. Tekan Tampilkan QR pairing saat HP siap memindai.';
+    $('#sinkron-qr-wrap').classList.add('hidden');
+  }
+  $('#btn-sinkron-batal').classList.toggle('hidden', !st.kodeAktif);
+  const daftar = $('#sinkron-perangkat-list');
+  daftar.innerHTML = (st.perangkat || []).length ? st.perangkat.map((p) =>
+    '<div class="sinkron-perangkat">' +
+    '<span class="sinkron-titik' + (p.terhubung ? ' terhubung' : '') + '"></span>' +
+    '<span><span class="sinkron-perangkat-nama">' + esc(p.nama) + '</span><br>' +
+    '<span class="sinkron-perangkat-sub">' + (p.terhubung ? 'Terhubung sekarang' :
+      'Terakhir terhubung ' + fmtTanggal(p.terakhirAt)) + '</span></span>' +
+    '<button class="btn ghost small" data-sinkron-cabut="' + esc(p.id) + '">Cabut</button></div>'
+  ).join('') : '<p class="empty-note">Belum ada HP terpasang.</p>';
+  daftar.querySelectorAll('[data-sinkron-cabut]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      tampilStatusSinkron(await window.api.sinkronCabut(el.dataset.sinkronCabut));
+    });
+  });
+}
+async function segarkanSinkron() {
+  try { tampilStatusSinkron(await window.api.sinkronStatus()); }
+  catch (err) { /* status belum terbaca */ }
+}
+function renderSinkron() {
+  segarkanSinkron();
+  if (sinkronQrTimer) clearInterval(sinkronQrTimer);
+  sinkronQrTimer = setInterval(() => {
+    if (currentView === 'pengaturan') segarkanSinkron();
+  }, 2000);
+}
+function ikatSinkron() {
+  $('#btn-sinkron-qr').addEventListener('click', async () => {
+    const st = await window.api.sinkronBuatQr();
+    $('#sinkron-qr').innerHTML = st.svg || '';
+    $('#sinkron-qr-keterangan').textContent =
+      'Pindai kode ini dari aplikasi KumpulMuse di HP. Kode berlaku 5 menit dan hanya bisa dipakai sekali.';
+    $('#sinkron-qr-wrap').classList.remove('hidden');
+    tampilStatusSinkron(st);
+  });
+  $('#btn-sinkron-batal').addEventListener('click', async () => {
+    $('#sinkron-qr-wrap').classList.add('hidden');
+    tampilStatusSinkron(await window.api.sinkronBatalQr());
+  });
+  if (window.api.onSinkronAksi) window.api.onSinkronAksi(tanganiAksiPerangkat);
+  if (window.api.onSinkronPerangkat) {
+    window.api.onSinkronPerangkat(() => {
+      segarkanSinkron(); jadwalKirimSnapshot();
+      monitorPerangkat.at = 0; renderMonitor();
+    });
+  }
+}
+
+/* ================= Pengaturan dan pembaruan (1.0.38) ================= */
+let updateVersiBaru = '';
+async function renderPengaturan() {
+  temaTerapkan();
+  renderSinkron();
+  try {
+    const st = await window.api.updateStatus();
+    $('#pengaturan-versi').textContent = 'KumpulMuse v' + st.versi +
+      (st.dukungOtomatis ? '. Paket ini bisa memasang pembaruan sendiri.' : '. Paket ini memasang pembaruan secara manual dari halaman rilis.');
+    $('#update-token-status').textContent = st.tokenAda
+      ? 'Token tersimpan' + (st.tokenTerenkripsi ? ' terenkripsi' : ', enkripsi sistem tidak tersedia di perangkat ini') + '. Token tidak ditampilkan lagi.'
+      : 'Belum ada token tersimpan.';
+    $('#btn-update-token-hapus').classList.toggle('hidden', !st.tokenAda);
+    if (st.siapPasang) {
+      $('#btn-update-pasang').classList.remove('hidden');
+      $('#update-status').textContent = 'Pembaruan sudah terunduh. Pasang sekarang untuk mulai ulang dengan versi baru.';
+    }
+  } catch (err) {
+    $('#pengaturan-versi').textContent = 'Versi tidak terbaca.';
+  }
+}
+function tampilHasilCek(hasil) {
+  $('#update-status').textContent = hasil.pesan || 'Hasil cek tidak terbaca.';
+  const catatan = $('#update-catatan');
+  if (hasil.catatan) {
+    catatan.textContent = hasil.catatan;
+    catatan.classList.remove('hidden');
+  } else {
+    catatan.classList.add('hidden');
+  }
+  updateVersiBaru = hasil.versiBaru || '';
+  const tersedia = hasil.keadaan === 'tersedia';
+  $('#btn-update-unduh').classList.toggle('hidden', !(tersedia && hasil.dukungOtomatis));
+  $('#btn-update-tautan').classList.toggle('hidden', !(tersedia && !hasil.dukungOtomatis));
+  renderPengaturanTokenSaja(hasil);
+}
+function renderPengaturanTokenSaja(st) {
+  if (!st || typeof st.tokenAda !== 'boolean') return;
+  $('#update-token-status').textContent = st.tokenAda
+    ? 'Token tersimpan' + (st.tokenTerenkripsi ? ' terenkripsi' : ', enkripsi sistem tidak tersedia di perangkat ini') + '. Token tidak ditampilkan lagi.'
+    : 'Belum ada token tersimpan.';
+  $('#btn-update-token-hapus').classList.toggle('hidden', !st.tokenAda);
+}
+function ikatPembaruan() {
+  $('#btn-update-cek').addEventListener('click', async () => {
+    $('#update-status').textContent = 'Mengecek pembaruan.';
+    $('#btn-update-unduh').classList.add('hidden');
+    $('#btn-update-tautan').classList.add('hidden');
+    try {
+      tampilHasilCek(await window.api.updateCheck());
+    } catch (err) {
+      $('#update-status').textContent = 'Cek pembaruan gagal. Periksa koneksi internet, lalu coba lagi.';
+    }
+  });
+  $('#btn-update-unduh').addEventListener('click', async () => {
+    $('#update-progres').classList.remove('hidden');
+    $('#update-status').textContent = 'Mengunduh pembaruan.';
+    try {
+      const hasil = await window.api.updateDownload();
+      if (hasil.keadaan === 'galat' || hasil.keadaan === 'manual') tampilHasilCek(hasil);
+    } catch (err) {
+      $('#update-status').textContent = 'Unduhan pembaruan gagal. Periksa koneksi internet, lalu coba lagi.';
+    }
+  });
+  $('#btn-update-pasang').addEventListener('click', () => { window.api.updateInstall(); });
+  $('#btn-update-tautan').addEventListener('click', () => { window.api.updateOpenRelease(updateVersiBaru); });
+  $('#btn-update-token-simpan').addEventListener('click', async () => {
+    const token = $('#update-token').value.trim();
+    if (!token) {
+      $('#update-token-status').textContent = 'Kolom token masih kosong.';
+      return;
+    }
+    const st = await window.api.updateSetToken(token);
+    $('#update-token').value = '';
+    renderPengaturanTokenSaja(st);
+    $('#update-status').textContent = 'Token tersimpan. Klik Cek pembaruan untuk memeriksa versi baru.';
+  });
+  $('#btn-update-token-hapus').addEventListener('click', async () => {
+    renderPengaturanTokenSaja(await window.api.updateDeleteToken());
+    $('#update-status').textContent = 'Token dihapus dari perangkat ini.';
+  });
+  if (window.api.onUpdateProgress) {
+    window.api.onUpdateProgress((progres) => {
+      $('#update-progres').classList.remove('hidden');
+      $('#update-progres-isi').style.width = progres.persen + '%';
+      $('#update-progres-teks').textContent = progres.teks;
+    });
+    window.api.onUpdateDownloaded((isi) => {
+      $('#update-progres-isi').style.width = '100%';
+      $('#update-status').textContent = 'Versi ' + isi.versiBaru + ' sudah terunduh. Pasang sekarang untuk mulai ulang dengan versi baru.';
+      $('#btn-update-unduh').classList.add('hidden');
+      $('#btn-update-pasang').classList.remove('hidden');
+    });
+    window.api.onUpdateError((isi) => {
+      $('#update-status').textContent = isi.pesan;
+    });
+  }
+}
+
 /* ================= Ikat tombol & mulai ================= */
 function bind() {
-  $('#nav-beranda').addEventListener('click', () => { renderHome(); showView('beranda'); });
+  document.querySelectorAll('[data-nav]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const tujuan = el.dataset.nav;
+      if (tujuan === 'beranda') openBeranda();
+      else if (tujuan === 'monitor') openMonitor();
+      else if (tujuan === 'sesi') openSesiPage();
+      else if (tujuan === 'analitik') openAnalitikPage();
+      else if (tujuan === 'skill') openSkillPage();
+      else if (tujuan === 'provider') openProviderPage();
+      else if (tujuan === 'pengaturan') { renderPengaturan(); showView('pengaturan'); }
+    });
+  });
+  $('#btn-monitor-ke-sesi').addEventListener('click', openSesiPage);
+  $('#btn-monitor-ke-beranda').addEventListener('click', openBeranda);
+  $('#btn-sesi-tambah').addEventListener('click', () => promptSesi(null));
   $('#btn-add-member').addEventListener('click', promptAddMember);
   $('#btn-home-add-member').addEventListener('click', promptAddMember);
   $('#btn-add-group').addEventListener('click', promptAddGroup);
   $('#btn-home-add-group').addEventListener('click', promptAddGroup);
-  $('#btn-settings').addEventListener('click', promptSettings);
+  $('#btn-settings').addEventListener('click', () => { renderPengaturan(); showView('pengaturan'); });
+  $('#btn-proyek-tambah').addEventListener('click', () => promptProyek(null));
+  $('#btn-laporan-tambah').addEventListener('click', promptLaporan);
+  $('#btn-pribadi-kirim').addEventListener('click', kirimPribadi);
+  $('#pribadi-input').addEventListener('keydown', (e) => {
+    if (!(e.key === 'Enter' && !e.shiftKey && !e.isComposing)) return;
+    e.preventDefault(); kirimPribadi();
+  });
+  $('#btn-pribadi-ruang').addEventListener('click', () => openMember(currentPrivateId));
+  $('#btn-pribadi-simpan-laporan').addEventListener('click', () => {
+    const m = memberById(currentPrivateId);
+    const pesan = (state.privateChats[String(currentPrivateId)] || []).filter((x) => x.dari === 'agent');
+    if (!m || !pesan.length) { $('#pribadi-status').textContent = 'Belum ada balasan agent untuk disimpan jadi laporan.'; return; }
+    simpanLaporanDariChat(m, pesan[pesan.length - 1].isi);
+    $('#pribadi-status').textContent = 'Balasan terakhir ' + m.name + ' tersimpan jadi laporan di Beranda.';
+  });
+  $('#btn-pengaturan-lanjutan').addEventListener('click', promptSettings);
+  ikatPembaruan();
+  ikatSinkron();
+  document.querySelectorAll('[data-tema-mode]').forEach((el) => {
+    el.addEventListener('click', () => temaPilih(el.dataset.temaMode));
+  });
+  if (window.matchMedia) {
+    const mqTema = window.matchMedia('(prefers-color-scheme: dark)');
+    const dengarTema = () => { if (temaMode() === 'sistem') temaTerapkan(); };
+    if (mqTema.addEventListener) mqTema.addEventListener('change', dengarTema);
+    else if (mqTema.addListener) mqTema.addListener(dengarTema);
+  }
   $('#btn-add-provider').addEventListener('click', () => promptProvider(null));
   $('#btn-provider-tambah').addEventListener('click', () => promptProvider(null));
   $('#btn-add-skill').addEventListener('click', openSkillPage);
@@ -4699,13 +5507,16 @@ async function init() {
   // token kosong (diisi pemilik sekali lewat Pengaturan).
   if (typeof state.settings.hubUrl !== 'string') state.settings.hubUrl = HUB_URL_BAWAAN;
   if (typeof state.settings.hubToken !== 'string') state.settings.hubToken = '';
+  if (!TEMA_MODES.includes(state.settings.temaMode)) state.settings.temaMode = 'sistem';
   normalisasiStateBaru();
+  temaTerapkan();
   terapkanLebarPanel(panelLebarTersimpan()); // lebar panel pilihan pemilik (1.0.24)
   currentGroupId = state.groups.length ? state.groups[0].id : null;
   bind();
   renderSidebar();
   renderHome();
-  showView('beranda');
+  /* Monitor tampilan awal. Beranda tetap memegang rincian. */
+  showView('monitor');
   // Uji diri keterbacaan (1.0.8): semua akun terkalibrasi diperiksa
   // paralel begitu aplikasi dibuka — masalah ketahuan di titik
   // status sidebar, bukan sesudah ronde menunggu batas waktu.
