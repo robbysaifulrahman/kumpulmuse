@@ -160,10 +160,10 @@ assert.strictEqual(H.hubCariAnggota('sinta-dewi', [anggotaSlot]), null, 'slug ta
   assert.ok(badan.includes('slotPayloadAnggota('), 'payload dibangun helper murni');
   assert.ok(badan.includes('slotHasilBuat('), 'respons dibaca helper murni');
   assert.ok(badan.includes('e.message'), 'galat server diteruskan apa adanya ke modal galat');
-  assert.ok(badan.includes('slotBentukMemberLokal('), 'member lokal dibentuk helper ikatan');
-  assert.ok(badan.includes('g.memberIds.includes(m.id)'), 'akun slot masuk semua grup seperti akun lama');
+  assert.ok(badan.includes('AgentKumpul.tambahAgent(state'), 'member lokal dibentuk modul agent 1.0.47');
+  assert.ok(badan.includes('openMember(hasil.member.id)'), 'ruang akun baru langsung terbuka untuk login sendiri');
   assert.ok(badan.includes('if (!hubSiap())'), 'tanpa hub akun bisa ditambah lokal untuk Mode Relay');
-  assert.ok(badan.includes('mLokal.persona = buatPersona'), 'akun lokal mendapat persona');
+  assert.ok(badan.includes('hasil.member.persona = buatPersona'), 'akun lokal mendapat persona');
 }
 // Token sekali-tampil: tidak menyentuh state/save/log sama sekali.
 {
@@ -183,16 +183,16 @@ assert.ok(appJs.includes('slotAnggotaTanpaJendela(daftar, state.members)'), 'mod
 assert.ok(appJs.includes('belum ada jendelanya di perangkat ini'), 'teks jujur tanpa-jendela tampil di UI');
 // Batas 10 di UI.
 assert.ok(html.includes('id="slot-note"'), 'catatan maksimal 10 ada di sidebar');
-assert.ok(html.includes('Maksimal 10 akun'), 'teks maksimal 10 tampil');
+assert.ok(html.includes('Agent sudah penuh, 10 dari 10'), 'pesan penuh 10 dari 10 tampil');
 assert.ok(appJs.includes('renderSlotKetersediaan'), 'render ketersediaan slot terpasang');
-assert.ok(appJs.includes("'btn-add-member', 'btn-home-add-member'"), 'kedua tombol tambah diatur dari satu tempat');
+assert.ok(html.includes('id="btn-add-member"') && html.includes('id="btn-home-add-member"'), 'tombol Tambah agent ada di sidebar dan Beranda');
 // Berkas terlindung bebas logika slot.
 for (const [nama, isi] of [['relay.js', relayJs], ['main.js', mainJs], ['preload.js', preloadJs], ['store.js', storeJs]]) {
   assert.ok(!isi.includes('slotKosongBerikutnya') && !isi.includes("'/members'"), nama + ' tidak boleh memuat logika slot/hub-members');
 }
 // Nol token tertanam + versi konsisten 1.0.35.
 assert.ok(!/mph_[A-Za-z0-9]{16,}/.test(appJs), 'app.js TIDAK BOLEH memuat token hub tertanam');
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.40'), 'footer sidebar harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
 
 console.log('SEMUA TES SLOT LOLOS: validasi nama 1–40 + peran maks 60 persis kontrak server; penomoran slot (terkecil kosong 6–10, penuh = total 10 / slot terikat semua); payload POST /members (role kosong tidak dikirim); respons (slug+token wajib, cacat null, role bawaan); ikatan hubSlug persis + nama untuk lima lama; tanpa-jendela (bos dilewati); cabang hubSlug di hubCariAnggota/hubSlugAnggota tanpa mengubah perilaku nama; alur tambah (cek slot SEBELUM POST, galat server apa adanya, akun masuk semua grup); token sekali-tampil tanpa state/save/log; batas 10 di UI; berkas terlindung bersih; versi 1.0.38.');

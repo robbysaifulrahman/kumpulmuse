@@ -120,11 +120,11 @@ assert.strictEqual(hubUkuranTampil(undefined), '0 B');
   assert.strictEqual(hubLampiranHtml({ name: 'x' }), '', 'tanpa url = tanpa pratinjau');
   const img = hubLampiranHtml({ url, name: 'still.png', mime: 'image/png', size: 10 });
   assert.ok(img.includes('<img class="msg-media"') && img.includes('src="' + url + '"'), 'gambar tampil sebagai img.msg-media');
-  assert.ok(img.includes('href="' + url + '"'), 'gambar dibungkus tautan buka-penuh');
+  assert.ok(img.includes('data-lampiran-aksi="simpan"') && img.includes('data-lampiran-aksi="buka"'), 'gambar punya tombol Simpan dan Buka di aplikasi');
   const vid = hubLampiranHtml({ url, name: 'klip.mp4', mime: 'video/mp4', size: 10 });
   assert.ok(vid.includes('<video class="msg-media" controls') && vid.includes('src="' + url + '"'), 'video tampil sebagai pemutar');
   const chip = hubLampiranHtml({ url, name: 'naskah.pdf', mime: 'application/pdf', size: 1536 });
-  assert.ok(chip.includes('hub-file-chip') && chip.includes('naskah.pdf') && chip.includes('1,5 KB'), 'file lain tampil sebagai chip nama + ukuran');
+  assert.ok(chip.includes('msg-media-pdf') && chip.includes('hub-file-chip') && chip.includes('naskah.pdf') && chip.includes('1,5 KB'), 'PDF berpratinjau di aplikasi plus chip nama + ukuran');
   const jahat = hubLampiranHtml({ url: 'https://x.id/"><script>', name: '<b>n</b>', mime: 'text/plain', size: 1 });
   assert.ok(!jahat.includes('<script>') && !jahat.includes('<b>n</b>'), 'nama/url lampiran ter-escape');
 }
@@ -173,7 +173,7 @@ assert.ok(css.includes('.hub-file-chip'), 'styles.css menggaya chip file lampira
 });
 
 // Versi konsisten 1.0.30.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.40'), 'footer sidebar harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
 
 console.log('SEMUA TES LAMPIRAN LOLOS: batas 30 MB (tepat boleh, +1 ditolak, NaN/negatif ditolak); payload POST /files dari data URL ({name, mime, data} persis, mime mengikuti data URL, bukan data URL -> null); ukuran tampil koma desimal (B/KB/MB); baris tautan lampiran untuk bel (nama + ukuran + URL utuh, tanpa URL = kosong); linkify (URL jadi tautan klik, titik penutup tidak terbungkus, HTML mentah ter-escape); pratinjau (gambar img.msg-media + tautan buka-penuh, video pemutar, file lain chip nama+ukuran, nama/url jahat ter-escape); pemasangan (kirimGrupHub: tolak >30 MB -> unggah /files -> POST /messages ber-attachment -> antar-bangun ber-tautan; feed linkify+pratinjau dua cabang; staging hub mentah mendahului relay; CSP img/media https; input tanpa batas tipe; berkas terlindung bersih; versi 1.0.30).');

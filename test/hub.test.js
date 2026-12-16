@@ -189,7 +189,7 @@ assert.ok(appJs.includes('async function hubAntarBangun('), 'hubAntarBangun haru
   const awalAntar = appJs.indexOf('async function hubAntarBangun(');
   const akhirAntar = appJs.indexOf('function hubBangunkan(', awalAntar);
   const badanAntar = appJs.slice(awalAntar, akhirAntar);
-  assert.ok(badanAntar.includes('Relay.sendWithRetry(wv, calib, teksBangun)'), 'antar-bangun memakai Relay.sendWithRetry yang sama dengan antar router');
+  assert.ok(badanAntar.includes('Relay.sendWithRetry(wv, calib, teksBangun, { nama: m.name })'), 'antar-bangun memakai Relay.sendWithRetry yang sama dengan antar router');
   assert.ok(!badanAntar.includes('waitReply'), 'antar-bangun TIDAK boleh memanen (tanpa waitReply) — feed grup Mode Hub tetap dari hub');
   const badanBangun = appJs.slice(akhirAntar, appJs.indexOf('function renderHubFeed(', akhirAntar));
   assert.ok(badanBangun.includes('if (relayBusy) return;'), 'antar-bangun ditahan selagi ronde relay grup lain berjalan');

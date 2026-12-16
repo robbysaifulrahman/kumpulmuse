@@ -40,7 +40,7 @@ const storeJs = fs.readFileSync(path.join(__dirname, '../src/store.js'), 'utf8')
 const start = appJs.indexOf('/*mp-titik-helpers-start*/');
 const end = appJs.indexOf('/*mp-titik-helpers-end*/');
 assert.ok(start >= 0 && end > start, 'blok helper titik berpenanda harus ada di app.js');
-const ctx = {};
+const ctx = { AkunMuat: require('../src/renderer/akun-muat') };
 vm.createContext(ctx);
 vm.runInContext(appJs.slice(start, end) + '\n;globalThis.__titik = { titikStatusDariSinyal };', ctx);
 const { titikStatusDariSinyal } = ctx.__titik;
@@ -77,8 +77,10 @@ const iSegar = appJs.indexOf('async function segarkanStatusHidup(m) {');
 assert.ok(iSegar >= 0, 'segarkanStatusHidup harus ada');
 const segarBody = appJs.slice(iSegar, appJs.indexOf('\n}\n', iSegar));
 assert.ok(segarBody.includes('Relay.waitForInput'), 'segarkanStatusHidup harus memakai Relay.waitForInput (kolom ketik kalibrasi = bukti login)');
-assert.ok(segarBody.includes('liveStatus[m.id] = { muat: true, login }'), 'segarkanStatusHidup harus menulis liveStatus');
-assert.ok(segarBody.includes('renderSidebar()'), 'segarkanStatusHidup harus menggambar ulang sidebar saat login berubah');
+assert.ok(segarBody.includes('tetapkanStatusAkun(m, {'), 'segarkanStatusHidup harus menulis status hidup');
+assert.ok(segarBody.includes("fase: login ? 'terhubung' : 'belum-login'"), 'status hidup membedakan terhubung dan belum login');
+assert.ok(segarBody.includes('klasifikasiTeksHalaman'), 'teks error jaringan mentah harus jadi gangguan');
+assert.ok(appJs.includes('function tetapkanStatusAkun(m, patch)') && appJs.includes('renderSidebar();'), 'perubahan status hidup harus menggambar ulang sidebar');
 
 // Pendengar navigasi terpasang saat webview dibuat.
 assert.ok(appJs.includes("wv.addEventListener('did-finish-load', segar);"), 'ensureWebview harus memasang did-finish-load');
@@ -91,8 +93,8 @@ assert.ok(appJs.includes("wv.addEventListener('did-navigate-in-page', segar);"),
 });
 
 // Versi konsisten.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.40'), 'footer sidebar harus v1.0.38');
-assert.ok(appJs.includes('KumpulMuse v1.0.40'), 'label diagnostik harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
+assert.ok(appJs.includes('KumpulMuse v1.0.51'), 'label diagnostik harus v1.0.38');
 
 console.log('SEMUA TES TITIK LOLOS: fungsi murni titikStatusDariSinyal (belum termuat -> mati/abu; halaman login -> bad/merah; login tanpa sidik jari -> warn/kuning; login + terkunci -> ok/hijau); akunDotHtml dari liveStatus + sidik jari (readStatus tidak lagi penentu warna); segarkanStatusHidup via Relay.waitForInput + renderSidebar saat berubah; pendengar did-finish-load + did-navigate-in-page di ensureWebview; berkas terlindung bersih; versi 1.0.28.');

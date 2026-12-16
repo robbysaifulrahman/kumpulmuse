@@ -38,8 +38,12 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { bersihkanNamaBerkas, namaBerkasDariUrl, idAkunDariPartisi, entriMenuKonteks } =
-  require(path.join(__dirname, '../src/unduhan.js'));
+const {
+  bersihkanNamaBerkas, namaBerkasDariUrl, idAkunDariPartisi, entriMenuKonteks,
+  jenisSkemaUnduhan, namaBerkasUnduhan, formatProgresUnduhan,
+  formatUkuranBerkas, jenisPratinjauLampiran
+} = require(path.join(__dirname, '../src/unduhan.js'));
+const appJs = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'utf8');
 const mainJs = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 const relayJs = fs.readFileSync(path.join(__dirname, '../src/renderer/relay.js'), 'utf8');
 const storeJs = fs.readFileSync(path.join(__dirname, '../src/store.js'), 'utf8');
@@ -126,8 +130,45 @@ for (const [nama, isi] of [['relay.js', relayJs], ['store.js', storeJs], ['prelo
 }
 assert.ok(!mainJs.includes("on('ready-to-show'") && !mainJs.includes('show: false'),
   'pembuatan jendela tidak boleh berubah (pelajaran 1.0.1/1.0.2)');
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40',
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51',
   'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.40'), 'footer sidebar harus v1.0.38');
+assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
+
+
+/* ---------- 6. Blob, data URL, progres, pratinjau (1.0.45) ---------- */
+assert.strictEqual(jenisSkemaUnduhan('blob:https://contoh/abc'), 'blob');
+assert.strictEqual(jenisSkemaUnduhan('data:text/plain;base64,aGk='), 'data');
+assert.strictEqual(jenisSkemaUnduhan('https://contoh/a.pdf'), 'https');
+assert.strictEqual(
+  namaBerkasUnduhan({ nama: 'laporan.pdf', url: 'blob:https://contoh/abc', mime: 'application/pdf' }),
+  'laporan.pdf', 'usulan halaman menang untuk blob');
+assert.strictEqual(
+  namaBerkasUnduhan({ nama: '', url: 'blob:https://contoh/abc', mime: 'image/png' }),
+  'unduhan.png', 'blob tanpa nama memakai ekstensi mime');
+assert.strictEqual(
+  namaBerkasUnduhan({ nama: 'catatan', url: 'data:text/plain;base64,aGk=', mime: '' }),
+  'catatan.txt', 'data URL memberi mime untuk ekstensi');
+assert.strictEqual(
+  namaBerkasUnduhan({ nama: '', url: 'https://contoh/berkas/app.apk', mime: '' }),
+  'app.apk', 'https memakai segmen URL');
+assert.deepStrictEqual(formatProgresUnduhan(50, 100), { diterima: 50, total: 100, persen: 50 });
+assert.strictEqual(formatProgresUnduhan(50, 0).persen, null, 'total tidak diketahui persennya null');
+assert.strictEqual(formatUkuranBerkas(1572864), '1,5 MB');
+assert.strictEqual(jenisPratinjauLampiran('image/png', 'a.png'), 'gambar');
+assert.strictEqual(jenisPratinjauLampiran('application/pdf', 'a.pdf'), 'pdf');
+assert.strictEqual(jenisPratinjauLampiran('', 'catatan.md'), 'teks');
+assert.strictEqual(jenisPratinjauLampiran('application/zip', 'a.zip'), 'berkas');
+assert.ok(mainJs.includes("item.on('updated'"), 'progres unduhan harus disiarkan');
+assert.ok(mainJs.includes("'unduhan:status'"), 'status unduhan harus sampai ke renderer');
+assert.ok(mainJs.includes('pasangPengaturUnduhan(win.webContents.session)'),
+  'unduhan blob renderer sendiri harus tertangani');
+assert.ok(mainJs.includes("'berkas:simpan-data'"), 'simpan lampiran data URL harus ada');
+assert.ok(preloadJs.includes('onUnduhanStatus'), 'preload harus meneruskan status unduhan');
+assert.ok(appJs.includes('function lampiranHtml'), 'pratinjau lampiran harus ada di renderer');
+assert.ok(appJs.includes('msg-media-pdf') && appJs.includes('msg-media-teks'),
+  'PDF dan teks harus berpratinjau di aplikasi');
+assert.ok(appJs.includes('URL.createObjectURL'), 'simpan tautan harus lewat blob');
+assert.ok(html.includes('blob:') && html.includes('frame-src'),
+  'CSP harus mengizinkan blob dan pratinjau PDF');
 
 console.log('SEMUA TES UNDUHAN LOLOS: nama berkas dibersihkan (traversal/kontrol/kolon/kosong/panjang); nama dari URL; partisi persist:mp-akun-<id> terpetakan (lainnya null); entri menu konteks per media/tautan/teks/isian persis; main.js memasang will-download sekali per sesi + dialog Simpan berbawaan Downloads + showItemInFolder + menu downloadURL/copyImageAt; berkas terlindung bersih; pembuatan jendela utuh; versi 1.0.38.');

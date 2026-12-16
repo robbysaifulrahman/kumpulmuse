@@ -80,6 +80,16 @@ assert.ok(appJs.includes('Belum ada proyek'), 'keadaan kosong grafik proyek jela
 assert.ok(appJs.includes('Belum ada sesi'), 'keadaan kosong grafik sesi jelas');
 assert.ok(css.includes('.tabel-geser') && css.includes('overflow-x: auto'),
   'tabel per agent bisa digeser mendatar');
+assert.ok(css.includes('#view-analitik > *') && css.includes('flex: 0 0 auto') &&
+  css.includes('overflow-y: visible') && css.includes('max-height: none'),
+  'tabel Per agent tampil penuh tanpa scroll vertikal sendiri');
+assert.ok(css.includes('padding-right: 44px') && css.includes('background-position: right 14px center'),
+  'dropdown punya ruang teks dan panah berjarak dari tepi');
+assert.ok(css.includes('.check-list { gap: 10px; margin: 14px 0 16px; }') &&
+  css.includes('#modal-fields .check {') && css.includes('min-height: 44px'),
+  'checkbox form berjarak dan target klik label penuh');
+assert.ok(appJs.includes('provider-tes-row') && appJs.includes('provider-check-list'),
+  'form Provider API mengelompokkan tes koneksi dan checkbox');
 assert.ok(css.includes('@media (max-width: 640px)') && css.includes('#bottom-nav'),
   'navigasi bawah di lebar kecil');
 assert.ok(css.includes('@media (max-width: 860px)'), 'rel ikon di lebar 768');

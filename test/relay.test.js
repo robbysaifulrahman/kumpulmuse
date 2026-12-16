@@ -205,7 +205,7 @@ async function main() {
     await Relay.sendWithRetry(wv, CALIB, 'halo');
     assert.strictEqual(fills, 2, 'antar harus dicoba dua kali: gagal lalu ulang');
     assert.strictEqual(wv.reloadCount, 1, 'percobaan ulang harus didahului tepat satu reload');
-    assert.strictEqual(clicks, 0, 'sesudah reload, jalur Enter yang berhasil — tombol tidak disentuh');
+    assert.strictEqual(clicks, 1, 'sesudah reload, tombol kirim dicoba lebih dulu dan berhasil (revisi 1.0.49)');
   }
 
   /* ---------- 5. sendWithRetry: kolom tak ditemukan -> reload -> berhasil; dan gagal total ---------- */
@@ -259,14 +259,22 @@ async function main() {
   assert.ok(relayJs.includes('sendInputEvent'), 'pressEnter harus memakai input tepercaya sendInputEvent sebagai lapis kedua');
   assert.ok(relayJs.includes('value: String(el.value'), 'fillInputScript harus mengembalikan isi elemen untuk verifikasi pengisian (1.0.5)');
   const sendBody = relayJs.slice(relayJs.indexOf('async sendMessage('), relayJs.indexOf('async probeInput('));
-  assert.ok(sendBody.includes('this.pressEnter'), 'sendMessage harus menekan Enter sebagai jalur utama');
-  assert.ok(sendBody.indexOf('this.pressEnter') < sendBody.indexOf('clickScript(calib.send'), 'Enter WAJIB dicoba sebelum klik tombol kalibrasi (tombol hanya cadangan)');
+  assert.ok(sendBody.includes('this.pressEnter'), 'sendMessage harus tetap punya Enter sebagai cadangan terakhir');
+  assert.ok(sendBody.indexOf("ketukNative(webview, 'kirim'") < sendBody.indexOf('clickScript(calib.send'), 'ketuk tombol kirim WAJIB dicoba sebelum klik skrip (revisi 1.0.49)');
+  assert.ok(sendBody.indexOf('clickScript(calib.send') < sendBody.indexOf('this.pressEnter'), 'klik tombol WAJIB dicoba sebelum Enter, Enter cadangan terakhir (revisi 1.0.49)');
   assert.ok(sendBody.includes('typeof filled.value'), 'sendMessage harus memverifikasi isi kolom sesudah pengisian');
 
   const kirimStart = appJs.indexOf('async function kirimGrup()');
   const kirimBody = appJs.slice(kirimStart, appJs.indexOf('async function jalankanRondeDiskusi('));
   assert.ok(kirimBody.includes("'Menyiapkan ' + m.name + '…'"), 'status hidup harus menampilkan tahap pemanasan "Menyiapkan …"');
-  assert.ok(kirimBody.includes('await Relay.warmUp(wv, calib'), 'ronde utama wajib memanaskan webview sebelum mengantar (perilaku versi yang terbukti mengantar, dikembalikan 1.0.15)');
+  // REVISI TERBUKA (1.0.49): pemanasan pindah ke siapkanRelay,
+  // jalur persiapan yang sama untuk grup dan chat pribadi.
+  // siapkanRelay memanaskan kalibrasi tersimpan, mencari
+  // kalibrasi otomatis bila belum ada, dan membuka ruang akun
+  // dengan error manusiawi bila composer tidak ditemukan.
+  assert.ok(kirimBody.includes('await siapkanRelay(m,'), 'ronde utama wajib menyiapkan relay lewat siapkanRelay sebelum mengantar (1.0.49)');
+  assert.ok(appJs.includes('await Relay.warmUp(wv, calib'), 'siapkanRelay wajib memanaskan webview kalibrasi tersimpan sebelum mengantar');
+  assert.ok(appJs.includes('Relay.temukanKalibrasi(wv'), 'siapkanRelay wajib mencari kalibrasi otomatis untuk akun yang baru dihubungkan (1.0.49)');
   assert.ok(kirimBody.includes('await Relay.sidikJariUntukPanen(wv, calib'), 'ronde utama wajib menyiapkan sidik jari untuk panen sebelum mengantar (1.0.15 — penyiapan penjaga panen, BUKAN gerbang)');
   assert.ok(!kirimBody.includes('Relay.ensureFingerprintConversation'), 'gerbang sidik jari 1.0.14 TIDAK boleh ada lagi di jalur antar — ia menahan pengiriman ke kelima akun di lapangan (1.0.15)');
   assert.ok(!kirimBody.includes('belum ada sidik jari percakapan — buka chat relay'), 'vonis gerbang 1.0.14 yang melempar sebelum kirim harus sudah dibuang dari jalur antar (1.0.15)');
@@ -274,7 +282,7 @@ async function main() {
   // antarText — yang adalah relayText PERSIS bila router grup
   // mati, dan relayText berlabel pengirim bila router menyala
   // (definisinya dinilai di baris berikutnya + test/router.test.js).
-  assert.ok(kirimBody.includes('await Relay.sendWithRetry(wv, calib, kiriman.teks)'), 'pesan utama harus diantar lewat sendWithRetry');
+  assert.ok(kirimBody.includes('await Relay.sendWithRetry(wv, calib, kiriman.teks, { nama: m.name })'), 'pesan utama harus diantar lewat sendWithRetry');
   assert.ok(kirimBody.includes('teksDenganKonteksSkill(m, antarText)'), 'konteks skill akun Muse ditempel sebelum antar (1.0.36)');
   assert.ok(kirimBody.includes("const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;"), 'antarText harus = relayText persis saat router mati, berlabel saat router menyala');
   assert.ok(kirimBody.includes('Pesan gagal diantar ke '), 'catatan gagal menetap di feed (perilaku 1.0.3) harus dipertahankan');
@@ -286,7 +294,7 @@ async function main() {
   const diskusiBody = appJs.slice(appJs.indexOf('async function jalankanRondeDiskusi('));
   assert.ok(diskusiBody.includes('await Relay.sidikJariUntukPanen(wv, calib'), 'ronde diskusi juga menyiapkan sidik jari untuk panen (1.0.15 — bukan gerbang)');
   assert.ok(!diskusiBody.includes('Relay.ensureFingerprintConversation'), 'ronde diskusi juga tidak boleh melewati gerbang sidik jari lagi (1.0.15)');
-  assert.ok(diskusiBody.includes('await Relay.sendWithRetry(wv, calib, kirimanDiskusi.teks)'), 'ronde diskusi juga wajib sendWithRetry');
+  assert.ok(diskusiBody.includes('await Relay.sendWithRetry(wv, calib, kirimanDiskusi.teks, { nama: m.name })'), 'ronde diskusi juga wajib sendWithRetry');
 
   // 1.0.5: suara notifikasi — pemicu grup + diskusi + pengawas personal.
   const htmlSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
@@ -358,7 +366,7 @@ async function main() {
   };
   const rIsi = runInPage(B.fillInputScript('#rusak', 'halo'), { document: docKacau, window: {}, Event: FakeEvent });
   assert.strictEqual(rIsi.ok, false, 'selector rusak harus menghasilkan ok:false, bukan throw');
-  assert.ok(/tidak valid/.test(rIsi.error), 'pesan gagal harus jelas menyebut selector tidak valid');
+  assert.ok(/tidak ditemukan/.test(rIsi.error), 'pesan gagal harus jelas menyebut kolom tidak ditemukan sesudah pencarian segar (1.0.49)');
   const rKlik = runInPage(B.clickScript('#rusak'), { document: docKacau, window: {}, Event: FakeEvent });
   assert.strictEqual(rKlik.ok, false, 'klik kirim dengan selector rusak harus ok:false, bukan throw');
   const rBaca = runInPage(B.readLastReplyScript('.rusak'), { document: docKacau, window: {}, Event: FakeEvent });
@@ -496,7 +504,7 @@ async function main() {
     runInPage(B.replyKindScript('.balon', '#kolom-ketik'), { document: docKacau, window: {} }),
     'none', 'deteksi voice note melawan dokumen bermusuhan harus none, bukan throw');
 
-  /* ---------- 10. (1.0.5) Enter dipilih duluan; tombol TIDAK disentuh ---------- */
+  /* ---------- 10. (1.0.49) Tombol kirim dipilih duluan; Enter tidak disentuh ---------- */
   {
     let clicks = 0;
     let enters = 0;
@@ -504,28 +512,27 @@ async function main() {
       if (isEnter(script)) { enters += 1; return { ok: true }; }
       if (isVerify(script)) return true;
       if (isFill(script)) return { ok: true, value: 'halo' };
-      if (isClick(script)) { clicks += 1; return { ok: false, error: 'Tombol kirim tidak ditemukan.' }; }
+      if (isClick(script)) { clicks += 1; return { ok: true }; }
       return '';
     });
     await Relay.sendMessage(wv, CALIB, 'halo');
-    assert.strictEqual(enters, 1, 'Enter harus ditembakkan tepat sekali sebagai jalur utama');
-    assert.strictEqual(clicks, 0, 'tombol kirim TIDAK boleh disentuh bila Enter terbukti mengirim (persis kegagalan 19:58)');
-    assert.deepStrictEqual(wv.inputEvents.map((e) => e.type), ['keyDown', 'keyUp'], 'input tepercaya Enter (keyDown+keyUp) harus ikut ditembakkan');
+    assert.strictEqual(clicks, 1, 'tombol kirim harus dicoba tepat sekali sebagai jalur utama (1.0.49)');
+    assert.strictEqual(enters, 0, 'Enter TIDAK boleh disentuh bila tombol terbukti mengirim (1.0.49)');
   }
 
-  /* ---------- 11. (1.0.5) Enter gagal verifikasi -> klik tombol jadi cadangan ---------- */
+  /* ---------- 11. (1.0.49) Tombol gagal verifikasi -> Enter jadi cadangan ---------- */
   {
     let clicks = 0;
     let clicked = false;
     const wv = fakeWebview(async (w, script) => {
-      if (isEnter(script)) return { ok: true };
-      if (isVerify(script)) return clicked; // terkirim hanya sesudah klik cadangan
+      if (isEnter(script)) { clicked = true; return { ok: true }; }
+      if (isVerify(script)) return clicked; // terkirim hanya sesudah Enter cadangan
       if (isFill(script)) return { ok: true, value: 'halo' };
-      if (isClick(script)) { clicks += 1; clicked = true; return { ok: true }; }
+      if (isClick(script)) { clicks += 1; return { ok: true }; }
       return '';
     });
     await Relay.sendMessage(wv, CALIB, 'halo', { enterVerifyTimeout: 60, clickVerifyTimeout: 1000, verifyInterval: 10 });
-    assert.strictEqual(clicks, 1, 'klik cadangan tepat sekali sesudah Enter gagal verifikasi');
+    assert.strictEqual(clicks, 1, 'klik tombol tepat sekali sebelum Enter cadangan');
   }
 
   /* ---------- 12. (1.0.5) Enter + tombol sama-sama gagal -> error jelas ---------- */
@@ -554,7 +561,7 @@ async function main() {
     });
     await assert.rejects(
       () => Relay.sendMessage(wv, CALIB, 'halo', { enterVerifyTimeout: 60, verifyInterval: 10 }),
-      /Tombol kirim tidak ditemukan/, 'error cadangan harus meneruskan pesan jelasnya');
+      /Pesan tidak terkirim/, 'semua jalur gagal harus melempar pesan manusiawi yang jelas');
   }
 
   /* ---------- 13. (1.0.5) Kalibrasi TANPA titik tombol tetap bisa mengirim ---------- */
@@ -569,7 +576,7 @@ async function main() {
       return '';
     });
     await Relay.sendMessage(wv, TANPA_TOMBOL, 'halo'); // tidak boleh throw walau calib.send tidak ada
-    assert.strictEqual(clicks, 0, 'tanpa titik tombol pun Enter harus cukup');
+    assert.strictEqual(clicks, 1, 'tanpa titik tombol, tombol dicari segar di halaman lalu diklik (1.0.49)');
   }
   {
     const TANPA_TOMBOL = { input: '#kolom-ketik', reply: '.balon-balasan' };
@@ -581,7 +588,7 @@ async function main() {
     });
     await assert.rejects(
       () => Relay.sendMessage(wv, TANPA_TOMBOL, 'halo', { enterVerifyTimeout: 60, verifyInterval: 10 }),
-      /tidak punya titik tombol kirim/, 'tanpa cadangan + Enter gagal harus jujur menyebut tidak ada titik tombol');
+      /Pesan tidak terkirim/, 'tanpa tombol dan Enter gagal harus jujur menyebut pesan tidak terkirim');
   }
 
   /* ---------- 14. (1.0.5) Isi kolom tidak cocok -> ditolak sebelum Enter ---------- */
@@ -1034,8 +1041,8 @@ async function main() {
   assert.ok(mainJs.includes('writeDiag'), 'main.js harus menulis diagnostik lewat Store.writeDiag');
   const cssSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
   assert.ok(cssSrc.includes('.akun-dot'), 'styles.css harus punya kelas titik status akun');
-  assert.ok(htmlSrc.includes('v1.0.40'), 'footer sidebar harus mencetak versi v1.0.24');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.40', 'package.json harus versi 1.0.35');
+  assert.ok(htmlSrc.includes('v1.0.51'), 'footer sidebar harus mencetak versi v1.0.24');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
 
   // 19a. evaluateRows: multiset, pengecualian pesan terkirim,
   // aturan posisi, dan alasan penolakan untuk kamera diagnostik.
@@ -1312,7 +1319,7 @@ async function main() {
   assert.ok(appJs.includes('Berkas diagnostik gagal ditulis: '), 'catatan timeout wajib menyebut kegagalan tulis berkas diagnostik secara eksplisit (1.0.10)');
   assert.ok(appJs.includes('Watchdog jalur: '), 'berkas diagnostik wajib memuat status watchdog jalur (1.0.10)');
   assert.ok(appJs.includes('Kolektor aktif (polling terakhir): '), 'berkas diagnostik wajib memuat kolektor aktif (1.0.10)');
-  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.40'), 'berkas diagnostik harus berlabel v1.0.24');
+  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.51'), 'berkas diagnostik harus berlabel v1.0.24');
   assert.ok(appJs.includes('RANTAI YANG SAMA (1.0.10)'), 'uji diri harus terdokumentasi memakai rantai kolektor yang sama dengan ronde (1.0.10)');
 
   // 21a. WATCHDOG: loop polling mati total (guest tidak pernah
@@ -2406,9 +2413,9 @@ async function main() {
     // DOM saat ganti tampilan; yang ditambah hanya label nama
     // ubin, dipasang tepat sebelum webview-nya.
     assert.ok(appJs.includes("label.className = 'wv-label'"), 'ensureWebview harus membuat label ubin wv-label (1.0.21)');
-    assert.ok(appJs.includes("$('#webview-stack').appendChild(label)"), 'label ubin harus dipasang ke #webview-stack');
-    assert.ok(appJs.includes("$('#webview-stack').appendChild(wv)"), 'webview tetap dipasang ke #webview-stack yang sama seperti 1.0.20');
-    assert.ok(appJs.indexOf("$('#webview-stack').appendChild(label)") < appJs.indexOf("$('#webview-stack').appendChild(wv)"), 'label ubin harus dipasang tepat sebelum webview-nya');
+    assert.ok(appJs.includes('wrap.appendChild(label)'), 'label ubin harus dipasang ke pembungkus ubin');
+    assert.ok(appJs.includes('wrap.appendChild(wv)') && appJs.includes("$('#webview-stack').appendChild(wrap)"), 'webview tetap dipasang ke #webview-stack lewat pembungkus ubin');
+    assert.ok(appJs.indexOf('wrap.appendChild(label)') < appJs.indexOf('wrap.appendChild(wv)'), 'label ubin harus dipasang tepat sebelum webview-nya');
     assert.ok(cssSrc.includes('#view-akun.hidden .wv-label'), 'label ubin hanya tampil saat panel terparkir (ruang penuh tetap bersih)');
     assert.ok(htmlSrc.includes('id="webview-stack"'), 'index.html: #webview-stack tetap di dalam #view-akun — struktur pemasangan tidak berubah');
 
