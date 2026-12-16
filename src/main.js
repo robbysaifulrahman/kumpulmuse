@@ -30,6 +30,9 @@ const path = require('path');
 const { Store } = require('./store');
 const { bersihkanNamaBerkas, namaBerkasDariUrl, entriMenuKonteks } = require('./unduhan');
 const Gateway = require('./renderer/gateway');
+const Pembaruan = require('./pembaruan');
+const Sinkron = require('./sinkron');
+const QRCode = require('qrcode');
 const fs = require('fs');
 
 let store = null;
@@ -42,7 +45,7 @@ function createWindow() {
     height: 860,
     minWidth: 980,
     minHeight: 640,
-    backgroundColor: '#0e1116',
+    backgroundColor: '#f7f1e5',
     title: 'KumpulMuse',
     autoHideMenuBar: true,
     webPreferences: {
@@ -229,6 +232,205 @@ app.whenReady().then(() => {
     const balasan = await Gateway.chatCompletion(fetch, provider, key, messages, 120000);
     return { balasan };
   });
+
+
+  // Pembaruan (1.0.38): electron-updater membaca GitHub Releases
+  // repo privat kumpulmuse. Token GitHub milik pengguna disimpan
+  // di vault terenkripsi yang sama dengan API key provider, id
+  // khusus, dan tidak pernah dikembalikan ke renderer.
+  const TOKEN_ID = 'github-token-pembaruan';
+  let autoUpdater = null;
+  let pembaruanSiapPasang = false;
+  function ambilUpdater() {
+    if (!autoUpdater) {
+      autoUpdater = require('electron-updater').autoUpdater;
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = false;
+      const kirim = (kanal, isi) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win && !win.isDestroyed()) win.webContents.send(kanal, isi);
+      };
+      autoUpdater.on('download-progress', (progres) => {
+        kirim('update:progress', Pembaruan.formatProgres(progres));
+      });
+      autoUpdater.on('update-downloaded', (info) => {
+        pembaruanSiapPasang = true;
+        kirim('update:downloaded', { versiBaru: Pembaruan.bersihVersi(info && info.version) });
+      });
+      autoUpdater.on('error', (err) => {
+        kirim('update:error', { pesan: pesanGalatPembaruan(err) });
+      });
+    }
+    return autoUpdater;
+  }
+  function pesanGalatPembaruan(err) {
+    const teks = String((err && err.message) || err || '');
+    if (/401|403|404|not found|unauthorized/i.test(teks)) {
+      return 'Token GitHub ditolak atau tidak punya akses ke repo privat ini. Periksa tokennya, lalu coba lagi.';
+    }
+    return 'Cek pembaruan gagal. Periksa koneksi internet, lalu coba lagi.';
+  }
+  function lingkunganPaket() {
+    let adaUninstaller = false;
+    if (process.platform === 'win32') {
+      try {
+        adaUninstaller = fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'Uninstall KumpulMuse.exe'));
+      } catch (err) { adaUninstaller = false; }
+    }
+    return {
+      platform: process.platform,
+      appImage: !!process.env.APPIMAGE,
+      adaUninstaller
+    };
+  }
+  function statusPembaruan() {
+    const token = providerVault.status(TOKEN_ID);
+    return {
+      versi: app.getVersion(),
+      dukungOtomatis: Pembaruan.dukungPasangOtomatis(lingkunganPaket()),
+      tokenAda: token.ada,
+      tokenTerenkripsi: token.terenkripsi,
+      siapPasang: pembaruanSiapPasang,
+      tautan: Pembaruan.tautanRelease()
+    };
+  }
+  ipcMain.handle('update:status', () => statusPembaruan());
+  ipcMain.handle('update:set-token', (_event, token) => {
+    providerVault.simpan(TOKEN_ID, String(token || '').trim());
+    return statusPembaruan();
+  });
+  ipcMain.handle('update:delete-token', () => {
+    providerVault.hapus(TOKEN_ID);
+    return statusPembaruan();
+  });
+  ipcMain.handle('update:check', async () => {
+    const dasar = statusPembaruan();
+    if (!app.isPackaged) {
+      return Object.assign(dasar, {
+        keadaan: 'dev',
+        pesan: 'Mode pengembangan tidak mengecek pembaruan. Cek pembaruan bekerja pada aplikasi hasil pemasangan.'
+      });
+    }
+    let token = '';
+    try { token = providerVault.ambil(TOKEN_ID); } catch (err) { token = ''; }
+    if (!token) return Object.assign(dasar, Pembaruan.pesanButuhToken());
+    try {
+      if (dasar.dukungOtomatis) {
+        const updater = ambilUpdater();
+        updater.setFeedURL({
+          provider: 'github',
+          owner: Pembaruan.REPO_OWNER,
+          repo: Pembaruan.REPO_NAME,
+          private: true,
+          token
+        });
+        const hasil = await updater.checkForUpdates();
+        const info = hasil && hasil.updateInfo;
+        return Object.assign(dasar, Pembaruan.keadaanDariFeed(app.getVersion(), info));
+      }
+      // deb dan zip: cek lewat GitHub API, pasangnya manual.
+      const resp = await fetch(
+        'https://api.github.com/repos/' + Pembaruan.REPO_OWNER + '/' + Pembaruan.REPO_NAME + '/releases/latest',
+        { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } }
+      );
+      if (!resp.ok) throw new Error('GitHub API ' + resp.status);
+      const rilis = await resp.json();
+      const hasil = Pembaruan.keadaanDariFeed(app.getVersion(), {
+        version: rilis.tag_name,
+        releaseNotes: rilis.body || ''
+      });
+      if (hasil.keadaan === 'tersedia') {
+        hasil.pesan += ' ' + Pembaruan.pesanFormatManual();
+        hasil.tautan = rilis.html_url || Pembaruan.tautanRelease(hasil.versiBaru);
+      }
+      return Object.assign(dasar, hasil);
+    } catch (err) {
+      return Object.assign(dasar, { keadaan: 'galat', pesan: pesanGalatPembaruan(err) });
+    }
+  });
+  ipcMain.handle('update:download', async () => {
+    const dasar = statusPembaruan();
+    if (!dasar.dukungOtomatis) {
+      return Object.assign(dasar, { keadaan: 'manual', pesan: Pembaruan.pesanFormatManual() });
+    }
+    try {
+      await ambilUpdater().downloadUpdate();
+      return Object.assign(statusPembaruan(), { keadaan: 'mengunduh', pesan: 'Unduhan pembaruan dimulai.' });
+    } catch (err) {
+      return Object.assign(dasar, { keadaan: 'galat', pesan: pesanGalatPembaruan(err) });
+    }
+  });
+  ipcMain.handle('update:install', () => {
+    if (!pembaruanSiapPasang) return { ok: false };
+    ambilUpdater().quitAndInstall(false, true);
+    return { ok: true };
+  });
+  ipcMain.handle('update:open-release', (_event, versi) => {
+    shell.openExternal(Pembaruan.tautanRelease(versi || ''));
+    return { ok: true };
+  });
+
+
+  // Sinkron perangkat (1.0.38): HP Android terhubung lewat QR
+  // code seperti WhatsApp Web. Server WebSocket jalan di
+  // jaringan lokal, pesan terenkripsi ujung ke ujung. Snapshot
+  // datang dari renderer, aksi dari HP diteruskan ke renderer
+  // supaya relay dan data tetap satu sumber kebenaran.
+  const berkasPerangkat = path.join(app.getPath('userData'), 'sinkron-perangkat.json');
+  let snapshotTerakhir = null;
+  let galatSinkron = '';
+  const kirimKeRenderer = (kanal, isi) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win && !win.isDestroyed()) win.webContents.send(kanal, isi);
+  };
+  const serverSinkron = new Sinkron.ServerSinkron({
+    vault: providerVault,
+    namaDesktop: 'KumpulMuse desktop',
+    muatPerangkat: () => {
+      try { return JSON.parse(fs.readFileSync(berkasPerangkat, 'utf8')); }
+      catch (err) { return []; }
+    },
+    simpanPerangkat: (daftar) => {
+      try { fs.writeFileSync(berkasPerangkat, JSON.stringify(daftar, null, 2), 'utf8'); }
+      catch (err) { console.error('Gagal menyimpan daftar perangkat:', err && err.message); }
+    },
+    ambilSnapshot: () => snapshotTerakhir,
+    onAksi: (perangkat, pesan) => kirimKeRenderer('sinkron:aksi', { perangkat, pesan }),
+    onPerangkatBerubah: (daftar) => kirimKeRenderer('sinkron:perangkat', daftar)
+  });
+  serverSinkron.mulai().catch((err) => {
+    galatSinkron = 'Server sinkron tidak bisa jalan di port ' + Sinkron.PORT_BAWAAN +
+      '. Port itu mungkin dipakai aplikasi lain.';
+    console.error('Server sinkron gagal:', err && err.message);
+  });
+  function statusSinkron() {
+    return {
+      url: serverSinkron.urlSinkron(),
+      perangkat: serverSinkron.daftarPerangkat(),
+      kodeAktif: !!serverSinkron.kodeTertunda,
+      kedaluwarsa: serverSinkron.kodeTertunda ? serverSinkron.kodeTertunda.kedaluwarsa : null,
+      galat: galatSinkron
+    };
+  }
+  ipcMain.handle('sinkron:status', () => statusSinkron());
+  ipcMain.handle('sinkron:buat-qr', async () => {
+    const hasil = serverSinkron.buatKodePasang();
+    const svg = await QRCode.toString(hasil.teksQr, { type: 'svg', margin: 1, width: 264 });
+    return Object.assign(statusSinkron(), { svg });
+  });
+  ipcMain.handle('sinkron:batal-qr', () => {
+    serverSinkron.batalkanKodePasang();
+    return statusSinkron();
+  });
+  ipcMain.handle('sinkron:cabut', (_event, deviceId) => {
+    serverSinkron.cabutPerangkat(String(deviceId || ''));
+    return statusSinkron();
+  });
+  ipcMain.on('sinkron:snapshot', (_event, snapshot) => {
+    snapshotTerakhir = snapshot;
+    serverSinkron.siarkanSnapshot();
+  });
+  app.on('before-quit', () => serverSinkron.berhenti());
 
   createWindow();
 

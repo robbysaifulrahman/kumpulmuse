@@ -14,5 +14,28 @@ contextBridge.exposeInMainWorld('api', {
   providerSetKey: (providerId, key) => ipcRenderer.invoke('provider:set-key', providerId, key),
   providerDeleteKey: (providerId) => ipcRenderer.invoke('provider:delete-key', providerId),
   providerTest: (provider, keyBaru) => ipcRenderer.invoke('provider:test', provider, keyBaru),
-  providerChat: (provider, messages) => ipcRenderer.invoke('provider:chat', provider, messages)
+  providerChat: (provider, messages) => ipcRenderer.invoke('provider:chat', provider, messages),
+  // Pembaruan (1.0.38): token hanya berjalan satu arah ke proses
+  // main, sama seperti API key. Renderer menerima status saja.
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  updateSetToken: (token) => ipcRenderer.invoke('update:set-token', token),
+  updateDeleteToken: () => ipcRenderer.invoke('update:delete-token'),
+  updateOpenRelease: (versi) => ipcRenderer.invoke('update:open-release', versi),
+  onUpdateProgress: (fn) => ipcRenderer.on('update:progress', (_e, isi) => fn(isi)),
+  onUpdateDownloaded: (fn) => ipcRenderer.on('update:downloaded', (_e, isi) => fn(isi)),
+  onUpdateError: (fn) => ipcRenderer.on('update:error', (_e, isi) => fn(isi)),
+  // Sinkron perangkat (1.0.38): QR pairing dan daftar
+  // perangkat. Kunci sesi tidak pernah sampai ke renderer.
+  // Snapshot dikirim renderer ke proses main untuk HP, aksi
+  // dari HP diteruskan balik ke renderer.
+  sinkronStatus: () => ipcRenderer.invoke('sinkron:status'),
+  sinkronBuatQr: () => ipcRenderer.invoke('sinkron:buat-qr'),
+  sinkronBatalQr: () => ipcRenderer.invoke('sinkron:batal-qr'),
+  sinkronCabut: (deviceId) => ipcRenderer.invoke('sinkron:cabut', deviceId),
+  sinkronKirimSnapshot: (snapshot) => ipcRenderer.send('sinkron:snapshot', snapshot),
+  onSinkronAksi: (fn) => ipcRenderer.on('sinkron:aksi', (_e, isi) => fn(isi)),
+  onSinkronPerangkat: (fn) => ipcRenderer.on('sinkron:perangkat', (_e, isi) => fn(isi))
 });
