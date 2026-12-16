@@ -2,8 +2,9 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https:; media-src 'self' data: https: blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https: blob:; media-src 'self' data: https: blob:; frame-src 'self' data: https: blob:; object-src 'self' data: https: blob:;">
 <title>KumpulMuse</title>
+<link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,7 +12,7 @@
   <!-- ============ SIDEBAR ============ -->
   <aside id="sidebar">
     <div class="brand">
-      <div class="brand-mark">K</div>
+      <img class="brand-mark" src="logo.png" alt="Logo KumpulMuse">
       <div class="brand-name">Kumpul<span>Muse</span></div>
     </div>
 
@@ -27,10 +28,10 @@
     <div class="side-section">
       <div class="side-section-head">
         <span class="side-section-label"><span class="fi fi-rr-user" aria-hidden="true"></span>AKUN MUSE</span>
-        <button class="mini-btn" id="btn-add-member" title="Tambah akun">+</button>
+        <button class="mini-btn" id="btn-add-member" title="Tambah agent">+</button>
       </div>
       <div id="member-list"></div>
-      <p class="side-desc hidden" id="slot-note">Maksimal 10 akun. Semua slot di perangkat ini sudah terisi.</p>
+      <p class="side-desc hidden" id="slot-note">Agent sudah penuh, 10 dari 10. Hapus agent yang tidak dipakai dulu bila mau menambah.</p>
     </div>
 
     <div class="side-section">
@@ -69,7 +70,7 @@
         <span>Pengaturan</span>
       </button>
       <div class="side-versi">
-        <span class="versi-pill">v1.0.40</span>
+        <span class="versi-pill">v1.0.51</span>
         <span id="side-lokal">Lokal di perangkat ini</span>
       </div>
     </div>
@@ -150,7 +151,7 @@
         <h1>Selamat datang, <span>Bos</span>.</h1>
         <p>Pilih akun untuk membuka ruangnya, atau masuk ke grup untuk bicara dengan semua anggota.</p>
         <div class="hero-actions">
-          <button class="btn primary" id="btn-home-add-member">+ Tambah akun</button>
+          <button class="btn primary" id="btn-home-add-member">+ Tambah agent</button>
           <button class="btn ghost" id="btn-home-add-group">Buat grup</button>
         </div>
       </div>
@@ -234,13 +235,14 @@
         </div>
         <div class="head-actions">
           <button class="btn ghost small" id="btn-pribadi-simpan-laporan">Simpan balasan terakhir jadi laporan</button>
+          <button class="btn primary small hidden" id="btn-pribadi-muat-ulang">Muat ulang akun</button>
           <button class="btn ghost small hidden" id="btn-pribadi-ruang">Buka ruang akun</button>
         </div>
       </header>
       <div id="pribadi-feed"></div>
       <div class="composer">
         <div class="relay-status" id="pribadi-status"></div>
-        <textarea id="pribadi-input" rows="3" placeholder="Tulis pesan pribadi... (Enter untuk kirim, Shift+Enter baris baru)"></textarea>
+        <textarea id="pribadi-input" rows="3" placeholder="Tulis pesan untuk agent"></textarea>
         <div class="composer-row">
           <span class="hint">Riwayat chat pribadi tersimpan di perangkat ini, terpisah dari Grup Tim.</span>
           <span class="composer-actions">
@@ -321,7 +323,7 @@
         </div>
         <div id="kutipan-bar" class="lampiran-chip hidden"></div>
         <div id="mention-popup" class="mention-popup hidden"></div>
-        <textarea id="composer-input" rows="3" placeholder="Tulis pesan... (@ untuk mention, Enter untuk kirim, Shift+Enter baris baru)"></textarea>
+        <textarea id="composer-input" rows="3" placeholder="Tulis pesan untuk Grup Tim"></textarea>
         <div class="composer-row">
           <span class="hint" id="composer-hint"></span>
           <span class="composer-actions">
@@ -446,12 +448,14 @@
   </div>
 </div>
 
+<script src="akun-muat.js"></script>
 <script src="relay.js"></script>
 <script src="gateway.js"></script>
 <script src="skill.js"></script>
 <script src="proyek.js"></script>
 <script src="sesi.js"></script>
 <script src="avatar.js"></script>
+<script src="agent.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

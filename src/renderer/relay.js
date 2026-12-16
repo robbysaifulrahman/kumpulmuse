@@ -84,13 +84,98 @@ const CALIBRATE_SCRIPT = `
  * dicek null-nya dan dibungkus try/catch, kegagalan menghasilkan
  * { ok:false, error:'<pesan jelas>' }, tidak pernah unhandled throw.
  */
+
+/*
+ * CARI COMPOSER SEGAR (1.0.49) — pendekatan yang terbukti di
+ * muse-multi v1.4.6 (MIT, peraja): tidak ada kalibrasi yang
+ * disimpan, tiap operasi mencari composer lagi di DOM hidup.
+ * Kandidatnya textarea dan contenteditable yang terlihat,
+ * dipilih yang paling bawah di layar. Selector kalibrasi
+ * KumpulMuse tetap dicoba dulu, pencarian segar jadi cadangan
+ * saat selector basi atau belum ada. Kode di sini ditulis
+ * sendiri mengikuti pendekatan itu.
+ */
+const CARI_COMPOSER_FN = `
+  function cariComposer() {
+    var kandidat = [];
+    var daftar = [];
+    try { daftar = document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]'); } catch (e) { daftar = []; }
+    for (var i = 0; i < daftar.length; i++) {
+      var el = daftar[i];
+      if (el.disabled || el.readOnly) continue;
+      var r = null;
+      try { r = el.getBoundingClientRect(); } catch (e) { r = null; }
+      if (!r || r.width < 40 || r.height < 16) continue;
+      kandidat.push(el);
+    }
+    if (!kandidat.length) return null;
+    kandidat.sort(function (a, b) {
+      return b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom;
+    });
+    return kandidat[0];
+  }
+  function elemenDariSelector(selector) {
+    var el = null;
+    try { el = selector ? document.querySelector(selector) : null; } catch (e) { el = null; }
+    if (el) {
+      var r = null;
+      try { r = el.getBoundingClientRect(); } catch (e) { r = null; }
+      if (r && (r.width < 40 || r.height < 16)) el = null;
+    }
+    return el || cariComposer();
+  }
+  function cariTombolKirim(composer) {
+    function layak(btn) {
+      if (!btn || btn.disabled) return false;
+      try { if (btn.getAttribute && btn.getAttribute('aria-disabled') === 'true') return false; } catch (e) {}
+      var r = null;
+      try { r = btn.getBoundingClientRect(); } catch (e) { r = null; }
+      return !!r && r.width > 12 && r.height > 12;
+    }
+    var langsung = [
+      'button[data-testid*="send" i]', 'button[aria-label*="send" i]',
+      'button[aria-label*="submit" i]', 'button[aria-label*="kirim" i]',
+      'button[type="submit"]'
+    ];
+    for (var i = 0; i < langsung.length; i++) {
+      var ketemu = [];
+      try { ketemu = document.querySelectorAll(langsung[i]); } catch (e) { ketemu = []; }
+      for (var j = ketemu.length - 1; j >= 0; j--) {
+        if (layak(ketemu[j])) return ketemu[j];
+      }
+    }
+    var el = composer || cariComposer();
+    if (el) {
+      var scope = null;
+      try { scope = el.closest ? el.closest('form') : null; } catch (e) { scope = null; }
+      if (!scope && el.parentElement) scope = el.parentElement.parentElement || el.parentElement;
+      if (scope) {
+        var tombol = [];
+        try { tombol = scope.querySelectorAll('button'); } catch (e) { tombol = []; }
+        var abaikan = /attach|upload|file|image|photo|mic|voice|audio|plus|add|menu|close|stop|cancel|tool|model|search|lampiran|suara/i;
+        for (var k = tombol.length - 1; k >= 0; k--) {
+          var b = tombol[k];
+          if (!layak(b)) continue;
+          var meta = '';
+          try {
+            meta = (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || '') +
+              ' ' + (b.title || '') + ' ' + (b.innerText || '');
+          } catch (e) { meta = ''; }
+          if (abaikan.test(meta)) continue;
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+`;
+
 function fillInputScript(selector, text) {
   return `
 (function () {
+  ${CARI_COMPOSER_FN}
   try {
-    var el = null;
-    try { el = document.querySelector(${JSON.stringify(selector)}); }
-    catch (e) { return { ok: false, error: 'Selector kolom ketik tidak valid (' + e.message + '). Kalibrasi ulang?' }; }
+    var el = elemenDariSelector(${JSON.stringify(selector)});
     if (!el) return { ok: false, error: 'Kolom ketik tidak ditemukan. Sudah login? Kalibrasi masih cocok?' };
     try { el.focus(); } catch (e) { /* fokus gagal tidak fatal */ }
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
@@ -113,13 +198,25 @@ function fillInputScript(selector, text) {
     }
     var done = false;
     try {
-      document.execCommand('selectAll', false, null);
+      var sel = window.getSelection ? window.getSelection() : null;
+      if (sel && document.createRange) {
+        var range = document.createRange();
+        range.selectNodeContents(el);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } else {
+        document.execCommand('selectAll', false, null);
+      }
       done = document.execCommand('insertText', false, ${JSON.stringify(text)});
     } catch (e) { done = false; }
     if (!done) {
       try {
-        el.innerText = ${JSON.stringify(text)};
-        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.textContent = ${JSON.stringify(text)};
+        try {
+          el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ${JSON.stringify(text)} }));
+        } catch (e2) {
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       } catch (e) { return { ok: false, error: 'Gagal menulis ke kolom ketik (' + e.message + ').' }; }
     }
     // 1.0.5: isi elemen sesudah pengisian, untuk verifikasi pengirim.
@@ -134,10 +231,11 @@ function fillInputScript(selector, text) {
 function clickScript(selector) {
   return `
 (function () {
+  ${CARI_COMPOSER_FN}
   try {
     var el = null;
-    try { el = document.querySelector(${JSON.stringify(selector)}); }
-    catch (e) { return { ok: false, error: 'Selector tombol kirim tidak valid (' + e.message + '). Kalibrasi ulang?' }; }
+    try { el = ${JSON.stringify(selector)} ? document.querySelector(${JSON.stringify(selector)}) : null; } catch (e) { el = null; }
+    if (!el) el = cariTombolKirim(null);
     if (!el) return { ok: false, error: 'Tombol kirim tidak ditemukan.' };
     el.click();
     return { ok: true };
@@ -192,10 +290,9 @@ function enterScript(selector) {
   return `
 (function () {
   /*mp-enter*/
+  ${CARI_COMPOSER_FN}
   try {
-    var el = null;
-    try { el = document.querySelector(${JSON.stringify(selector)}); }
-    catch (e) { return { ok: false, error: 'Selector kolom ketik tidak valid untuk Enter (' + e.message + '). Kalibrasi ulang?' }; }
+    var el = elemenDariSelector(${JSON.stringify(selector)});
     if (!el) return { ok: false, error: 'Kolom chat tidak ditemukan untuk Enter. Sudah login? Kalibrasi masih cocok?' };
     try { el.focus(); } catch (e) { /* fokus gagal tidak fatal */ }
     var types = ['keydown', 'keypress', 'keyup'];
@@ -221,11 +318,11 @@ function verifySentScript(selector, probe) {
   return `
 (function () {
   /*mp-verify*/
+  ${CARI_COMPOSER_FN}
   try {
     var norm = function (s) { return String(s == null ? '' : s).replace(/\\s+/g, ' ').trim(); };
     var p = norm(${JSON.stringify(probe)});
-    var el = null;
-    try { el = document.querySelector(${JSON.stringify(selector)}); } catch (e) { el = null; }
+    var el = elemenDariSelector(${JSON.stringify(selector)});
     var body = '';
     try { body = norm(document.body ? (document.body.innerText || '') : ''); } catch (e) { body = ''; }
     if (!el) {
@@ -255,8 +352,98 @@ function probeInputScript(selector) {
   return `
 (function () {
   /*mp-probe*/
+  ${CARI_COMPOSER_FN}
   try {
-    return !!document.querySelector(${JSON.stringify(selector)});
+    return !!elemenDariSelector(${JSON.stringify(selector)});
+  } catch (e) { return false; }
+})()
+`;
+}
+
+
+/*
+ * TITIK KETUK NATIVE + BANGUNKAN HALAMAN (1.0.49), mengikuti
+ * pendekatan muse-multi v1.4.6: ketuk tepercaya pada composer
+ * sebelum mengisi dan pada tombol kirim sebelum Enter, plus
+ * sinyal fokus dan visibilitas supaya halaman akun yang
+ * terparkir di panel tetap bangun. Di Electron ketuk tepercaya
+ * memakai webview.sendInputEvent mouseDown dan mouseUp.
+ */
+function rectScript(jenis, selector) {
+  return `
+(function () {
+  /*mp-rect*/
+  ${CARI_COMPOSER_FN}
+  try {
+    var el = ${JSON.stringify(jenis)} === 'kirim'
+      ? (function () {
+          var langsung = null;
+          try { langsung = ${JSON.stringify(selector)} ? document.querySelector(${JSON.stringify(selector)}) : null; } catch (e) { langsung = null; }
+          return langsung || cariTombolKirim(null);
+        })()
+      : elemenDariSelector(${JSON.stringify(selector)});
+    if (!el) return { found: false };
+    var r = el.getBoundingClientRect();
+    if (!r || r.width < 12 || r.height < 12) return { found: false };
+    var cx = r.left + r.width * 0.5;
+    var cy = r.top + r.height * 0.5;
+    var hit = null;
+    try { hit = document.elementFromPoint(cx, cy); } catch (e) { hit = null; }
+    if (hit && el.contains && hit.contains && !el.contains(hit) && !hit.contains(el)) {
+      return { found: false, obstructed: true };
+    }
+    return {
+      found: true, cx: cx, cy: cy,
+      vw: window.innerWidth || 0, vh: window.innerHeight || 0
+    };
+  } catch (e) { return { found: false }; }
+})()
+`;
+}
+
+function bangunkanScript() {
+  return `
+(function () {
+  /*mp-bangun*/
+  try {
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return false; } });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+    } catch (e) {}
+    try { window.dispatchEvent(new Event('focus')); } catch (e) {}
+    try { document.dispatchEvent(new Event('visibilitychange')); } catch (e) {}
+    var tombol = [];
+    try { tombol = document.querySelectorAll('button'); } catch (e) { tombol = []; }
+    var pola = /^(wake|resume|reconnect|start vm|start session|try again|retry connection)$/i;
+    for (var i = 0; i < tombol.length; i++) {
+      var b = tombol[i];
+      if (b.disabled) continue;
+      var t = String(b.innerText || (b.getAttribute && b.getAttribute('aria-label')) || '').trim();
+      if (!pola.test(t)) continue;
+      var r = null;
+      try { r = b.getBoundingClientRect(); } catch (e) { r = null; }
+      if (r && r.width > 20 && r.height > 16) { b.click(); break; }
+    }
+    try { requestAnimationFrame(function () {}); } catch (e) {}
+    return { ok: true };
+  } catch (e) { return { ok: false }; }
+})()
+`;
+}
+
+function sedangMenjawabScript() {
+  return `
+(function () {
+  /*mp-menjawab*/
+  try {
+    var el = document.querySelector(
+      'button[aria-label*="stop" i], button[data-testid*="stop" i], ' +
+      '[data-streaming="true"], [aria-busy="true"], [data-status="running"], ' +
+      '[data-state="running"], main [role="progressbar"]'
+    );
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    return !!r && r.width > 0 && r.height > 0;
   } catch (e) { return false; }
 })()
 `;
@@ -1613,6 +1800,320 @@ function previewRowsSignature(rows) {
     .join('\n');
 }
 
+
+/*
+ * KALIBRASI OTOMATIS + PENJAGA CALIB KOSONG (1.0.49).
+ * Bukti lapangan Windows 1.0.48: pengguna baru menghubungkan akun
+ * Muse Pepper, belum pernah kalibrasi, lalu mengirim chat
+ * pribadi. calibOf mengembalikan null, sendMessage membaca
+ * calib.input, dan feed menampilkan pesan teknis
+ * "Cannot read properties of null (reading 'input')".
+ * Obatnya tiga lapis:
+ * 1. calibSiap menilai kalibrasi lengkap (input + reply berupa
+ *    selector teks). Semua fungsi relay memeriksa ini dulu,
+ *    tidak ada lagi akses .input/.reply pada null.
+ * 2. temukanComposerScript mencari composer yang dikenal di
+ *    halaman muse.ai (textarea, contenteditable, role
+ *    textbox, placeholder pesan), tombol kirim di dekatnya,
+ *    dan elemen balasan, lalu mengembalikan selector uniknya
+ *    sebagai kalibrasi otomatis.
+ * 3. Bila composer tetap tidak ditemukan, errornya manusiawi
+ *    dan menyebut langkahnya, bukan pesan teknis.
+ */
+function calibSiap(calib) {
+  return !!(calib && typeof calib.input === 'string' && calib.input &&
+    typeof calib.reply === 'string' && calib.reply);
+}
+function pesanComposerTidakDitemukan(nama) {
+  const siapa = nama ? ' ' + nama : '';
+  return 'Kolom chat Muse' + siapa + ' belum ditemukan. Buka ruang akun' + siapa +
+    ', pastikan sudah login dan halaman chat Muse tampil dengan kolom ketiknya, ' +
+    'lalu kirim lagi. Bila kolomnya sudah tampil tapi pesan ini tetap muncul, ' +
+    'jalankan "Kalibrasi relay" di ruang akun itu.';
+}
+function temukanComposerScript() {
+  return `
+(function () {
+  /*mp-temukan*/
+  try {
+    function uniqueSelector(el) {
+      if (!el || el.nodeType !== 1) return '';
+      if (el.id) {
+        var byId = '#' + CSS.escape(el.id);
+        if (document.querySelectorAll(byId).length === 1) return byId;
+      }
+      var testid = el.getAttribute && el.getAttribute('data-testid');
+      if (testid) {
+        var byTestId = '[data-testid="' + testid + '"]';
+        if (document.querySelectorAll(byTestId).length === 1) return byTestId;
+      }
+      var parts = [];
+      var node = el;
+      while (node && node.nodeType === 1 && node !== document.body) {
+        var part = node.tagName.toLowerCase();
+        var parent = node.parentElement;
+        if (parent) {
+          var sameTag = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === node.tagName; });
+          if (sameTag.length > 1) part += ':nth-of-type(' + (sameTag.indexOf(node) + 1) + ')';
+        }
+        parts.unshift(part);
+        node = parent;
+      }
+      return parts.join(' > ');
+    }
+    function terlihat(el) {
+      try {
+        var r = el.getBoundingClientRect();
+        if (!r || r.width < 40 || r.height < 16) return false;
+        var st = window.getComputedStyle(el);
+        return st && st.display !== 'none' && st.visibility !== 'hidden';
+      } catch (e) { return false; }
+    }
+    function label(el) {
+      var t = '';
+      try {
+        t = [el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+          el.getAttribute('data-placeholder'), el.getAttribute('title'),
+          el.getAttribute('name'), el.getAttribute('id')].join(' ');
+      } catch (e) { t = ''; }
+      return String(t || '').toLowerCase();
+    }
+    var kandidat = [];
+    var pemilih = ['textarea', '[contenteditable="true"]', '[contenteditable=""]',
+      '[role="textbox"]', 'input[type="text"]', 'input:not([type])'];
+    for (var pi = 0; pi < pemilih.length; pi++) {
+      var daftar = [];
+      try { daftar = document.querySelectorAll(pemilih[pi]); } catch (e) { daftar = []; }
+      for (var di = 0; di < daftar.length; di++) {
+        var el = daftar[di];
+        if (kandidat.indexOf(el) !== -1 || !terlihat(el)) continue;
+        if (el.disabled || el.readOnly) continue;
+        var tipeEl = String((el.getAttribute && el.getAttribute('type')) || '').toLowerCase();
+        if (tipeEl === 'email' || tipeEl === 'tel' || tipeEl === 'password' || tipeEl === 'search') continue;
+        var skor = 0;
+        var lab = label(el);
+        if (/pesan|message|tanya|ask|chat|ketik|type/.test(lab)) skor += 50;
+        if (el.tagName === 'TEXTAREA') skor += 20;
+        if (el.getAttribute && el.getAttribute('contenteditable') !== null) skor += 15;
+        try {
+          var rect = el.getBoundingClientRect();
+          skor += Math.min(30, rect.width / 30);
+          if (rect.top > window.innerHeight * 0.45) skor += 20;
+        } catch (e) { /* abaikan */ }
+        kandidat.push({ el: el, skor: skor });
+      }
+    }
+    var host0 = String((window.location && window.location.hostname) || '').toLowerCase();
+    var jalur0 = String((window.location && window.location.pathname) || '').toLowerCase();
+    var badan0 = String((document.body && document.body.innerText) || '').slice(0, 2000).toLowerCase();
+    var halamanLogin = jalur0.indexOf('login') !== -1 || jalur0.indexOf('signin') !== -1 ||
+      jalur0.indexOf('auth') !== -1 || badan0.indexOf('continue with meta') !== -1 ||
+      badan0.indexOf('log in or create an account') !== -1 ||
+      badan0.indexOf('mobile number or email') !== -1 ||
+      badan0.indexOf('sign in') !== -1 || badan0.indexOf('log in') !== -1;
+    if (halamanLogin) {
+      kandidat = kandidat.filter(function (k) {
+        return /pesan|message|tanya|ask|chat|ketik|type/.test(label(k.el));
+      });
+    }
+    if (!kandidat.length) {
+      return { ok: false, error: 'composer tidak ditemukan', login: halamanLogin, onMuse: host0.indexOf('muse.ai') !== -1 };
+    }
+    kandidat.sort(function (a, b) { return b.skor - a.skor; });
+    var composer = kandidat[0].el;
+    var inputSel = uniqueSelector(composer);
+    if (!inputSel) return { ok: false, error: 'selector composer kosong' };
+    // Tombol kirim: cari di wadah composer naik beberapa tingkat.
+    var sendSel = '';
+    var wadah = composer;
+    for (var naik = 0; naik < 6 && wadah && !sendSel; naik++) {
+      wadah = wadah.parentElement;
+      if (!wadah) break;
+      var tombol = [];
+      try { tombol = wadah.querySelectorAll('button, [role="button"]'); } catch (e) { tombol = []; }
+      for (var ti = 0; ti < tombol.length; ti++) {
+        var tb = tombol[ti];
+        var tl = label(tb) + ' ' + String(tb.textContent || '').toLowerCase();
+        if (/kirim|send|submit/.test(tl) && terlihat(tb)) { sendSel = uniqueSelector(tb); break; }
+      }
+    }
+    // Balasan: elemen pesan terakhir yang terlihat dan berisi teks,
+    // di luar composer. Selector generik dipakai bila belum ada
+    // pesan, supaya balasan berikutnya tetap bisa dipanen.
+    var replySel = '';
+    var pesanSel = [
+      '[data-message-item][data-message-role="assistant"]',
+      '[data-message-author-role="assistant"]',
+      '[data-testid*="assistant-message" i]',
+      '[aria-label*="Assistant message" i]',
+      '[data-role="assistant"]',
+      'main [class*="prose"]', 'main article',
+      '[data-testid*="message" i]', '[class*="message" i]', 'article', '[role="log"] > *'
+    ];
+    for (var si = 0; si < pesanSel.length && !replySel; si++) {
+      var nodes = [];
+      try { nodes = document.querySelectorAll(pesanSel[si]); } catch (e) { nodes = []; }
+      for (var ni = nodes.length - 1; ni >= 0; ni--) {
+        var nd = nodes[ni];
+        var teks = String(nd.innerText || nd.textContent || '').trim();
+        if (teks.length >= 2 && terlihat(nd) && !nd.contains(composer)) {
+          // 1.0.50: simpan pemilih generiknya, bukan jalur unik
+          // node lama. Balasan baru adalah node sibling baru dan
+          // tidak pernah cocok dengan jalur posisi node lama,
+          // jadi panen membaca balasan lama selamanya.
+          replySel = pesanSel[si];
+          break;
+        }
+      }
+    }
+    if (!replySel) replySel = '[data-message-item][data-message-role="assistant"], [data-message-author-role="assistant"], [data-testid*="assistant-message" i], [data-role="assistant"], main article';
+    return { ok: true, input: inputSel, send: sendSel, reply: replySel, login: false, onMuse: true };
+  } catch (e) {
+    return { ok: false, error: 'pencarian composer gagal' };
+  }
+})()
+`;
+}
+
+
+/*
+ * PANEN ASSISTANT LANGSUNG (1.0.50). Bukti lapangan Windows
+ * 1.0.49: pesan terkirim dan Pepper membalas di panel ruang
+ * akun, tetapi balasan tidak masuk chat pribadi. Penungguan
+ * persona tidak membawa snapshot baris sebelum kirim, jadi
+ * hanya pembaca jangkar yang bekerja, dan pemilih balasan
+ * hasil kalibrasi otomatis menunjuk node lama. Cara
+ * muse-multi v1.4.6 memanen dari pemilih peran assistant di
+ * DOM hidup tiap polling. Skrip ini melakukan hal yang sama
+ * dengan kode sendiri: kumpulkan pesan assistant dari
+ * beberapa pemilih yang dikenal, cari kemunculan terakhir
+ * pesan yang baru dikirim, ambil assistant terakhir
+ * sesudahnya. Tanpa jangkar kiriman, assistant terakhir
+ * dikembalikan bersama kuncinya supaya pemanggil menilai
+ * kesegaran dari baseline.
+ */
+function panenAssistantScript(sentText) {
+  return `
+(function () {
+  /*mp-panen-assistant*/
+  try {
+    var norm = function (t) { return String(t == null ? '' : t).replace(/\\s+/g, ' ').trim(); };
+    var kiriman = norm(${JSON.stringify(sentText || '')});
+    var textOf = function (n) { try { return norm(n.innerText || n.textContent || ''); } catch (e) { return ''; } };
+    var keyOf = function (n) {
+      try {
+        var parts = []; var cur = n; var guard = 0;
+        while (cur && cur !== document.body && guard < 60) {
+          var par = cur.parentElement; if (!par) break;
+          var idx = -1;
+          for (var i = 0; i < par.children.length; i++) { if (par.children[i] === cur) { idx = i; break; } }
+          if (idx < 0) break;
+          parts.unshift(idx); cur = par; guard++;
+        }
+        return parts.join('/');
+      } catch (e) { return ''; }
+    };
+    var pemilih = [
+      '[data-message-item][data-message-role="assistant"]',
+      '[data-message-role="assistant"]',
+      '[data-message-author-role="assistant"]',
+      '[data-testid*="assistant-message" i]',
+      '[aria-label*="Assistant message" i]',
+      '[data-role="assistant"]'
+    ];
+    var asisten = [];
+    for (var pi = 0; pi < pemilih.length; pi++) {
+      var nodes = [];
+      try { nodes = document.querySelectorAll(pemilih[pi]); } catch (e) { nodes = []; }
+      for (var ni = 0; ni < nodes.length; ni++) {
+        if (asisten.indexOf(nodes[ni]) === -1) asisten.push(nodes[ni]);
+      }
+      if (asisten.length) break;
+    }
+    // Urutkan menurut posisi dokumen.
+    asisten.sort(function (a, b) {
+      try {
+        var pos = a.compareDocumentPosition(b);
+        if (pos & 4) return -1;
+        if (pos & 2) return 1;
+      } catch (e) {}
+      return 0;
+    });
+    var items = asisten.map(function (n) { return { el: n, text: textOf(n), key: keyOf(n) }; })
+      .filter(function (x) { return x.text.length >= 2; });
+    if (!items.length) return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+    var terakhir = items[items.length - 1];
+    if (!kiriman) return { ok: true, text: terakhir.text, key: terakhir.key, sesudahKiriman: false, jumlah: items.length };
+    // Jangkar: elemen terdalam terakhir yang memuat teks kiriman
+    // utuh, di luar pesan assistant itu sendiri.
+    var semua = [];
+    try { semua = document.querySelectorAll('div, article, li, p, span'); } catch (e) { semua = []; }
+    var jangkar = null;
+    for (var si = 0; si < semua.length; si++) {
+      var el = semua[si];
+      var t = textOf(el);
+      if (!t || t.indexOf(kiriman) === -1) continue;
+      var diAsisten = false;
+      for (var ai = 0; ai < asisten.length; ai++) {
+        try { if (asisten[ai] === el || asisten[ai].contains(el)) { diAsisten = true; break; } } catch (e) {}
+      }
+      if (diAsisten) continue;
+      if (!jangkar) { jangkar = el; continue; }
+      try {
+        var posJ = jangkar.compareDocumentPosition(el);
+        if (posJ & 4) jangkar = el;
+        else if ((posJ & 16) && el !== jangkar) jangkar = el;
+      } catch (e) {}
+    }
+    if (!jangkar) return { ok: true, text: terakhir.text, key: terakhir.key, sesudahKiriman: false, jumlah: items.length };
+    for (var ci = items.length - 1; ci >= 0; ci--) {
+      try {
+        var posC = jangkar.compareDocumentPosition(items[ci].el);
+        if (posC & 4) return { ok: true, text: items[ci].text, key: items[ci].key, sesudahKiriman: true, jumlah: items.length };
+      } catch (e) {}
+    }
+    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: items.length };
+  } catch (e) {
+    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+  }
+})()
+`;
+}
+
+/* Keadaan login halaman akun dari DOM hidup (1.0.50). */
+function cekLoginScript() {
+  return `
+(function () {
+  /*mp-cek-login*/
+  try {
+    var badan = String((document.body && document.body.innerText) || '').slice(0, 3000).toLowerCase();
+    var jalur = String((window.location && window.location.pathname) || '').toLowerCase();
+    var halamanLogin = jalur.indexOf('login') !== -1 || jalur.indexOf('signin') !== -1 ||
+      jalur.indexOf('auth') !== -1 || badan.indexOf('log in or create an account') !== -1 ||
+      badan.indexOf('mobile number or email') !== -1 || badan.indexOf('continue with meta') !== -1;
+    var composer = null;
+    try {
+      composer = document.querySelector(
+        'textarea[placeholder*="message" i], textarea[placeholder*="pesan" i], ' +
+        '[contenteditable="true"][aria-label*="message" i], [role="textbox"][aria-label*="message" i], ' +
+        'textarea, [contenteditable="true"]'
+      );
+    } catch (e) { composer = null; }
+    var adaComposer = false;
+    if (composer) {
+      try {
+        var r = composer.getBoundingClientRect();
+        adaComposer = !!r && r.width >= 40 && r.height >= 16;
+      } catch (e) { adaComposer = false; }
+    }
+    return { login: adaComposer && !halamanLogin, halamanLogin: halamanLogin, composer: adaComposer };
+  } catch (e) {
+    return { login: false, halamanLogin: false, composer: false };
+  }
+})()
+`;
+}
+
 const Relay = {
   /* Validasi isi panen (1.0.4) — diekspos untuk uji headless. */
   isPlausibleReply,
@@ -1630,6 +2131,116 @@ const Relay = {
   /* Menunggu satu klik kalibrasi di dalam webview; mengembalikan selector. */
   calibrateClick(webview) {
     return webview.executeJavaScript(CALIBRATE_SCRIPT);
+  },
+
+  /* Penjaga kalibrasi + pesan manusiawi (1.0.49). */
+  calibSiap,
+  pesanComposerTidakDitemukan,
+
+  /*
+   * Cari kalibrasi otomatis di halaman akun yang sudah login:
+   * tunggu webview selesai dimuat, lalu polling skrip penemuan
+   * composer sampai batas waktu. Mengembalikan kalibrasi
+   * { input, send, reply, otomatis, at } atau null. Tidak
+   * melempar: halaman login, halaman belum siap, dan guest
+   * yang belum ter-attach semuanya terbaca sebagai null.
+   */
+  async temukanKalibrasi(webview, options) {
+    const opts = options || {};
+    const timeout = typeof opts.timeout === 'number' ? opts.timeout : 20000;
+    const interval = opts.interval || 1000;
+    await this.waitReady(webview);
+    await this.bangunkan(webview);
+    this._terakhirTemukan = { login: false, onMuse: false };
+    const started = Date.now();
+    let putaran = 0;
+    for (;;) {
+      putaran += 1;
+      if (putaran === 8 || putaran === 18) await this.bangunkan(webview);
+      let hasil = null;
+      try { hasil = await webview.executeJavaScript(temukanComposerScript()); } catch (e) { hasil = null; }
+      if (hasil && typeof hasil === 'object') {
+        this._terakhirTemukan = { login: hasil.login === true, onMuse: hasil.onMuse === true };
+      }
+      if (hasil && hasil.ok && hasil.input && hasil.reply) {
+        return {
+          input: hasil.input,
+          send: hasil.send || '',
+          reply: hasil.reply,
+          otomatis: true,
+          at: Date.now()
+        };
+      }
+      if (Date.now() - started >= timeout) return null;
+      await sleep(interval);
+    }
+  },
+
+  /* Bangunkan halaman akun yang terparkir (1.0.49). */
+  async bangunkan(webview) {
+    try { await webview.executeJavaScript(bangunkanScript()); } catch (e) { /* guest belum siap */ }
+  },
+
+  /*
+   * Ketuk tepercaya pada composer atau tombol kirim (1.0.49):
+   * titik tengah elemen dari DOM hidup, diskalakan ke ukuran
+   * webview, lalu mouseDown dan mouseUp lewat sendInputEvent.
+   * Mengembalikan true bila ketukan terkirim.
+   */
+  async ketukNative(webview, jenis, calib) {
+    try {
+      const selector = jenis === 'kirim'
+        ? ((calib && calib.send) || '')
+        : ((calib && calib.input) || '');
+      const rect = await webview.executeJavaScript(rectScript(jenis, selector));
+      if (!rect || !rect.found || !rect.vw || !rect.vh) return false;
+      if (!webview || typeof webview.sendInputEvent !== 'function') return false;
+      const lebar = webview.clientWidth || rect.vw;
+      const tinggi = webview.clientHeight || rect.vh;
+      const x = Math.max(2, Math.min(lebar - 2, Math.round((rect.cx / rect.vw) * lebar)));
+      const y = Math.max(2, Math.min(tinggi - 2, Math.round((rect.cy / rect.vh) * tinggi)));
+      webview.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      webview.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* Halaman masih menjawab atau streaming (1.0.49). */
+  async sedangMenjawab(webview) {
+    try {
+      return (await webview.executeJavaScript(sedangMenjawabScript())) === true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /* Panen pesan assistant langsung dari DOM hidup (1.0.50). */
+  async panenAssistant(webview, sentText) {
+    try {
+      const r = await webview.executeJavaScript(panenAssistantScript(sentText || ''));
+      if (r && typeof r.text === 'string') {
+        return {
+          text: r.text,
+          key: typeof r.key === 'string' ? r.key : '',
+          sesudahKiriman: r.sesudahKiriman === true,
+          jumlah: typeof r.jumlah === 'number' ? r.jumlah : 0
+        };
+      }
+    } catch (e) { /* guest belum siap */ }
+    return { text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+  },
+
+  /* Keadaan login akun dari halaman hidupnya (1.0.50). */
+  async cekLogin(webview) {
+    try {
+      const r = await webview.executeJavaScript(cekLoginScript());
+      if (r && typeof r === 'object') {
+        return { login: r.login === true, halamanLogin: r.halamanLogin === true, composer: r.composer === true };
+      }
+    } catch (e) { /* guest belum siap */ }
+    return { login: false, halamanLogin: false, composer: false };
   },
 
   waitReady(webview) {
@@ -1658,6 +2269,7 @@ const Relay = {
    * sebagai bacaan kosong via 'error' — fungsi ini tidak melempar.
    */
   async readReplyDetailed(webview, calib, probe, baselineNodeKey) {
+    if (!calibSiap(calib)) return { text: '', via: 'none', lastRead: '', fresh: false, nodeKey: '', anchorText: '' };
     try {
       const r = await webview.executeJavaScript(readReplySmartScript(calib.reply, probe || '', baselineNodeKey || ''));
       if (typeof r === 'string') return { text: r, via: 'multi', lastRead: r, fresh: false, nodeKey: '', anchorText: '' };
@@ -1706,6 +2318,7 @@ const Relay = {
    * replyKindScript); error guest dibaca sebagai 'none'.
    */
   async probeReplyKind(webview, calib) {
+    if (!calibSiap(calib)) return 'none';
     try {
       const kind = await webview.executeJavaScript(replyKindScript(calib.reply, calib.input));
       return kind === 'voice' || kind === 'text' ? kind : 'none';
@@ -1726,6 +2339,7 @@ const Relay = {
    * Fungsi ini tidak melempar: kegagalannya terbaca lewat verifikasi.
    */
   async pressEnter(webview, calib) {
+    if (!calibSiap(calib)) return;
     try { await webview.executeJavaScript(enterScript(calib.input)); } catch (e) { /* guest error: lanjut ke input tepercaya */ }
     try {
       if (webview && typeof webview.sendInputEvent === 'function') {
@@ -1737,6 +2351,7 @@ const Relay = {
 
   /* Polling verifikasi terkirim sampai true atau waktu habis. */
   async verifySent(webview, calib, probe, timeout, interval) {
+    if (!calibSiap(calib)) return false;
     const batas = timeout || 4000;
     const jeda = interval || 400;
     const started = Date.now();
@@ -1768,6 +2383,12 @@ const Relay = {
    */
   async sendMessage(webview, calib, text, options) {
     const opts = options || {};
+    if (!calibSiap(calib)) throw new Error(pesanComposerTidakDitemukan(opts.nama || ''));
+    await this.bangunkan(webview);
+    // Ketuk composer lebih dulu supaya editor halaman menerima
+    // interaksi tepercaya sebelum teks diisi (1.0.49).
+    await this.ketukNative(webview, 'composer', calib);
+    await sleep(60);
     const filled = await webview.executeJavaScript(fillInputScript(calib.input, text));
     if (!filled || !filled.ok) {
       throw new Error((filled && filled.error) || 'Gagal mengisi kolom chat.');
@@ -1778,28 +2399,33 @@ const Relay = {
         throw new Error('Kolom ketik terisi tapi isinya tidak cocok dengan pesan. Kalibrasi ulang?');
       }
     }
-    await sleep(450);
+    await sleep(140);
+    // Urutan kirim 1.0.49 mengikuti pendekatan muse-multi:
+    // ketuk tombol kirim, klik tombol lewat skrip, Enter
+    // terakhir. Setiap langkah dibuktikan verifikasi terkirim.
+    if (await this.ketukNative(webview, 'kirim', calib)) {
+      await sleep(220);
+      if (await this.verifySent(webview, calib, probe, opts.clickVerifyTimeout || 3000, opts.verifyInterval || 400)) {
+        return;
+      }
+    }
+    let clicked = null;
+    try {
+      clicked = await webview.executeJavaScript(clickScript(calib.send || ''));
+    } catch (err) {
+      clicked = { ok: false, error: 'Skrip klik kirim gagal dijalankan.' };
+    }
+    if (clicked && clicked.ok) {
+      await sleep(280);
+      if (await this.verifySent(webview, calib, probe, opts.clickVerifyTimeout || 3000, opts.verifyInterval || 400)) {
+        return;
+      }
+    }
     await this.pressEnter(webview, calib);
     if (await this.verifySent(webview, calib, probe, opts.enterVerifyTimeout || 4000, opts.verifyInterval || 400)) {
       return;
     }
-    // Enter tidak terbukti mengirim -> cadangan: tombol kirim kalibrasi.
-    if (calib.send) {
-      let clicked = null;
-      try {
-        clicked = await webview.executeJavaScript(clickScript(calib.send));
-      } catch (err) {
-        clicked = { ok: false, error: 'Skrip klik kirim gagal dijalankan.' };
-      }
-      if (clicked && clicked.ok) {
-        if (await this.verifySent(webview, calib, probe, opts.clickVerifyTimeout || 3000, opts.verifyInterval || 400)) {
-          return;
-        }
-        throw new Error('Pesan tidak terkirim: Enter tidak mengirim dan tombol kirim kalibrasi tidak membuat pesan terkirim. Cek ruang akunnya (login + kalibrasi).');
-      }
-      throw new Error('Pesan tidak terkirim: Enter tidak mengirim dan tombol kirim kalibrasi gagal (' + ((clicked && clicked.error) || 'Gagal mengklik tombol kirim.') + ') Cek ruang akunnya (login + kalibrasi).');
-    }
-    throw new Error('Pesan tidak terkirim: Enter di kolom ketik tidak mengirim, dan akun ini tidak punya titik tombol kirim kalibrasi untuk cadangan. Cek ruang akunnya (login + kalibrasi).');
+    throw new Error('Pesan tidak terkirim: tombol kirim dan Enter tidak membuat pesan terkirim. Cek ruang akunnya, pastikan sudah login dan halaman chat Muse tampil.');
   },
 
   /*
@@ -1825,6 +2451,7 @@ const Relay = {
    * "belum siap" dan polling lanjut, bukan gagal.
    */
   async probeInput(webview, calib) {
+    if (!calibSiap(calib)) return false;
     try {
       const found = await webview.executeJavaScript(probeInputScript(calib.input));
       return found === true;
@@ -1867,7 +2494,9 @@ const Relay = {
     const opts = options || {};
     const timeout = opts.timeout || 30000;
     await this.waitReady(webview);
+    await this.bangunkan(webview);
     if (await this.waitForInput(webview, calib, { timeout, interval: opts.interval })) return true;
+    if (opts.tanpaMuatUlang) return false;
     await this.reloadAndWait(webview);
     return this.waitForInput(webview, calib, { timeout: Math.min(timeout, 20000), interval: opts.interval });
   },
@@ -2076,14 +2705,16 @@ const Relay = {
    * ketik, lalu antar ulang sekali. Masih gagal juga -> error pertama
    * dilempar supaya pemanggil menulis catatan gagal di feed.
    */
-  async sendWithRetry(webview, calib, text) {
+  async sendWithRetry(webview, calib, text, options) {
+    const opts = options || {};
+    if (!calibSiap(calib)) throw new Error(pesanComposerTidakDitemukan(opts.nama || ''));
     try {
-      await this.sendMessage(webview, calib, text);
+      await this.sendMessage(webview, calib, text, opts);
     } catch (firstErr) {
       await this.reloadAndWait(webview);
       const siap = await this.waitForInput(webview, calib, { timeout: 20000 });
       if (!siap) throw firstErr;
-      await this.sendMessage(webview, calib, text);
+      await this.sendMessage(webview, calib, text, opts);
     }
   },
 
@@ -2152,6 +2783,9 @@ const Relay = {
    * dengan meta null. Fungsi ini tidak pernah melempar.
    */
   async snapshotRows(webview, calib) {
+    if (!calibSiap(calib)) {
+      return { rows: [], meta: { sigTotal: 0, sigArea: 0, rowsCount: 0, areaDesc: '', sigDesc: '', listDesc: '', aktif: 'tidak ada', rantai: [], domDump: { url: '', title: '', candidates: [], dropped: [], rowsSample: [] }, ringkas: 'kalibrasi belum ada, snapshot dilewati' } };
+    }
     const rantai = [];
     const catat = (nama, rows) => rantai.push({ nama, baris: rows ? rows.length : null });
     const ringkasRantai = () => 'rantai kolektor: ' + rantai.map((x) => x.nama + '=' + (x.baris === null ? 'gagal' : x.baris + ' baris')).join(', ');
@@ -2481,6 +3115,7 @@ const Relay = {
    * lambat tetap berjalan), tapi WAJIB tercatat di diagnostik.
    */
   async installObserver(webview, calib) {
+    if (!calibSiap(calib)) return { ok: false, error: 'kalibrasi belum ada' };
     try {
       const r = await webview.executeJavaScript(installObserverScript(calib.reply, calib.input));
       if (r && r.ok) return { ok: true, watched: typeof r.watched === 'string' ? r.watched : 'wadah pesan' };
@@ -2525,6 +3160,7 @@ const Relay = {
    * paralel) dan ke Relay.lastHarvestDiag sebagai cadangan.
    */
   async waitReply(webview, calib, options) {
+    if (!calibSiap(calib)) return null;
     const opts = options || {};
     const baseline = opts.baseline || '';
     const baselineNodeKey = opts.baselineNodeKey || '';
@@ -2689,6 +3325,11 @@ const Relay = {
     }
     let candLast = '';
     let candStable = 0;
+    let asLast = '';
+    let asStable = 0;
+    if (typeof opts.onStatus === 'function') {
+      try { opts.onStatus('mencari-balasan'); } catch (e) {}
+    }
     let anchLast = '';
     let anchStable = 0;
     let first = true;
@@ -2700,6 +3341,7 @@ const Relay = {
       }
       first = false;
       diag.polls += 1;
+      if (diag.polls % 2 === 0) await race(this.bangunkan(webview));
       diag.signals = this.signalCount(webview) - sig0;
       /*
        * PENJAGA SIDIK JARI DI TENGAH POLLING (1.0.14): dinilai
@@ -2711,6 +3353,23 @@ const Relay = {
        * Tidak ada pemeriksaan URL dalam bentuk apa pun: URL
        * situs Muse tidak berubah antar percakapan.
        */
+      // Jalur assistant langsung (1.0.50): pemilih peran
+      // assistant di DOM hidup, kandidat wajib sesudah pesan
+      // terkirim atau berbeda dari baseline, stabil dua
+      // polling, dan halaman tidak sedang menjawab.
+      const asPanen = await race(this.panenAssistant(webview, opts.sentText || ''));
+      if (asPanen === WATCHDOG) break;
+      if (asPanen && asPanen.text && isPlausibleReply(asPanen.text)) {
+        const segar = asPanen.sesudahKiriman ||
+          (asPanen.text !== baseline && (!baselineNodeKey || asPanen.key !== baselineNodeKey));
+        if (segar) {
+          diag.lastRead = asPanen.text;
+          diag.via = 'assistant-langsung';
+          if (asPanen.text === asLast) asStable += 1;
+          else { asLast = asPanen.text; asStable = 1; }
+          if (asStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return asPanen.text; }
+        } else { asLast = ''; asStable = 0; }
+      } else { asLast = ''; asStable = 0; }
       // Jalur utama: beda-himpunan baris.
       if (beforeRows) {
         // Baca snapshot: batas lembut raceBaca HANYA selama
@@ -2762,7 +3421,7 @@ const Relay = {
             diag.via = 'beda-himpunan';
             if (kandidat === candLast) candStable += 1;
             else { candLast = kandidat; candStable = 1; }
-            if (candStable >= 2) { wdStop(); return kandidat; }
+            if (candStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return kandidat; }
             continue; // kandidat ada tapi belum stabil: tunggu sinyal/polling berikutnya
           }
           candLast = '';
@@ -2832,7 +3491,7 @@ const Relay = {
       if (text && isPlausibleReply(text) && (d.fresh || text !== baseline)) {
         if (text === anchLast) {
           anchStable += 1;
-          if (anchStable >= 2) { wdStop(); return text; }
+          if (anchStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return text; }
         } else {
           anchLast = text;
           anchStable = 0;

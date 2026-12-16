@@ -583,8 +583,8 @@ body { background: var(--bg); color: var(--text); }
 /* Sidebar ramping */
 #sidebar { width: 248px; flex-basis: 248px; background: var(--sidebar); border-right-color: var(--border); }
 .brand-mark {
-  width: 34px; height: 34px; border-radius: 10px;
-  background: var(--teal); color: #fff; font-weight: 800; font-size: 16px;
+  width: 38px; height: 38px; border-radius: 10px;
+  object-fit: cover; flex: 0 0 auto;
 }
 .brand-name { color: var(--text); }
 .brand-name span { color: var(--teal); }
@@ -1108,3 +1108,217 @@ body { background: var(--bg); color: var(--text); }
 }
 .avatar-warna.active { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--teal); }
 @media (max-width: 560px) { .avatar-grid { grid-template-columns: repeat(4, 1fr); } }
+
+/* Lampiran dan unduhan blob (1.0.43) */
+.lampiran-kotak { margin-top: 8px; }
+.lampiran-baris { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.lampiran-tombol {
+  border: 1px solid var(--border); background: var(--surface); color: var(--teal-dark, var(--text));
+  border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.lampiran-tombol:hover { border-color: var(--teal); }
+.msg-media-audio { display: block; width: 100%; max-width: 420px; margin-top: 8px; }
+.msg-media-pdf {
+  display: block; width: 100%; height: 420px; border: 1px solid var(--border);
+  border-radius: 10px; margin-top: 8px; background: var(--surface);
+}
+.msg-media-teks {
+  white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; margin-top: 8px; font-size: 12.5px; line-height: 1.5;
+}
+#unduhan-status {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 90;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  max-width: min(92vw, 760px); background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 16px; padding: 10px 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22); font-size: 13px;
+}
+.unduhan-status-jalur {
+  display: inline-block; width: 160px; height: 8px; border-radius: 999px;
+  background: var(--surface-2); overflow: hidden; vertical-align: middle;
+}
+.unduhan-status-isi { display: block; height: 100%; background: var(--teal); border-radius: 999px; }
+
+/* Chat grup papan diskusi (1.0.45): pesan sebagai kartu lebar
+ * bergaris warna agent di kiri, avatar robot di luar kartu,
+ * nama tampil dengan peran tepat di bawahnya, waktu di kanan.
+ * Berlaku chat grup relay, hub, dan chat pribadi, tema
+ * Terang dan Gelap memakai variabel yang sama. */
+#grup-feed, #pribadi-feed { gap: 16px; padding-left: 4px; padding-right: 4px; }
+.msg-card {
+  position: relative;
+  align-self: stretch;
+  max-width: none;
+  margin-left: 54px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warna-agent, var(--teal));
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.msg-card.owner { align-self: stretch; background: var(--surface); border-color: var(--border); border-left-color: var(--warna-agent, var(--teal)); }
+.msg-card.owner .msg-head { flex-direction: row; text-align: left; }
+.msg-card.owner .msg-who { align-items: flex-start; }
+.msg-card .msg-head { align-items: flex-start; gap: 10px; margin-bottom: 9px; }
+.msg-card .msg-head .avatar {
+  position: absolute; left: -54px; top: 2px;
+  width: 40px; height: 40px; flex-basis: 40px;
+}
+.msg-card .msg-name { font-size: 14.5px; }
+.msg-card .msg-role { font-size: 11.5px; }
+.msg-card .msg-time { margin-left: auto; font-size: 11.5px; white-space: nowrap; padding-top: 2px; }
+.msg-card .msg-body { font-size: 14.5px; line-height: 1.6; white-space: pre-wrap; }
+.msg-card .mention-sorot { color: var(--teal-dark, var(--teal)); font-weight: 750; }
+.msg-card .msg-quote {
+  border-left: 3px solid var(--warna-agent, var(--teal));
+  background: var(--surface-2); color: var(--muted);
+  border-radius: 0 8px 8px 0; padding: 7px 11px; margin-bottom: 9px;
+  white-space: normal;
+}
+.msg-card .hub-reaksi { margin-top: 10px; }
+.hub-reaksi-chip { border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 650; }
+.msg-card .lampiran-kotak {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 10px 12px; margin-top: 10px; max-width: 560px;
+}
+.msg-card .lampiran-kotak .msg-media { margin-top: 0; }
+.msg-card.persetujuan { border-left-color: var(--warna-agent, var(--teal)); }
+.msg-card .msg-aksi { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 12px; }
+.msg-card .msg-aksi .btn { border-radius: 999px; padding: 8px 20px; font-weight: 750; }
+.msg-card.system {
+  align-self: center; max-width: 92%; margin-left: 0;
+  border-left: 1px solid var(--border); text-align: center;
+}
+.msg-card.live { border-style: solid; border-left-style: solid; }
+@media (max-width: 560px) {
+  .msg-card { margin-left: 46px; padding: 12px 14px; }
+  .msg-card .msg-head .avatar { left: -46px; width: 34px; height: 34px; flex-basis: 34px; }
+  .msg-card.system { margin-left: 0; }
+}
+
+/* Composer membulat (1.0.46): kotak pesan radius besar,
+   placeholder menyebut nama tujuan, jarak jelas dari feed. */
+.composer { padding-top: 16px; }
+.composer textarea { border-radius: 20px; padding: 14px 16px; }
+.composer-row { margin-top: 12px; }
+
+/* Tambah dan hapus agent (1.0.47) */
+.member-card .mc-hapus {
+  font-size: 12px; font-weight: 700; color: #b42318;
+  background: rgba(180, 35, 24, .10); border: 1px solid transparent;
+  border-radius: 9px; padding: 5px 12px; cursor: pointer;
+}
+.member-card .mc-hapus:hover { background: #b42318; color: #fff; }
+.member-card .mc-foot { justify-content: flex-start; }
+.member-card .mc-status { margin-right: auto; }
+
+/* Jarak form dan tabel Windows (1.0.48): dropdown, checkbox
+ * Provider API, dan tabel Per agent Analitik tidak dempet atau
+ * terpotong. Berlaku tema Terang, Gelap, dan Sistem. */
+#modal-fields label { margin-bottom: 14px; }
+#modal-fields input,
+#modal-fields select,
+#modal-fields textarea {
+  min-height: 44px;
+  padding: 11px 14px;
+  line-height: 1.4;
+}
+#modal-fields select,
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 44px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235f6f63' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+:root[data-tema="gelap"] #modal-fields select,
+:root[data-tema="gelap"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23c2b49b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+#modal-fields .form-row { gap: 12px; margin: 16px 0 14px; }
+#modal-fields .provider-tes-row { align-items: center; }
+#modal-fields .provider-tes-row .btn { min-height: 44px; padding: 10px 16px; }
+#modal-fields .test-status { line-height: 1.45; }
+.check-list { gap: 10px; margin: 14px 0 16px; }
+#modal-fields .check {
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  cursor: pointer;
+  line-height: 1.45;
+}
+#modal-fields .check:hover { border-color: var(--teal); }
+#modal-fields .check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: 0 0 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--teal);
+  cursor: pointer;
+}
+#modal-fields .check span { flex: 1; min-width: 0; }
+#modal-fields p { margin: 12px 0 14px; }
+
+/* Halaman Analitik adalah kolom flex yang bisa digulir. Anak
+ * halaman tidak boleh menyusut, supaya wadah tabel tidak
+ * membuat scroll vertikal sendiri dan memotong baris bawah.
+ * Tabel tampil penuh mengikuti isi, geser mendatar hanya
+ * saat lebar layar tidak cukup. */
+#view-analitik > *,
+#view-monitor > *,
+#view-sesi > * { flex: 0 0 auto; }
+.tabel-geser {
+  flex: 0 0 auto;
+  height: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+.tabel-agent th, .tabel-agent td { padding: 14px 16px; }
+
+/* Pemuatan ruang akun berurutan dan kartu gangguan (1.0.51) */
+.akun-dot.gangguan { background: #d97706; }
+.akun-dot.memuat { background: #d9a521; animation: akun-dot-memuat 1.2s ease-in-out infinite; }
+@keyframes akun-dot-memuat { 50% { opacity: .35; } }
+.side-item .akun-status-teks { font-size: 11px; }
+#webview-stack .wv-ubin {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none;
+}
+#webview-stack .wv-ubin.active { opacity: 1; pointer-events: auto; }
+#webview-stack .wv-ubin webview {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: inline-flex; opacity: 1; pointer-events: auto;
+}
+#view-akun.hidden #webview-stack .wv-ubin {
+  position: relative; inset: auto; flex: 1 0 240px; min-height: 240px;
+  display: flex; flex-direction: column; gap: 6px;
+  opacity: 1; pointer-events: auto;
+}
+#view-akun.hidden #webview-stack .wv-ubin webview {
+  position: relative; inset: auto; flex: 1 0 240px; min-height: 240px;
+  width: 100%; height: auto; opacity: 1; pointer-events: auto;
+}
+.wv-status-kartu {
+  position: absolute; inset: 0; z-index: 3;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+}
+.wv-status-kartu.hidden { display: none; }
+.wv-status-judul { font-size: 16px; font-weight: 700; }
+.wv-status-isi { max-width: 420px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.wv-status-kartu .btn { min-height: 44px; }
