@@ -30,27 +30,27 @@ function defaultData() {
   const now = Date.now();
   const members = [
     {
-      id: 1, name: 'Mate', role: 'Koordinator', color: '#2f6f4e',
+      id: 1, name: 'Mate', role: 'Koordinator', color: '#0e7c86', avatar: { wajah: 'kotak-antena', warna: '#0e7c86' },
       persona: personaText('Mate', 'Koordinator', 'kamu yang mengoordinasikan pekerjaan, keputusan, dan tindak lanjut'),
       personaSent: false
     },
     {
-      id: 2, name: 'Nexa', role: 'Riset & angka', color: '#e4572e',
+      id: 2, name: 'Nexa', role: 'Riset & angka', color: '#e4572e', avatar: { wajah: 'lingkaran-visor', warna: '#e4572e' },
       persona: personaText('Nexa', 'Riset & angka', 'kamu yang pegang data, angka, riset, dan bukti terukur'),
       personaSent: false
     },
     {
-      id: 3, name: 'Pepper', role: 'Visual & produksi', color: '#0e7c86',
+      id: 3, name: 'Pepper', role: 'Visual & produksi', color: '#7c4d9e', avatar: { wajah: 'kubah-senyum', warna: '#7c4d9e' },
       persona: personaText('Pepper', 'Visual & produksi', 'kamu yang mengurus visual, produksi, dan hasil akhir'),
       personaSent: false
     },
     {
-      id: 4, name: 'Ziggy', role: 'Naskah & ide', color: '#d9930d',
+      id: 4, name: 'Ziggy', role: 'Naskah & ide', color: '#2e9e4f', avatar: { wajah: 'segienam-zigzag', warna: '#2e9e4f' },
       persona: personaText('Ziggy', 'Naskah & ide', 'kamu yang mengurus ide, naskah, hook, dan dialog'),
       personaSent: false
     },
     {
-      id: 5, name: 'Elsa', role: 'QC / tukang cek', color: '#7c4d9e',
+      id: 5, name: 'Elsa', role: 'QC / tukang cek', color: '#e56b9f', avatar: { wajah: 'kapsul-cincin', warna: '#e56b9f' },
       persona: personaText('Elsa', 'QC / tukang cek', 'kamu yang memeriksa hasil kerja dan meminta bukti sebelum menyetujui'),
       personaSent: false
     }
@@ -79,7 +79,7 @@ function defaultData() {
   return {
     version: 1,
     settings: { museUrl: DEFAULT_MUSE_URL, hubUrl: '', hubToken: '' },
-    owner: { name: 'Bos', role: 'Pemilik', color: '#2f5233', photo: null },
+    owner: { name: 'Bos', role: 'Pemilik', color: '#3e7cb1', photo: null, avatar: { wajah: 'kotak-visor', warna: '#3e7cb1' } },
     members,
     groups: [
       {
