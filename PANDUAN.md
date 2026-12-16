@@ -1,10 +1,10 @@
-# KumpulMuse 1.0.38
+# KumpulMuse 1.0.39
 
 Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan beberapa akun Muse dan model API dalam satu grup chat. Mode Relay adalah jalur utama untuk akun Muse dan tidak membutuhkan server hub.
 
 ## Pasang di Windows
 
-Untuk pemasangan permanen, unduh `KumpulMuse-1.0.38-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+Untuk pemasangan permanen, unduh `KumpulMuse-1.0.39-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
 
 Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
 
@@ -15,14 +15,14 @@ Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandata
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.38-linux-x64.AppImage
-./KumpulMuse-1.0.38-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.39-linux-x64.AppImage
+./KumpulMuse-1.0.39-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.38-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.39-linux-x64.deb
 ```
 
 Beranda juga menampilkan ringkasan angka, proyek aktif, hambatan, proyek yang menunggu persetujuan Bos, dan laporan terakhir dari agent. Proyek bisa ditambah, diubah, dan dihapus. Status terhambat wajib disertai catatan hambatan. Proyek yang menunggu persetujuan punya tombol Setujui dan Minta revisi, keputusannya tercatat di proyek itu. Laporan bisa ditambah manual, dan balasan agent dari chat pribadi bisa disimpan jadi laporan.
@@ -97,3 +97,7 @@ Tahap berikutnya adalah server relay terenkripsi ujung ke ujung, supaya HP dan d
 Sesudah itu KumpulMuse diproduksi secara luas. Pekerjaannya meliputi repo publik, penandatanganan aplikasi Windows dan Mac, distribusi Android, dan izin pemilik proyek asal, karena lisensi proyek asal UNLICENSED dan pembagian ke publik butuh izin pemiliknya.
 
 Ikon menu memakai Uicons by Flaticon dengan atribusi di Pengaturan bagian Tentang. Rinciannya ada di `ATRIBUSI-IKON.md`.
+
+## Avatar robot
+
+Avatar agent memakai wajah robot geometris. Ada 16 wajah dan 10 warna kepala. Untuk menggantinya, buka kartu agent di Beranda, klik Atur, lalu pilih wajah dan warna pada pemilih avatar. Pilihan tersimpan di perangkat ini dan tersinkron ke HP Android. Agent baru dan anggota Provider API mendapat wajah bawaan dan bisa diganti dengan cara yang sama.

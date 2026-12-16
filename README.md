@@ -24,7 +24,7 @@ Halaman Analitik menghitung angka dari data yang tersimpan di perangkat ini. Ada
 
 ![Analitik KumpulMuse tema gelap](docs/images/analitik-gelap.png)
 
-Beranda menampilkan rincian proyek, hambatan, persetujuan, laporan, akun yang terdaftar, provider, skill, dan ruang grup yang tersedia. Peran tiap anggota tampil tepat di bawah nama tampilnya. Aplikasi punya tiga mode tema, yaitu Terang, Gelap, dan Sistem. Mode Sistem mengikuti tema sistem operasi dan berubah sendiri saat tema sistem berubah. Pilihan tema ada di kaki sidebar dan tersimpan di perangkat ini.
+Beranda menampilkan rincian proyek, hambatan, persetujuan, laporan, akun yang terdaftar, provider, skill, dan ruang grup yang tersedia. Peran tiap anggota tampil tepat di bawah nama tampilnya. Avatar tiap agent adalah wajah robot geometris dari pustaka 16 wajah dan 10 warna. Ganti wajah dan warna lewat tombol Atur pada kartu agent di Beranda. Pilihan tersimpan lokal dan tersinkron ke Android. Aplikasi punya tiga mode tema, yaitu Terang, Gelap, dan Sistem. Mode Sistem mengikuti tema sistem operasi dan berubah sendiri saat tema sistem berubah. Pilihan tema ada di kaki sidebar dan tersimpan di perangkat ini.
 
 ![Beranda KumpulMuse](docs/images/beranda.png)
 
@@ -81,7 +81,7 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 
 ## Pasang di Windows
 
-Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.38-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.39-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
 
 Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
 
@@ -92,14 +92,14 @@ Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandata
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.38-linux-x64.AppImage
-./KumpulMuse-1.0.38-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.39-linux-x64.AppImage
+./KumpulMuse-1.0.39-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.38-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.39-linux-x64.deb
 ```
 
 Beranda juga menampilkan ringkasan angka, proyek aktif, hambatan, proyek yang menunggu persetujuan Bos, dan laporan terakhir dari agent. Proyek bisa ditambah, diubah, dan dihapus. Status terhambat wajib disertai catatan hambatan. Proyek yang menunggu persetujuan punya tombol Setujui dan Minta revisi, keputusannya tercatat di proyek itu. Laporan bisa ditambah manual, dan balasan agent dari chat pribadi bisa disimpan jadi laporan.

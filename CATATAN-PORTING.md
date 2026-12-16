@@ -66,6 +66,10 @@ Snapshot sinkron naik ke versi 2. bangunSnapshot di app.js sekarang membawa sess
 
 Responsif diuji dari renderer sebenarnya dengan data contoh pada lebar 1440, 1024, 768, 430, dan 360. Lebar 1440 sidebar penuh, 1024 sidebar ramping, 768 rel ikon, 430 dan 360 navigasi bawah tetap berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Pengaturan. Pada lebar kecil kartu satu kolom, tabel geser mendatar, target sentuh minimal 44px, dan panel jendela agen duduk di bawah isi. Tangkapan layarnya ada di docs/images dengan nama monitor-terang.png, monitor-gelap.png, sesi-terang.png, analitik-terang.png, analitik-gelap.png, sempit-430.png, dan sempit-360.png. Suite uji baru test/sesi.test.js dan test/analitik.test.js terdaftar di skrip test package.json.
 
-## Peta jalan sesudah 1.0.38
+## Peta jalan sesudah 1.0.39
 
 Tahap berikutnya adalah server relay terenkripsi ujung ke ujung untuk sinkron HP dan desktop dari mana saja. Relay hanya meneruskan pesan terenkripsi. Sesudah itu produksi luas mencakup repo publik, penandatanganan Windows dan Mac, distribusi Android, dan izin pemilik proyek asal karena lisensi UNLICENSED.
+
+## 1.0.39 avatar robot geometris
+
+Avatar agent memakai Konsep A wajah robot geometris. Pustaka di src/renderer/avatar.js berisi 16 wajah vektor SVG dan palet 10 warna. Bawaan Mate kotak antena teal, Nexa lingkaran visor oranye, Pepper kubah senyum ungu, Ziggy segi enam zigzag hijau, Elsa kapsul cincin merah muda. Pemilih wajah dan warna ada di modal Atur akun dan Atur profil Bos. Pilihan tersimpan di bidang avatar anggota, ikut snapshot sinkron versi 3, dan digambar ulang di Android oleh AvatarRobot.kt. Versi lokal ditampilkan dulu ke Robby sebelum build GitHub.
