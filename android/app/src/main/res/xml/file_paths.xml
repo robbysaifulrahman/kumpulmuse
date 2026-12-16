@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Folder unduhan aplikasi: hasil unduhan berkas dan APK
+         pembaruan dibuka, dibagikan, dan dipasang dari sini
+         lewat FileProvider. -->
+    <external-files-path
+        name="unduhan"
+        path="Download/KumpulMuse/" />
+    <files-path
+        name="unduhan-internal"
+        path="unduhan/" />
+</paths>
