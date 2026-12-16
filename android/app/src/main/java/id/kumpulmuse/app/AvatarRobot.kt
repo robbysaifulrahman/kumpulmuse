@@ -14,6 +14,41 @@ import android.view.View
  * Canvas dari bidang avatar pada snapshot sinkron. Wajah dan
  * warna dipilih di desktop, HP hanya menampilkannya.
  */
+/* Pustaka wajah dan warna yang sama dengan desktop, dipakai
+ * pemilih avatar pada form tambah dan atur agent. */
+object PustakaAvatar {
+    val WAJAH = listOf(
+        "kotak-antena" to "Kotak antena",
+        "lingkaran-visor" to "Lingkaran visor",
+        "kubah-senyum" to "Kubah senyum",
+        "segienam-zigzag" to "Segi enam zigzag",
+        "kapsul-cincin" to "Kapsul cincin",
+        "kapsul-visor" to "Kapsul visor",
+        "berlian-bintang" to "Berlian bintang",
+        "segitiga-senyum" to "Segitiga senyum",
+        "kotak-visor" to "Kotak visor",
+        "lingkaran-antena" to "Lingkaran antena",
+        "kubah-visor" to "Kubah visor",
+        "segienam-senyum" to "Segi enam senyum",
+        "berlian-zigzag" to "Berlian zigzag",
+        "segitiga-bintang" to "Segitiga bintang",
+        "persegi-telinga" to "Persegi telinga",
+        "kapsul-bintang" to "Kapsul bintang"
+    )
+    val WARNA = listOf(
+        "#0e7c86" to "Teal",
+        "#e4572e" to "Oranye",
+        "#7c4d9e" to "Ungu",
+        "#2e9e4f" to "Hijau",
+        "#e56b9f" to "Merah muda",
+        "#3e7cb1" to "Biru",
+        "#d9930d" to "Amber",
+        "#c73e3a" to "Merah",
+        "#4f5fc0" to "Indigo",
+        "#159a8c" to "Toska"
+    )
+}
+
 class AvatarRobotView(
     context: Context,
     private val wajah: String,

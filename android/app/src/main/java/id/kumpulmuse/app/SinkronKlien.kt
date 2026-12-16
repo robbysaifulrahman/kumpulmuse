@@ -22,6 +22,7 @@ class SinkronKlien(
         fun onSnapshot(snapshot: JSONObject)
         fun onPasangOk(sesi: JSONObject)
         fun onGalat(pesan: String)
+        fun onHasilAksi(ok: Boolean, pesan: String)
     }
 
     private val http = OkHttpClient.Builder()
@@ -172,6 +173,10 @@ class SinkronKlien(
                         val snapshot = isi.optJSONObject("snapshot")
                         if (snapshot != null) pendengar.onSnapshot(snapshot)
                     }
+                    "hasil-aksi" -> pendengar.onHasilAksi(
+                        isi.optBoolean("ok"),
+                        isi.optString("pesan", "Desktop selesai memproses permintaan.")
+                    )
                     "galat" -> pendengar.onGalat(isi.optString("pesan", "Desktop memberi galat."))
                 }
             }

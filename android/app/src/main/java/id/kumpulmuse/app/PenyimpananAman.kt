@@ -67,6 +67,39 @@ class PenyimpananAman(context: Context) {
         prefs.edit().remove("sesi-iv").remove("sesi-data").apply()
     }
 
+    /* Token GitHub untuk cek pembaruan repo privat. Disimpan
+       terenkripsi kunci Keystore yang sama, tidak pernah
+       ditampilkan lagi sesudah disimpan. */
+    fun simpanTokenGithub(token: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, kunciKeystore())
+        val data = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        prefs.edit()
+            .putString("token-iv", Krypto.b64(cipher.iv))
+            .putString("token-data", Krypto.b64(data))
+            .apply()
+    }
+
+    fun ambilTokenGithub(): String {
+        val iv = prefs.getString("token-iv", null) ?: return ""
+        val data = prefs.getString("token-data", null) ?: return ""
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                kunciKeystore(),
+                GCMParameterSpec(128, Krypto.dariB64(iv))
+            )
+            String(cipher.doFinal(Krypto.dariB64(data)), Charsets.UTF_8)
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
+    fun hapusTokenGithub() {
+        prefs.edit().remove("token-iv").remove("token-data").apply()
+    }
+
     /* Data lokal HP, bentuk snapshot yang sama dengan desktop.
        Isinya data contoh dan pesan yang ditulis pengguna di HP,
        tanpa rahasia, jadi cukup SharedPreferences biasa. */
