@@ -11,8 +11,8 @@ android {
         applicationId = "id.kumpulmuse.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 40
-        versionName = "1.0.40"
+        versionCode = 52
+        versionName = "1.0.52"
     }
 
     buildTypes {
