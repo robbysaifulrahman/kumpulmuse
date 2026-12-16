@@ -2083,7 +2083,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.39');
+    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.40');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
