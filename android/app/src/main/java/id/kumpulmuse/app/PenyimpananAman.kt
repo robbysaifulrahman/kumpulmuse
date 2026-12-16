@@ -56,7 +56,9 @@ class PenyimpananAman(context: Context) {
                 GCMParameterSpec(128, Krypto.dariB64(iv))
             )
             String(cipher.doFinal(Krypto.dariB64(data)), Charsets.UTF_8)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Kunci Keystore lama yang tidak terbaca dianggap
+            // belum pairing, bukan alasan aplikasi mental.
             null
         }
     }
@@ -64,6 +66,15 @@ class PenyimpananAman(context: Context) {
     fun hapusSesi() {
         prefs.edit().remove("sesi-iv").remove("sesi-data").apply()
     }
+
+    /* Data lokal HP, bentuk snapshot yang sama dengan desktop.
+       Isinya data contoh dan pesan yang ditulis pengguna di HP,
+       tanpa rahasia, jadi cukup SharedPreferences biasa. */
+    fun simpanDataLokal(json: String) {
+        prefs.edit().putString("data-lokal", json).apply()
+    }
+
+    fun ambilDataLokal(): String? = prefs.getString("data-lokal", null)
 
     var temaMode: String
         get() = prefs.getString("tema-mode", "sistem") ?: "sistem"

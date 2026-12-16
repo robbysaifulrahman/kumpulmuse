@@ -48,6 +48,14 @@ class AvatarRobotView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        try {
+            gambar(canvas)
+        } catch (abaikan: Throwable) {
+            // Avatar gagal digambar tidak boleh menjatuhkan layar.
+        }
+    }
+
+    private fun gambar(canvas: Canvas) {
         val skala = minOf(width, height) / 64f
         canvas.save()
         canvas.scale(skala, skala)
