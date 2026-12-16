@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   loadData: () => ipcRenderer.invoke('store:load'),
   saveData: (data) => ipcRenderer.send('store:save', data),
+  bersihkanSesiAkun: (memberId) => ipcRenderer.invoke('akun:bersihkan-sesi', memberId),
   writeDiag: (name, content) => ipcRenderer.invoke('diag:write', name, content),
   // Provider API (1.0.36): key hanya berjalan satu arah ke proses
   // main. Renderer menerima status dan hasil panggilan, tidak
@@ -36,6 +37,14 @@ contextBridge.exposeInMainWorld('api', {
   sinkronBatalQr: () => ipcRenderer.invoke('sinkron:batal-qr'),
   sinkronCabut: (deviceId) => ipcRenderer.invoke('sinkron:cabut', deviceId),
   sinkronKirimSnapshot: (snapshot) => ipcRenderer.send('sinkron:snapshot', snapshot),
+  sinkronKirimHasilAksi: (isi) => ipcRenderer.send('sinkron:hasil-aksi', isi),
   onSinkronAksi: (fn) => ipcRenderer.on('sinkron:aksi', (_e, isi) => fn(isi)),
-  onSinkronPerangkat: (fn) => ipcRenderer.on('sinkron:perangkat', (_e, isi) => fn(isi))
+  onSinkronPerangkat: (fn) => ipcRenderer.on('sinkron:perangkat', (_e, isi) => fn(isi)),
+  // Berkas dan unduhan (1.0.43): simpan lampiran data URL,
+  // buka berkas hasil unduhan, sorot di pengelola berkas, dan
+  // dengarkan progres unduhan blob dari webview akun.
+  simpanBerkasData: (isi) => ipcRenderer.invoke('berkas:simpan-data', isi),
+  bukaBerkas: (jalur) => ipcRenderer.invoke('berkas:buka', jalur),
+  tampilBerkasDiFolder: (jalur) => ipcRenderer.invoke('berkas:tampil-di-folder', jalur),
+  onUnduhanStatus: (fn) => ipcRenderer.on('unduhan:status', (_e, isi) => fn(isi))
 });

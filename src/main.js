@@ -25,10 +25,13 @@
  * pengelola berkas). Logika murninya hidup di unduhan.js (Node murni,
  * teruji headless). Pembuatan jendela tetap persis 1.0.0.
  */
-const { app, BrowserWindow, ipcMain, powerSaveBlocker, dialog, Menu, Notification, shell, clipboard, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, powerSaveBlocker, dialog, Menu, Notification, shell, clipboard, safeStorage, session } = require('electron');
 const path = require('path');
 const { Store } = require('./store');
-const { bersihkanNamaBerkas, namaBerkasDariUrl, entriMenuKonteks } = require('./unduhan');
+const {
+  bersihkanNamaBerkas, namaBerkasDariUrl, entriMenuKonteks,
+  namaBerkasUnduhan, formatProgresUnduhan
+} = require('./unduhan');
 const Gateway = require('./renderer/gateway');
 const Pembaruan = require('./pembaruan');
 const Sinkron = require('./sinkron');
@@ -47,6 +50,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#f7f1e5',
     title: 'KumpulMuse',
+    icon: path.join(__dirname, 'renderer', 'logo.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -56,6 +60,11 @@ function createWindow() {
     }
   });
   win.setMenuBarVisibility(false);
+  // Unduhan dari renderer sendiri, misalnya tombol Simpan
+  // lampiran yang merakit blob di memori, memakai pengatur
+  // yang sama dengan webview akun: dialog Simpan sistem lalu
+  // progres tampil di aplikasi.
+  pasangPengaturUnduhan(win.webContents.session);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
@@ -111,27 +120,57 @@ function kabarUnduhan(judul, isi, jalurBerkas) {
   } catch (err) { /* notifikasi tidak tersedia: log konsol di atas tetap ada */ }
 }
 
+let nomorUnduhan = 0;
+
+/* Status unduhan disiarkan ke renderer supaya progres dan
+ * hasil tampil di dalam aplikasi, bukan hanya notifikasi
+ * sistem. Renderer menampilkan bilah status di bawah. */
+function siarkanStatusUnduhan(isi) {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) win.webContents.send('unduhan:status', isi);
+}
+
 function pasangPengaturUnduhan(sesi) {
   if (!sesi || sesiBerpengaturUnduhan.has(sesi)) return;
   sesiBerpengaturUnduhan.add(sesi);
   sesi.on('will-download', (_event, item) => {
-    const namaMentah = item.getFilename() || namaBerkasDariUrl(item.getURL());
-    const nama = bersihkanNamaBerkas(namaMentah);
+    // Blob dan data URL tidak membawa nama berkas di URL.
+    // Nama diambil dari usulan halaman, lalu mime memberi
+    // ekstensi supaya berkas hasil simpan langsung dikenali.
+    const nama = namaBerkasUnduhan({
+      nama: item.getFilename(),
+      url: item.getURL(),
+      mime: typeof item.getMimeType === 'function' ? item.getMimeType() : ''
+    });
+    const id = ++nomorUnduhan;
     const win = BrowserWindow.getAllWindows()[0] || null;
     // Tahan dulu: tanpa setSavePath, Electron menyimpan sendiri
     // sebelum pemilik memilih lokasi. Dialog Simpan bawaan
     // sistem berbawaan folder Downloads pemilik.
     try { item.pause(); } catch (err) { /* item sudah jalan: dialog tetap ditawarkan */ }
+    siarkanStatusUnduhan({ id, nama, keadaan: 'menunggu' });
+    item.on('updated', (_e, state) => {
+      if (state !== 'progressing') return;
+      const progres = formatProgresUnduhan(
+        item.getReceivedBytes(),
+        typeof item.getTotalBytes === 'function' ? item.getTotalBytes() : 0
+      );
+      siarkanStatusUnduhan(Object.assign({ id, nama, keadaan: 'mengunduh' }, progres));
+    });
     let selesaiDicatat = false;
     item.once('done', (_e, state) => {
       if (selesaiDicatat) return;
       selesaiDicatat = true;
       if (state === 'completed') {
+        siarkanStatusUnduhan({ id, nama, keadaan: 'selesai', jalur: item.getSavePath() });
         kabarUnduhan('Unduhan selesai', nama + ' - klik untuk membuka di pengelola berkas', item.getSavePath());
       } else if (state === 'interrupted') {
+        siarkanStatusUnduhan({ id, nama, keadaan: 'gagal' });
         kabarUnduhan('Unduhan gagal', nama + ' terputus di tengah jalan.');
+      } else {
+        siarkanStatusUnduhan({ id, nama, keadaan: 'batal' });
       }
-      // state 'cancelled' = pemilik sendiri membatalkan dialog: senyap.
+      // state 'cancelled' = pemilik sendiri membatalkan dialog.
     });
     dialog.showSaveDialog(win, {
       title: 'Simpan unduhan',
@@ -206,6 +245,55 @@ app.whenReady().then(() => {
     } catch (err) {
       console.error('Gagal menyimpan data:', err);
     }
+  });
+
+  // Hapus agent (1.0.47): sesi login partisi akun itu
+  // dibersihkan supaya agent berikutnya tidak mewarisi login
+  // agent lama. Renderer hanya mengirim id angka.
+  ipcMain.handle('akun:bersihkan-sesi', async (_event, memberId) => {
+    const id = Number(memberId);
+    if (!Number.isInteger(id) || id <= 0) return { ok: false, pesan: 'Id agent tidak valid.' };
+    const sesi = session.fromPartition('persist:mp-akun-' + id);
+    await sesi.clearStorageData();
+    await sesi.clearCache();
+    return { ok: true };
+  });
+
+  // Berkas lampiran (1.0.43): renderer menyimpan lampiran
+  // data URL lewat dialog Simpan sistem, membuka berkas hasil
+  // unduhan, dan menyorotnya di pengelola berkas. Nama selalu
+  // dibersihkan di sini, jalur dari renderer tidak dipercaya
+  // mentah untuk penulisan.
+  ipcMain.handle('berkas:simpan-data', async (_event, isi) => {
+    const data = isi || {};
+    const cocok = /^data:([^;,]*);base64,([\s\S]*)$/.exec(String(data.dataUrl || ''));
+    if (!cocok) return { ok: false, pesan: 'Lampiran tidak terbaca sebagai data berkas.' };
+    const nama = namaBerkasUnduhan({ nama: data.nama, mime: data.mime || cocok[1] });
+    const win = BrowserWindow.getAllWindows()[0] || null;
+    const hasil = await dialog.showSaveDialog(win, {
+      title: 'Simpan lampiran',
+      defaultPath: path.join(app.getPath('downloads'), nama)
+    });
+    if (hasil.canceled || !hasil.filePath) return { ok: false, batal: true };
+    fs.writeFileSync(hasil.filePath, Buffer.from(cocok[2], 'base64'));
+    siarkanStatusUnduhan({ id: ++nomorUnduhan, nama, keadaan: 'selesai', jalur: hasil.filePath });
+    return { ok: true, jalur: hasil.filePath, nama };
+  });
+  ipcMain.handle('berkas:buka', async (_event, jalur) => {
+    const s = String(jalur || '');
+    if (/^https:\/\//i.test(s)) {
+      await shell.openExternal(s);
+      return { ok: true };
+    }
+    if (!s || !fs.existsSync(s)) return { ok: false, pesan: 'Berkas tidak ditemukan.' };
+    const galat = await shell.openPath(s);
+    return galat ? { ok: false, pesan: galat } : { ok: true };
+  });
+  ipcMain.handle('berkas:tampil-di-folder', (_event, jalur) => {
+    const s = String(jalur || '');
+    if (!s || !fs.existsSync(s)) return { ok: false };
+    shell.showItemInFolder(s);
+    return { ok: true };
   });
 
 
@@ -429,6 +517,17 @@ app.whenReady().then(() => {
   ipcMain.on('sinkron:snapshot', (_event, snapshot) => {
     snapshotTerakhir = snapshot;
     serverSinkron.siarkanSnapshot();
+  });
+  // Hasil aksi dari HP, misalnya tambah agent ditolak karena
+  // penuh, dikirim balik ke perangkat yang meminta supaya
+  // pesannya tampil jelas di HP.
+  ipcMain.on('sinkron:hasil-aksi', (_event, isi) => {
+    if (!isi || !isi.deviceId) return;
+    serverSinkron.kirimKePerangkat(String(isi.deviceId), {
+      jenis: 'hasil-aksi',
+      ok: !!isi.ok,
+      pesan: String(isi.pesan || '')
+    });
   });
   app.on('before-quit', () => serverSinkron.berhenti());
 

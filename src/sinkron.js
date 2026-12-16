@@ -460,6 +460,12 @@ class ServerSinkron {
   siarkan(objek) {
     this.koneksi.forEach((sesi) => this.kirimEnkripsi(sesi, objek));
   }
+  kirimKePerangkat(deviceId, objek) {
+    const sesi = this.koneksi.get(deviceId);
+    if (!sesi) return false;
+    this.kirimEnkripsi(sesi, objek);
+    return true;
+  }
 
   tanganiIsi(sesi, isi) {
     if (isi.jenis === 'minta-snapshot') { this.kirimSnapshot(sesi); return; }
