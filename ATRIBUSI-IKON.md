@@ -1,6 +1,6 @@
 # Atribusi ikon
 
-Ikon menu KumpulMuse memakai Uicons Regular Rounded dari Flaticon, paket resmi `@flaticon/flaticon-uicons` versi 3.3.1. Font subset lokal berisi sembilan ikon yang dipakai aplikasi, jadi ikon tidak dimuat dari internet saat aplikasi jalan.
+Ikon menu KumpulMuse memakai Uicons Regular Rounded dari Flaticon, paket resmi `@flaticon/flaticon-uicons` versi 3.3.1. Desktop memakai font subset lokal berisi sembilan ikon. Android menggambar outline glyph yang sama sebagai vektor di kode, jadi ikon tidak dimuat dari internet saat aplikasi jalan dan tidak bergantung pada pemuatan font ikon di perangkat.
 
 Uicons by [Flaticon](https://www.flaticon.com/uicons)
 

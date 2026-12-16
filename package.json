@@ -1,6 +1,6 @@
 {
   "name": "kumpulmuse",
-  "version": "1.0.40",
+  "version": "1.0.51",
   "description": "KumpulMuse: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
   "author": "KumpulMuse",
   "license": "UNLICENSED",
@@ -8,7 +8,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js && node test/pembaruan.test.js && node test/proyek.test.js && node test/sinkron.test.js && node test/sesi.test.js && node test/analitik.test.js && node test/avatar.test.js",
+    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js && node test/pembaruan.test.js && node test/proyek.test.js && node test/sinkron.test.js && node test/sesi.test.js && node test/analitik.test.js && node test/avatar.test.js && node test/tema.test.js && node test/chat.test.js && node test/agent.test.js && node test/relay-siap.test.js && node test/panen.test.js && node test/akun-muat.test.js",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:win:zip": "electron-builder --win zip --x64 --publish never",
@@ -35,7 +35,7 @@
         "deb"
       ],
       "category": "Network",
-      "icon": "build/icon.png",
+      "icon": "build/icons",
       "artifactName": "KumpulMuse-${version}-linux-x64.${ext}",
       "maintainer": "KumpulMuse",
       "syncDesktopName": true
