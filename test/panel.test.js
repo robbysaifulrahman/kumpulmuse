@@ -87,7 +87,7 @@ assert.ok(appJs.includes('ikatPembatasPanel();'), 'pengikat pembatas harus dipan
 /* Kaki sidebar rapi: tema, tombol Pengaturan berikon, baris versi */
 assert.ok(html.includes('class="settings-btn" id="btn-settings"'), 'tombol Pengaturan kaki sidebar harus blok lebar penuh');
 assert.ok(html.includes('settings-ikon'), 'tombol Pengaturan harus berikon gerigi');
-assert.ok(html.includes('class="versi-pill">v1.0.38</span>'), 'pil versi harus ada di kaki sidebar');
+assert.ok(html.includes('class="versi-pill">v1.0.39</span>'), 'pil versi harus ada di kaki sidebar');
 assert.ok(html.includes('Lokal di perangkat ini'), 'teks lokal harus satu baris dengan pil versi');
 const kaki = html.slice(html.indexOf('class="side-foot"'), html.indexOf('</aside>'));
 assert.ok(!kaki.includes('bukan produk Meta'), 'catatan independen pindah dari kaki sidebar');

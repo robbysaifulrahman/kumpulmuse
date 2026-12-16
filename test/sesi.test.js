@@ -77,7 +77,7 @@ assert.ok(appJs.includes("showView('monitor')"), 'Monitor tampilan awal aplikasi
 assert.ok(appJs.includes('state.sessions'), 'sesi tersimpan di state.sessions');
 assert.ok(appJs.includes("type=\"date\"") && appJs.includes("type=\"time\""),
   'form sesi memakai input tanggal dan jam');
-assert.ok(appJs.includes('versi: 2'), 'snapshot sinkron versi 2');
+assert.ok(appJs.includes('versi: 3'), 'snapshot sinkron versi 3');
 assert.ok(appJs.includes('sessions: state.sessions'), 'snapshot membawa sessions');
 assert.ok(appJs.includes('memberIds: state.members.filter'),
   'snapshot skills membawa memberIds pemakai skill');

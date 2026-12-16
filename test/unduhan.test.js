@@ -126,8 +126,8 @@ for (const [nama, isi] of [['relay.js', relayJs], ['store.js', storeJs], ['prelo
 }
 assert.ok(!mainJs.includes("on('ready-to-show'") && !mainJs.includes('show: false'),
   'pembuatan jendela tidak boleh berubah (pelajaran 1.0.1/1.0.2)');
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.38',
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.39',
   'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.38'), 'footer sidebar harus v1.0.38');
+assert.ok(html.includes('v1.0.39'), 'footer sidebar harus v1.0.38');
 
 console.log('SEMUA TES UNDUHAN LOLOS: nama berkas dibersihkan (traversal/kontrol/kolon/kosong/panjang); nama dari URL; partisi persist:mp-akun-<id> terpetakan (lainnya null); entri menu konteks per media/tautan/teks/isian persis; main.js memasang will-download sekali per sesi + dialog Simpan berbawaan Downloads + showItemInFolder + menu downloadURL/copyImageAt; berkas terlindung bersih; pembuatan jendela utuh; versi 1.0.38.');
