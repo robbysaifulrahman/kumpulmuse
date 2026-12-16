@@ -403,6 +403,43 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         return kolom
     }
 
+
+    /* Baris agent: avatar robot dari snapshot desktop di kiri,
+       nama tampil dengan peran tepat di bawahnya. Snapshot lama
+       tanpa bidang avatar jatuh ke wajah bawaan berdasarkan id. */
+    private fun avatarDari(m: JSONObject?): AvatarRobotView {
+        val a = m?.optJSONObject("avatar")
+        val wajahBawaan = listOf(
+            "kotak-antena", "lingkaran-visor", "kubah-senyum", "segienam-zigzag",
+            "kapsul-cincin", "kapsul-visor", "berlian-bintang", "segitiga-senyum",
+            "kotak-visor", "lingkaran-antena", "kubah-visor", "segienam-senyum",
+            "berlian-zigzag", "segitiga-bintang", "persegi-telinga", "kapsul-bintang"
+        )
+        val wajah = a?.optString("wajah")?.ifBlank { null }
+            ?: wajahBawaan[(m?.optInt("id") ?: 0).mod(wajahBawaan.size)]
+        val warna = a?.optString("warna")?.ifBlank { null }
+            ?: m?.optString("color")?.ifBlank { null } ?: "#0E7C86"
+        val v = AvatarRobotView(this, wajah, warna)
+        v.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        v.contentDescription = "Avatar " + (m?.optString("name") ?: "agent")
+        return v
+    }
+
+    private fun barisAgent(m: JSONObject?, nama: String, peran: String): LinearLayout {
+        val baris = LinearLayout(this)
+        baris.orientation = LinearLayout.HORIZONTAL
+        baris.gravity = Gravity.CENTER_VERTICAL
+        baris.addView(avatarDari(m))
+        val kolom = namaDanPeran(nama, peran)
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        params.leftMargin = dp(10)
+        kolom.layoutParams = params
+        baris.addView(kolom)
+        return baris
+    }
+
     private fun formatWaktu(ts: Long): String {
         if (ts <= 0) return ""
         return SimpleDateFormat("d MMM HH.mm", Locale("id", "ID")).format(Date(ts))
@@ -540,7 +577,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         ))
         val penanggung = anggota(s.optInt("memberId"))
         if (penanggung != null) {
-            k.addView(namaDanPeran(penanggung.optString("name"), penanggung.optString("role")))
+            k.addView(barisAgent(penanggung, penanggung.optString("name"), penanggung.optString("role")))
         } else {
             k.addView(namaDanPeran("Belum ditunjuk", "Penanggung jawab"))
         }
@@ -761,7 +798,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
         gridKartu(anggotaDaftar.map { m ->
             val k = kartu()
-            k.addView(namaDanPeran(m.optString("name"), m.optString("role")))
+            k.addView(barisAgent(m, m.optString("name"), m.optString("role")))
             k.addView(teks("Ketuk untuk chat pribadi", 12f, true, warnaTeal))
             k.isClickable = true
             k.isFocusable = true
@@ -850,7 +887,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         } else {
             gridKartu(laporan.sortedByDescending { it.optLong("ts") }.take(5).map { r ->
                 val k = kartu()
-                k.addView(namaDanPeran(
+                val pelapor = anggota(r.optInt("memberId"))
+                k.addView(barisAgent(
+                    pelapor ?: snapshot?.optJSONObject("owner"),
                     r.optString("nama", "Bos"),
                     r.optString("peran", "Pemilik") + " · " + formatWaktu(r.optLong("ts"))
                 ))
@@ -1004,7 +1043,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             )
             if (indeks > 0) params.topMargin = dp(12)
             baris.layoutParams = params
-            val nama = namaDanPeran(m.optString("name"), m.optString("role"))
+            val nama = barisAgent(m, m.optString("name"), m.optString("role"))
             if (lebarBesar) {
                 baris.addView(nama, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             } else {
@@ -1031,7 +1070,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         k.addView(teks(p.optString("nama"), 16f, true))
         val penanggung = anggota(p.optInt("memberId"))
         if (penanggung != null) {
-            k.addView(namaDanPeran(penanggung.optString("name"), penanggung.optString("role")))
+            k.addView(barisAgent(penanggung, penanggung.optString("name"), penanggung.optString("role")))
         }
         k.addView(teks(labelStatus(p.optString("status")), 12f, true,
             if (p.optString("status") == "terhambat") warnaOranye else warnaTeal))
@@ -1102,7 +1141,8 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             val dariBos = pesan.optString("senderType") == "owner"
             val pengirim = if (dariBos) null else anggota(pesan.optInt("memberId"))
             val k = kartu()
-            k.addView(namaDanPeran(
+            k.addView(barisAgent(
+                if (dariBos) snap.optJSONObject("owner") else pengirim,
                 if (dariBos) snap.optJSONObject("owner")?.optString("name", "Bos") ?: "Bos"
                 else pengirim?.optString("name") ?: "Anggota",
                 (if (dariBos) "Pemilik" else pengirim?.optString("role") ?: "") +
@@ -1151,7 +1191,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             tampilkan()
         })
         judulBagian(m.optString("name"))
-        konten.addView(namaDanPeran(m.optString("name"), m.optString("role")))
+        konten.addView(barisAgent(m, m.optString("name"), m.optString("role")))
         val pesanDaftar = daftarJson(
             snap.optJSONObject("privateChats")?.optJSONArray(memberId.toString())
         )
@@ -1164,7 +1204,12 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         pesanDaftar.forEach { pesan ->
             val dari = pesan.optString("dari")
             val k = kartu()
-            k.addView(namaDanPeran(
+            k.addView(barisAgent(
+                when (dari) {
+                    "bos" -> snap.optJSONObject("owner")
+                    "agent" -> m
+                    else -> null
+                },
                 when (dari) {
                     "bos" -> snap.optJSONObject("owner")?.optString("name", "Bos") ?: "Bos"
                     "agent" -> m.optString("name")
