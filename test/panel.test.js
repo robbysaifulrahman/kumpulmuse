@@ -84,4 +84,15 @@ assert.ok(blokIkat.includes('save();'), 'saat seretan lepas, lebar harus disimpa
 assert.ok(appJs.includes("document.body.classList.add('mp-dragging')"), 'selama menyeret kelas mp-dragging harus terpasang');
 assert.ok(appJs.includes('ikatPembatasPanel();'), 'pengikat pembatas harus dipanggil dari bind()');
 
+/* Kaki sidebar rapi: tema, tombol Pengaturan berikon, baris versi */
+assert.ok(html.includes('class="settings-btn" id="btn-settings"'), 'tombol Pengaturan kaki sidebar harus blok lebar penuh');
+assert.ok(html.includes('settings-ikon'), 'tombol Pengaturan harus berikon gerigi');
+assert.ok(html.includes('class="versi-pill">v1.0.38</span>'), 'pil versi harus ada di kaki sidebar');
+assert.ok(html.includes('Lokal di perangkat ini'), 'teks lokal harus satu baris dengan pil versi');
+const kaki = html.slice(html.indexOf('class="side-foot"'), html.indexOf('</aside>'));
+assert.ok(!kaki.includes('bukan produk Meta'), 'catatan independen pindah dari kaki sidebar');
+assert.ok(html.includes('aplikasi independen, bukan produk Meta'), 'catatan independen tampil di Pengaturan bagian Tentang');
+assert.ok(kaki.indexOf('tema-pilih') < kaki.indexOf('btn-settings') && kaki.indexOf('btn-settings') < kaki.indexOf('side-versi'), 'urutan kaki sidebar: tema, Pengaturan, versi');
+assert.ok(appJs.includes("$('#btn-settings').classList.toggle('active'"), 'keadaan aktif tombol Pengaturan mengikuti halaman');
+
 console.log('SEMUA TES PANEL LOLOS: #panel-splitter ada di #main + tampil hanya saat panel terparkir (saudara umum sesudah #view-akun.hidden, order 2, kursor ew-resize); lebar panel = var(--panel-w, 330px) dengan bawaan persis 330px dan panel di order 3; ubin 1.0.22 utuh (240px, scroll, interaktif); logika app.js lengkap (rentang min 260 + batas atas hidup min(1100, 55% lebar jendela) sejak 1.0.27, bawaan 330, baca settings.panelWidth saat init, seret hidup lewat pointermove jendela, simpan settings.panelWidth + save() saat lepas, webview tidak menelan pointer selama menyeret).');

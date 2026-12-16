@@ -24,7 +24,7 @@
  *    sekali-tampil TIDAK menyentuh state/save/log; batas 10
  *    di HTML + render; berkas terlindung (relay.js/main.js/
  *    preload.js/store.js) bebas logika slot; nol token
- *    tertanam; versi 1.0.37.
+ *    tertanam; versi 1.0.38.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -192,7 +192,7 @@ for (const [nama, isi] of [['relay.js', relayJs], ['main.js', mainJs], ['preload
 }
 // Nol token tertanam + versi konsisten 1.0.35.
 assert.ok(!/mph_[A-Za-z0-9]{16,}/.test(appJs), 'app.js TIDAK BOLEH memuat token hub tertanam');
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.37', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.37'), 'footer sidebar harus v1.0.37');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.38', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.38'), 'footer sidebar harus v1.0.38');
 
-console.log('SEMUA TES SLOT LOLOS: validasi nama 1–40 + peran maks 60 persis kontrak server; penomoran slot (terkecil kosong 6–10, penuh = total 10 / slot terikat semua); payload POST /members (role kosong tidak dikirim); respons (slug+token wajib, cacat null, role bawaan); ikatan hubSlug persis + nama untuk lima lama; tanpa-jendela (bos dilewati); cabang hubSlug di hubCariAnggota/hubSlugAnggota tanpa mengubah perilaku nama; alur tambah (cek slot SEBELUM POST, galat server apa adanya, akun masuk semua grup); token sekali-tampil tanpa state/save/log; batas 10 di UI; berkas terlindung bersih; versi 1.0.37.');
+console.log('SEMUA TES SLOT LOLOS: validasi nama 1–40 + peran maks 60 persis kontrak server; penomoran slot (terkecil kosong 6–10, penuh = total 10 / slot terikat semua); payload POST /members (role kosong tidak dikirim); respons (slug+token wajib, cacat null, role bawaan); ikatan hubSlug persis + nama untuk lima lama; tanpa-jendela (bos dilewati); cabang hubSlug di hubCariAnggota/hubSlugAnggota tanpa mengubah perilaku nama; alur tambah (cek slot SEBELUM POST, galat server apa adanya, akun masuk semua grup); token sekali-tampil tanpa state/save/log; batas 10 di UI; berkas terlindung bersih; versi 1.0.38.');

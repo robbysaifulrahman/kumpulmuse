@@ -124,7 +124,7 @@ async function main() {
   assert.ok(appJs.includes('tanyaAnggotaApi(m, g, antarText)'), 'ronde utama memanggil anggota API');
   assert.ok(appJs.includes('tanyaAnggotaApi(m, g, teksAntar)'), 'router memanggil anggota API');
   assert.ok(appJs.includes('Provider API '), 'error provider tampil di feed');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.37');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.38');
 
   console.log('SEMUA TES PROVIDER LOLOS: preset OpenRouter sampai Custom, preset lama jatuh ke Custom dengan base URL tersimpan, validasi, vault terenkripsi dan mode polos jujur, server tiruan /models + /chat/completions dengan system prompt skill, error HTTP jelas, key tidak bocor ke berkas/status/badan permintaan, IPC satu arah.');
 }

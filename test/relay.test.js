@@ -1034,8 +1034,8 @@ async function main() {
   assert.ok(mainJs.includes('writeDiag'), 'main.js harus menulis diagnostik lewat Store.writeDiag');
   const cssSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
   assert.ok(cssSrc.includes('.akun-dot'), 'styles.css harus punya kelas titik status akun');
-  assert.ok(htmlSrc.includes('v1.0.37'), 'footer sidebar harus mencetak versi v1.0.24');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.37', 'package.json harus versi 1.0.35');
+  assert.ok(htmlSrc.includes('v1.0.38'), 'footer sidebar harus mencetak versi v1.0.24');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.38', 'package.json harus versi 1.0.35');
 
   // 19a. evaluateRows: multiset, pengecualian pesan terkirim,
   // aturan posisi, dan alasan penolakan untuk kamera diagnostik.
@@ -1312,7 +1312,7 @@ async function main() {
   assert.ok(appJs.includes('Berkas diagnostik gagal ditulis: '), 'catatan timeout wajib menyebut kegagalan tulis berkas diagnostik secara eksplisit (1.0.10)');
   assert.ok(appJs.includes('Watchdog jalur: '), 'berkas diagnostik wajib memuat status watchdog jalur (1.0.10)');
   assert.ok(appJs.includes('Kolektor aktif (polling terakhir): '), 'berkas diagnostik wajib memuat kolektor aktif (1.0.10)');
-  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — KumpulMuse v1.0.37'), 'berkas diagnostik harus berlabel v1.0.24');
+  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.38'), 'berkas diagnostik harus berlabel v1.0.24');
   assert.ok(appJs.includes('RANTAI YANG SAMA (1.0.10)'), 'uji diri harus terdokumentasi memakai rantai kolektor yang sama dengan ronde (1.0.10)');
 
   // 21a. WATCHDOG: loop polling mati total (guest tidak pernah
@@ -2380,9 +2380,9 @@ async function main() {
     const iParkir = cssSrc.indexOf('#view-akun.hidden {');
     const parkirAkun = cssSrc.slice(iParkir, cssSrc.indexOf('}', iParkir));
     assert.ok(iParkir >= 0 && parkirAkun.length > 0, 'aturan panel #view-akun.hidden harus ada');
-    assert.ok(/position:\s*fixed/.test(parkirAkun) && /right: calc\(-1/.test(parkirAkun), 'panel di luar Ruang Grup terparkir di luar layar dengan ukuran nyata (1.0.37)');
+    assert.ok(/position:\s*fixed/.test(parkirAkun) && /right: calc\(-1/.test(parkirAkun), 'panel di luar Ruang Grup terparkir di luar layar dengan ukuran nyata (1.0.38)');
     assert.ok(!/display:\s*none/.test(parkirAkun), 'panel 1.0.21 TIDAK BOLEH display:none (membekukan guest, pelajaran 1.0.11)');
-    assert.ok(cssSrc.includes('body.panel-agen #view-akun.hidden'), 'panel hanya tampil pada Ruang Grup (1.0.37)');
+    assert.ok(cssSrc.includes('body.panel-agen #view-akun.hidden'), 'panel hanya tampil pada Ruang Grup (1.0.38)');
     // CATATAN REVISI TERBUKA (1.0.24): lebar panel bukan lagi
     // angka mati — pemilik mengaturnya sendiri lewat pembatas
     // geser, lebar hidup di var(--panel-w, 330px) dengan 330px
@@ -2571,7 +2571,7 @@ async function main() {
     assert.ok(/flex:\s*0 0 var\(--panel-w, 330px\)/.test(panel22), 'panel harus flex: 0 0 var(--panel-w, 330px) (lebar variabel yang digeser pemilik, bawaan 330px)');
     assert.ok(!/520px/.test(panel22), 'lebar mati 520px 1.0.22 harus sudah dicabut dari blok panel');
     assert.ok(/body\.panel-agen #view-akun\.hidden \{[^}]*pointer-events:\s*auto/.test(cssSrc), 'panel di Ruang Grup pointer-events: auto, pemilik bisa klik ke dalam ubin');
-    assert.ok(/pointer-events:\s*none/.test(panel22), 'panel terparkir di luar Ruang Grup tidak menerima klik (1.0.37)');
+    assert.ok(/pointer-events:\s*none/.test(panel22), 'panel terparkir di luar Ruang Grup tidak menerima klik (1.0.38)');
     const iTumpuk22 = cssSrc.indexOf('#view-akun.hidden #webview-stack {');
     const tumpuk22 = cssSrc.slice(iTumpuk22, cssSrc.indexOf('}', iTumpuk22));
     assert.ok(/overflow-y:\s*auto/.test(tumpuk22), 'tumpukan ubin harus bisa di-scroll vertikal supaya semua ubin bertinggi baca nyata bisa dijangkau');
