@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sinkron desktop jalan lewat WebSocket jaringan lokal tanpa
+     TLS, isinya terenkripsi ujung ke ujung dengan kunci sesi
+     dari QR pairing. Cleartext hanya untuk jalur lokal itu. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
