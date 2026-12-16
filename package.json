@@ -1,6 +1,6 @@
 {
   "name": "kumpulmuse",
-  "version": "1.0.37",
+  "version": "1.0.38",
   "description": "KumpulMuse: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
   "author": "KumpulMuse",
   "license": "UNLICENSED",
@@ -8,10 +8,11 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js",
+    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js && node test/pembaruan.test.js && node test/proyek.test.js && node test/sinkron.test.js && node test/sesi.test.js && node test/analitik.test.js",
     "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
-    "dist:win:zip": "electron-builder --win zip --x64 --publish never"
+    "dist:win:zip": "electron-builder --win zip --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -63,8 +64,29 @@
       "runAfterFinish": true
     },
     "npmRebuild": false,
-    "nodeGypRebuild": false
+    "nodeGypRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "robbysaifulrahman",
+        "repo": "kumpulmuse",
+        "private": true
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png",
+      "artifactName": "KumpulMuse-${version}-mac-${arch}.${ext}"
+    }
   },
   "homepage": "https://github.com/pianpilova-web/Muse-Productive",
-  "desktopName": "id.kumpulmuse.app"
+  "desktopName": "id.kumpulmuse.app",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "qrcode": "^1.5.4"
+  }
 }

@@ -1,10 +1,10 @@
-# KumpulMuse 1.0.37
+# KumpulMuse 1.0.38
 
 Versi Windows dan Linux untuk pemakaian pribadi. Aplikasi ini menggabungkan beberapa akun Muse dan model API dalam satu grup chat. Mode Relay adalah jalur utama untuk akun Muse dan tidak membutuhkan server hub.
 
 ## Pasang di Windows
 
-Untuk pemasangan permanen, unduh `KumpulMuse-1.0.37-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+Untuk pemasangan permanen, unduh `KumpulMuse-1.0.38-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
 
 Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
 
@@ -15,15 +15,35 @@ Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandata
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.37-linux-x64.AppImage
-./KumpulMuse-1.0.37-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.38-linux-x64.AppImage
+./KumpulMuse-1.0.38-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.37-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.38-linux-x64.deb
 ```
+
+Beranda juga menampilkan ringkasan angka, proyek aktif, hambatan, proyek yang menunggu persetujuan Bos, dan laporan terakhir dari agent. Proyek bisa ditambah, diubah, dan dihapus. Status terhambat wajib disertai catatan hambatan. Proyek yang menunggu persetujuan punya tombol Setujui dan Minta revisi, keputusannya tercatat di proyek itu. Laporan bisa ditambah manual, dan balasan agent dari chat pribadi bisa disimpan jadi laporan.
+
+Klik nama agent untuk membuka chat pribadi dengannya. Riwayat chat pribadi tersimpan per agent di perangkat ini, terpisah dari feed Grup Tim. Akun Muse menjawab lewat relay ke jendela akun itu saja, anggota Provider API menjawab lewat chat completions.
+
+## Android pendamping lewat QR pairing
+
+KumpulMuse punya aplikasi Android pendamping di folder android. HP terhubung ke desktop lewat QR code seperti WhatsApp Web. Buka Pengaturan di desktop bagian Perangkat terhubung, tekan Tampilkan QR pairing, lalu pindai kode itu dari aplikasi Android. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.
+
+Sesudah terhubung, Beranda di HP menampilkan proyek aktif, hambatan, menunggu persetujuan dengan tombol Setujui dan Minta revisi, dan laporan. Snapshot sinkron versi 2 dari desktop juga membawa sesi dan daftar ringkas skill beserta pemakainya, jadi HP membaca jadwal dan skill yang sama. Tab Grup dan Chat pribadi tersinkron dari desktop. Pesan dari HP diteruskan desktop ke agent yang dituju, balasannya kembali ke HP lewat sinkron yang sama.
+
+Kode pairing berlaku 5 menit dan hanya bisa dipakai sekali. Sambungan berikutnya berjalan sendiri tanpa QR. Perangkat bisa dicabut dari Pengaturan desktop, sesudah itu HP harus memindai QR lagi. Pesan sinkron terenkripsi ujung ke ujung dengan kunci yang diturunkan dari pertukaran X25519 dan rahasia di QR. Sesi pairing di HP tersimpan terenkripsi Android Keystore, kunci sesi di desktop tersimpan di vault terenkripsi.
+
+Sinkron tahap ini jalan di jaringan lokal. Tanpa server relay, HP di luar jaringan desktop tidak bisa menyambung.
+
+## Pembaruan dari dalam aplikasi
+
+Buka Pengaturan, lalu klik Cek pembaruan. Bila versi baru tersedia, catatan rilisnya tampil di halaman itu. Paket installer Windows dan AppImage Linux bisa mengunduh lalu memasang pembaruan sendiri lewat tombol Unduh pembaruan dan Pasang dan mulai ulang, tanpa uninstall. Paket deb dan zip hanya diberi tahu, berkas barunya diunduh dari halaman rilis lalu dipasang seperti biasa.
+
+Repo rilis ini privat, jadi cek pembaruan butuh token GitHub milikmu sendiri. Isi token pada kolom Token GitHub di Pengaturan, lalu klik Simpan token. Token tersimpan terenkripsi di perangkat ini memakai penyimpanan aman sistem operasi, tidak ditampilkan lagi sesudah disimpan, dan bisa dihapus kapan saja dari halaman yang sama. Tanpa token, aplikasi menampilkan penjelasan kebutuhan token itu, bukan error mentah. Sesudah repo rilis dialihkan menjadi publik, pembaruan dalam aplikasi berjalan tanpa token.
 
 ## Login dan kalibrasi
 
@@ -36,6 +56,18 @@ sudo apt install ./KumpulMuse-1.0.37-linux-x64.deb
 
 Akun tambahan sampai total 10 bisa ditambah lokal tanpa hub. Login dan kalibrasi tetap dilakukan per akun.
 
+## Monitor, Sesi, dan Analitik
+
+Aplikasi membuka halaman Monitor. Di sana ada angka proyek aktif, hambatan, proyek yang menunggu persetujuan, laporan, agent aktif, dan perangkat yang terhubung. Daftar kegiatan terdekat mengambil sesi yang belum selesai. Daftar butuh perhatian mengambil proyek terhambat dan proyek yang menunggu persetujuan. Tombol Ke Sesi dan Ke Beranda membuka halaman rinciannya.
+
+Navigasi utama berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Provider API. Pengaturan ada di kaki sidebar. Beranda memegang rincian proyek, laporan, akun, provider, skill, dan grup.
+
+Halaman Sesi dipakai untuk jadwal tim. Klik Tambah sesi, isi judul dan tanggal, jam boleh kosong, pilih penanggung jawab dan status, lalu simpan. Sesi tampil berkelompok per tanggal dan urut jam. Status diganti cepat lewat tombol Mulai, Selesai, atau Jadwalkan lagi. Sesi tersimpan di perangkat ini dan ikut terkirim ke HP yang terhubung.
+
+Halaman Analitik menampilkan kartu angka, grafik batang proyek per status, sesi per status, dan laporan per agent, lalu tabel per agent. Semua angka dihitung dari data yang tersimpan di perangkat ini. Bila data belum ada, halaman itu menuliskan keadaan kosongnya.
+
+Jendela sempit menyesuaikan sendiri. Lebar 768 memakai rel ikon di kiri. Lebar 430 dan 360 memakai navigasi bawah tetap berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Pengaturan. Pada lebar kecil itu, daftar akun, provider, skill, dan grup dibuka dari kartu di Beranda.
+
 ## Provider API dan Skill
 
 1. Buka menu Provider API, klik Tambah provider, lalu pilih preset seperti OpenRouter atau Ollama, atau Custom untuk endpoint OpenAI-compatible lain.
@@ -46,6 +78,10 @@ Akun tambahan sampai total 10 bisa ditambah lokal tanpa hub. Login dan kalibrasi
 
 API key tersimpan terenkripsi di perangkat ini dan tidak ditampilkan lagi. Skill anggota API bekerja sebagai system prompt. Skill akun Muse dikirim sebagai konteks pada pesan grup pertama sesudah dipasang atau berubah.
 
+## Tema tampilan
+
+Pilihan tema ada di kaki sidebar. Ada tiga mode, yaitu Terang, Gelap, dan Sistem. Mode Sistem mengikuti tema sistem operasi dan berubah sendiri saat tema sistem berubah. Pilihanmu tersimpan dan tetap dipakai saat aplikasi dibuka lagi. Bawaan awalnya Sistem.
+
 ## Mode Hub
 
 Alamat hub dan token bawaan kosong. Mode Hub hanya bekerja bila kamu memasang server hub sendiri yang kompatibel, lalu mengisi alamat dan tokennya di Pengaturan. Jangan mengisi token hub milik orang lain.
@@ -53,3 +89,11 @@ Alamat hub dan token bawaan kosong. Mode Hub hanya bekerja bila kamu memasang se
 ## Catatan
 
 Komputer harus menyala dan aplikasi harus terbuka agar relay bekerja. Tampilan Muse yang berubah dapat membuat kalibrasi perlu diulang. Hasil build ini untuk pemakaian pribadi dan belum ditandatangani secara digital.
+
+## Peta jalan
+
+Tahap berikutnya adalah server relay terenkripsi ujung ke ujung, supaya HP dan desktop bisa sinkron dari mana saja tanpa satu jaringan lokal. Relay hanya meneruskan pesan terenkripsi, isi percakapan tetap hanya terbaca di HP dan desktop pemiliknya.
+
+Sesudah itu KumpulMuse diproduksi secara luas. Pekerjaannya meliputi repo publik, penandatanganan aplikasi Windows dan Mac, distribusi Android, dan izin pemilik proyek asal, karena lisensi proyek asal UNLICENSED dan pembagian ke publik butuh izin pemiliknya.
+
+Ikon menu memakai Uicons by Flaticon dengan atribusi di Pengaturan bagian Tentang. Rinciannya ada di `ATRIBUSI-IKON.md`.

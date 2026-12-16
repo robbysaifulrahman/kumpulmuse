@@ -39,3 +39,33 @@ Rename KumpulMuse: nama aplikasi, appId id.kumpulmuse.app, Grup Tim, pemilik Bos
 ## Gerbang uji lokal sebelum build GitHub
 
 Workflow GitHub hanya dijalankan sesudah gerbang uji lokal lulus di mesin pengembangan. Gerbangnya: npm test penuh, build lokal Linux AppImage dan deb, build lokal Windows zip, lalu smoke test aplikasi hasil paket Linux dengan HOME sementara. Installer NSIS dibuat di runner Windows GitHub Actions karena VM Linux tidak punya Wine, dan konfigurasinya dikunci oleh test installer supaya shortcut Desktop dan Start Menu, nama tampil uninstaller, pemasangan per pengguna, dan pilihan folder instalasi tidak regresi. Perubahan yang belum melewati gerbang ini tidak diupload untuk build, supaya aplikasi siap pakai tidak menumpuk dari perubahan belum teruji.
+
+## 1.0.38 redesign terang bersih dan tiga mode tema
+
+Tampilan didesain ulang dari konsep terang bersih. Latar krem hangat, sidebar putih krem ramping, kartu putih membulat, aksen teal dan oranye. Peran selalu tepat di bawah nama tampil di kartu akun, daftar sidebar, feed grup, dan popup mention. Tiga mode tema tersedia, yaitu Terang, Gelap, dan Sistem. Mode Sistem mengikuti prefers-color-scheme dan berubah otomatis saat tema sistem operasi berubah. Pilihan tersimpan di settings.temaMode dengan bawaan Sistem. Semua teks UI dan dokumen melewati Humanizer. Gerbang uji lokal tetap berlaku sebelum build GitHub.
+
+Pembaruan dalam aplikasi memakai electron-updater dengan feed GitHub Releases repo privat kumpulmuse. Token GitHub pengguna disimpan terenkripsi safeStorage di vault yang sama dengan API key, tidak pernah dikembalikan ke renderer, dan tidak ada token tertanam di kode atau paket. Tanpa token, cek pembaruan menampilkan penjelasan kebutuhan token. Installer Windows dan AppImage memasang sendiri. Paket deb dan zip hanya diberi tahu lalu mengunduh manual. Workflow release mengunggah latest.yml dan latest-linux.yml bersama aset lain.
+
+## 1.0.38 Android pendamping dan QR pairing
+
+Fitur jaringan tambahan yang sempat dibangun pada 1.0.38 dihapus atas keputusan Robby, termasuk kartu Pengaturannya, kode klien, paket server, biner pendamping, suite uji, dan tangkapan layarnya. Aplikasi kembali memakai koneksi normal.
+
+Penggantinya adalah Android pendamping dengan sinkron QR pairing seperti WhatsApp Web. Desktop menjalankan server WebSocket di jaringan lokal pada port 47832. Pengaturan bagian Perangkat terhubung menampilkan QR berisi alamat server, kode pairing sekali pakai berumur 5 menit, rahasia pairing, dan kunci publik desktop. Aplikasi Android di folder android memindai QR itu, menurunkan kunci sesi dari pertukaran X25519 dicampur rahasia QR lewat HKDF SHA-256, lalu semua pesan sinkron terenkripsi AES-256-GCM. Perangkat tidak dikenal ditolak, kode kedaluwarsa ditolak, perangkat yang dicabut dari desktop kehilangan kunci sesinya. Sesi pairing di HP tersimpan terenkripsi Android Keystore, kunci privat desktop dan kunci sesi perangkat tersimpan di vault safeStorage desktop.
+
+Snapshot dari renderer desktop membawa proyek, laporan, anggota, grup, pesan grup, dan chat pribadi ke HP. Aksi dari HP, yaitu keputusan persetujuan, kirim pesan grup, dan kirim chat pribadi, diteruskan ke renderer dan dijalankan fungsi yang sama dengan aksi di desktop. Balasan agent kembali ke HP lewat snapshot berikutnya. Batasnya jelas: sinkron tahap ini jalan saat HP dan desktop satu jaringan lokal atau desktop terjangkau dari HP, tanpa server relay cloud.
+
+Aplikasi Android memakai Kotlin, CameraX dan ML Kit untuk memindai QR, OkHttp untuk WebSocket, tema Terang Gelap Sistem, peran di bawah nama tampil, teks Humanizer. Workflow build-android.yml disiapkan untuk membangun APK debug secara manual di GitHub Actions dan belum dijalankan.
+
+## 1.0.38 Monitor, Sesi, Analitik, dan responsif desktop
+
+Navigasi utama sidebar berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Provider API. Pengaturan tetap tombol kaki sidebar. Bagian Akun Muse, Provider API, Skill, dan Ruang Grup tetap di sidebar dengan deskripsi 12px. Monitor jadi tampilan awal saat aplikasi dibuka dan memegang ringkasan serta daftar perhatian. Beranda memegang rincian proyek, laporan, akun, provider, skill, dan grup.
+
+Modul murni baru src/renderer/sesi.js memakai pola UMD yang sama dengan proyek.js. Isinya normalisasiSesi, validasiSesi dengan judul dan tanggal wajib serta format jam HH:MM, sesiTerdekat, labelStatus, grupPerTanggal, dan analitikDari. Sesi tersimpan di state.sessions dengan skema id, judul, tanggal, jam, memberId, status, catatan, dibuatAt, dan diubahAt. Analitik menghitung proyek per status, sesi per status, laporan per agent, keputusan Disetujui dan Minta revisi, dan baris per agent dari state apa adanya.
+
+Snapshot sinkron naik ke versi 2. bangunSnapshot di app.js sekarang membawa sessions dan skills ringkas berisi id, name, description, enabled, source, dan memberIds pemakai skill. Android membaca field itu. Berkas src/sinkron.js dan folder android tidak diubah pada bagian desktop ini.
+
+Responsif diuji dari renderer sebenarnya dengan data contoh pada lebar 1440, 1024, 768, 430, dan 360. Lebar 1440 sidebar penuh, 1024 sidebar ramping, 768 rel ikon, 430 dan 360 navigasi bawah tetap berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Pengaturan. Pada lebar kecil kartu satu kolom, tabel geser mendatar, target sentuh minimal 44px, dan panel jendela agen duduk di bawah isi. Tangkapan layarnya ada di docs/images dengan nama monitor-terang.png, monitor-gelap.png, sesi-terang.png, analitik-terang.png, analitik-gelap.png, sempit-430.png, dan sempit-360.png. Suite uji baru test/sesi.test.js dan test/analitik.test.js terdaftar di skrip test package.json.
+
+## Peta jalan sesudah 1.0.38
+
+Tahap berikutnya adalah server relay terenkripsi ujung ke ujung untuk sinkron HP dan desktop dari mana saja. Relay hanya meneruskan pesan terenkripsi. Sesudah itu produksi luas mencakup repo publik, penandatanganan Windows dan Mac, distribusi Android, dan izin pemilik proyek asal karena lisensi UNLICENSED.

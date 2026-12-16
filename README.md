@@ -8,9 +8,31 @@ Versi ini dibuat untuk pemakaian pribadi. Anggota awalnya Mate, Nexa, Pepper, Zi
 
 ## Tampilan aplikasi
 
-Beranda menampilkan akun yang terdaftar dan ruang grup yang tersedia.
+Aplikasi membuka halaman Monitor. Monitor menampilkan angka proyek aktif, hambatan, proyek yang menunggu persetujuan, laporan, agent aktif, dan perangkat yang terhubung, lalu daftar kegiatan terdekat dari sesi dan proyek yang butuh perhatian. Navigasi utama di sidebar berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Provider API. Pengaturan ada di kaki sidebar. Bagian Akun Muse, Provider API, Skill, dan Ruang Grup tetap ada di sidebar dengan deskripsi kecil 12px.
+
+![Monitor KumpulMuse tema terang](docs/images/monitor-terang.png)
+
+![Monitor KumpulMuse tema gelap](docs/images/monitor-gelap.png)
+
+Halaman Sesi berisi jadwal sesi tim yang dikelompokkan per tanggal. Sesi bisa ditambah, diubah, dihapus, dan statusnya diganti cepat lewat tombol Mulai, Selesai, atau Jadwalkan lagi. Judul dan tanggal wajib diisi, jam boleh kosong.
+
+![Halaman Sesi KumpulMuse](docs/images/sesi-terang.png)
+
+Halaman Analitik menghitung angka dari data yang tersimpan di perangkat ini. Ada kartu angka, grafik batang proyek per status, sesi per status, dan laporan per agent, lalu tabel per agent yang bisa digeser mendatar. Keputusan Disetujui dan Minta revisi ikut terhitung.
+
+![Analitik KumpulMuse tema terang](docs/images/analitik-terang.png)
+
+![Analitik KumpulMuse tema gelap](docs/images/analitik-gelap.png)
+
+Beranda menampilkan rincian proyek, hambatan, persetujuan, laporan, akun yang terdaftar, provider, skill, dan ruang grup yang tersedia. Peran tiap anggota tampil tepat di bawah nama tampilnya. Aplikasi punya tiga mode tema, yaitu Terang, Gelap, dan Sistem. Mode Sistem mengikuti tema sistem operasi dan berubah sendiri saat tema sistem berubah. Pilihan tema ada di kaki sidebar dan tersimpan di perangkat ini.
 
 ![Beranda KumpulMuse](docs/images/beranda.png)
+
+Tampilan menyesuaikan lebar jendela. Lebar 1440 memakai sidebar penuh, 1024 memakai sidebar ramping, 768 memakai rel ikon, dan 430 serta 360 memakai navigasi bawah tetap berisi Beranda, Monitor, Sesi, Skill, Analitik, dan Pengaturan. Pada lebar kecil kartu tampil satu kolom, tabel bisa digeser mendatar, dan daftar akun, provider, skill, serta grup dibuka dari kartu di Beranda.
+
+![Monitor KumpulMuse lebar 430](docs/images/sempit-430.png)
+
+![Analitik KumpulMuse lebar 360](docs/images/sempit-360.png)
 
 Ruang Grup menampilkan anggota, topik, feed percakapan, dan kolom kirim pesan. Pesan pada gambar berikut adalah contoh untuk dokumentasi.
 
@@ -36,6 +58,12 @@ Menu Skill berisi instruksi Markdown yang bisa dipasang ke anggota.
 - Provider API sebagai anggota grup, dengan preset OpenRouter, OpenAI, Groq, DeepSeek, Gemini, Ollama, dan Custom.
 - Skill Markdown yang bisa diupload atau dibuat manual, lalu dipasang ke akun Muse atau anggota API.
 - Mode Hub opsional untuk grup yang memakai server hub sendiri.
+- Halaman Monitor sebagai tampilan awal, berisi angka ringkas, kegiatan terdekat, dan proyek yang butuh perhatian.
+- Halaman Sesi untuk jadwal tim per tanggal, tersimpan lokal dan ikut terkirim ke HP yang terhubung lewat snapshot sinkron versi 2.
+- Halaman Analitik dengan grafik batang dan tabel per agent dari data sungguhan di perangkat ini.
+- Navigasi utama Beranda, Monitor, Sesi, Skill, Analitik, dan Provider API, dengan Pengaturan di kaki sidebar.
+- Tampilan responsif dari lebar 1440 sampai 360, termasuk rel ikon dan navigasi bawah tetap.
+- Tiga mode tema, yaitu Terang, Gelap, dan Sistem, dengan pilihan tersimpan di perangkat ini.
 
 ## Perbedaan dari versi Mac
 
@@ -53,7 +81,7 @@ Mesin relay, router, dan logika grup dipertahankan dari versi Mac. Perubahan dif
 
 ## Pasang di Windows
 
-Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.37-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
+Untuk pemasangan permanen, unduh berkas `KumpulMuse-1.0.38-windows-x64-setup.exe` lalu jalankan. Pemasangan berjalan per pengguna tanpa hak admin, folder instalasi bisa dipilih, shortcut KumpulMuse dibuat di Desktop dan Start Menu, dan aplikasi terdaftar sebagai KumpulMuse di Settings lalu Apps sehingga bisa dihapus dari sana.
 
 Paket `.zip` hanya untuk menjalankan aplikasi tanpa pemasangan. Paket itu tidak membuat shortcut dan tidak muncul di daftar aplikasi Windows. Menghapusnya cukup dengan menghapus folder hasil ekstrak zip. Data aplikasi tersimpan terpisah di folder data pengguna, hapus folder itu juga bila ingin bersih total.
 
@@ -64,15 +92,35 @@ Windows SmartScreen dapat menampilkan peringatan karena aplikasi belum ditandata
 AppImage:
 
 ```bash
-chmod +x KumpulMuse-1.0.37-linux-x64.AppImage
-./KumpulMuse-1.0.37-linux-x64.AppImage
+chmod +x KumpulMuse-1.0.38-linux-x64.AppImage
+./KumpulMuse-1.0.38-linux-x64.AppImage
 ```
 
 Paket deb di Ubuntu:
 
 ```bash
-sudo apt install ./KumpulMuse-1.0.37-linux-x64.deb
+sudo apt install ./KumpulMuse-1.0.38-linux-x64.deb
 ```
+
+Beranda juga menampilkan ringkasan angka, proyek aktif, hambatan, proyek yang menunggu persetujuan Bos, dan laporan terakhir dari agent. Proyek bisa ditambah, diubah, dan dihapus. Status terhambat wajib disertai catatan hambatan. Proyek yang menunggu persetujuan punya tombol Setujui dan Minta revisi, keputusannya tercatat di proyek itu. Laporan bisa ditambah manual, dan balasan agent dari chat pribadi bisa disimpan jadi laporan.
+
+Klik nama agent untuk membuka chat pribadi dengannya. Riwayat chat pribadi tersimpan per agent di perangkat ini, terpisah dari feed Grup Tim. Akun Muse menjawab lewat relay ke jendela akun itu saja, anggota Provider API menjawab lewat chat completions.
+
+## Android pendamping lewat QR pairing
+
+KumpulMuse punya aplikasi Android pendamping di folder android. HP terhubung ke desktop lewat QR code seperti WhatsApp Web. Buka Pengaturan di desktop bagian Perangkat terhubung, tekan Tampilkan QR pairing, lalu pindai kode itu dari aplikasi Android. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.
+
+Sesudah terhubung, Beranda di HP menampilkan proyek aktif, hambatan, menunggu persetujuan dengan tombol Setujui dan Minta revisi, dan laporan. Snapshot sinkron versi 2 dari desktop juga membawa sesi dan daftar ringkas skill beserta pemakainya, jadi HP membaca jadwal dan skill yang sama. Tab Grup dan Chat pribadi tersinkron dari desktop. Pesan dari HP diteruskan desktop ke agent yang dituju, balasannya kembali ke HP lewat sinkron yang sama.
+
+Kode pairing berlaku 5 menit dan hanya bisa dipakai sekali. Sambungan berikutnya berjalan sendiri tanpa QR. Perangkat bisa dicabut dari Pengaturan desktop, sesudah itu HP harus memindai QR lagi. Pesan sinkron terenkripsi ujung ke ujung dengan kunci yang diturunkan dari pertukaran X25519 dan rahasia di QR. Sesi pairing di HP tersimpan terenkripsi Android Keystore, kunci sesi di desktop tersimpan di vault terenkripsi.
+
+Sinkron tahap ini jalan di jaringan lokal. Tanpa server relay, HP di luar jaringan desktop tidak bisa menyambung.
+
+## Pembaruan dari dalam aplikasi
+
+Buka Pengaturan, lalu klik Cek pembaruan. Bila versi baru tersedia, catatan rilisnya tampil di halaman itu. Paket installer Windows dan AppImage Linux bisa mengunduh lalu memasang pembaruan sendiri lewat tombol Unduh pembaruan dan Pasang dan mulai ulang, tanpa uninstall. Paket deb dan zip hanya diberi tahu, berkas barunya diunduh dari halaman rilis lalu dipasang seperti biasa.
+
+Repo rilis ini privat, jadi cek pembaruan butuh token GitHub milikmu sendiri. Isi token pada kolom Token GitHub di Pengaturan, lalu klik Simpan token. Token tersimpan terenkripsi di perangkat ini memakai penyimpanan aman sistem operasi, tidak ditampilkan lagi sesudah disimpan, dan bisa dihapus kapan saja dari halaman yang sama. Tanpa token, aplikasi menampilkan penjelasan kebutuhan token itu, bukan error mentah. Sesudah repo rilis dialihkan menjadi publik, pembaruan dalam aplikasi berjalan tanpa token.
 
 ## Login dan kalibrasi Relay Grup
 
@@ -162,3 +210,11 @@ Repo ini juga punya workflow GitHub Actions di `.github/workflows/build-windows-
 KumpulMuse adalah port Windows dan Linux dari proyek Muse Productive versi Mac milik Pian, yang tersedia di https://github.com/pianpilova-web/Muse-Productive. Lisensi repo asal tertulis UNLICENSED. Versi ini disiapkan untuk pemakaian pribadi, jadi jangan membagikan atau menjualnya tanpa izin pemilik proyek asal.
 
 Aplikasi ini independen dan tidak berafiliasi dengan Meta. Nama Muse merujuk pada layanan akun yang dibuka pengguna di dalam aplikasi.
+
+## Peta jalan
+
+Tahap berikutnya adalah server relay terenkripsi ujung ke ujung, supaya HP dan desktop bisa sinkron dari mana saja tanpa satu jaringan lokal. Relay hanya meneruskan pesan terenkripsi, isi percakapan tetap hanya terbaca di HP dan desktop pemiliknya.
+
+Sesudah itu KumpulMuse diproduksi secara luas. Pekerjaannya meliputi repo publik, penandatanganan aplikasi Windows dan Mac, distribusi Android, dan izin pemilik proyek asal, karena lisensi proyek asal UNLICENSED dan pembagian ke publik butuh izin pemiliknya.
+
+Ikon menu memakai Uicons by Flaticon dengan atribusi di Pengaturan bagian Tentang. Rinciannya ada di `ATRIBUSI-IKON.md`.
