@@ -55,7 +55,44 @@ assert.ok(html.includes('id="btn-akun-skill"') && html.includes('id="btn-akun-sk
 assert.ok(appJs.includes('prosesUploadSkill'), 'upload skill terpasang');
 assert.ok(appJs.includes('promptSkill(null)'), 'buat skill manual terpasang');
 assert.ok(appJs.includes('promptAturSkill'), 'pemasangan skill per anggota terpasang');
-assert.ok(appJs.includes('teksDenganKonteksSkill(m, antarText)'), 'konteks skill akun Muse ditempel di ronde utama');
+assert.ok(appJs.includes('teksDenganKonteksSkill(m, teksUntukSasaran(m))'), 'konteks skill akun Muse ditempel di ronde utama');
 assert.ok(appJs.includes('SkillMd.systemPrompt(m, state.skills)'), 'system prompt anggota API memakai skill');
 
-console.log('SEMUA TES SKILL LOLOS: frontmatter name/description, fallback judul dan nama berkas, batas 200 KB, gabungan skill aktif saja, system prompt anggota API, konteks akun Muse sekali kirim per perubahan, UI upload/manual/atur/kirim ulang terpasang.');
+
+/* Humanizer bawaan (1.0.84): semua agent lama dan baru,
+ * akun Muse dan Provider API, pilihan lepas dihormati. */
+const dataLama = {
+  members: [
+    { id: 1, name: 'Mate', kind: 'muse', skillIds: [] },
+    { id: 2, name: 'Ciora', kind: 'api', skillIds: [7] },
+    { id: 3, name: 'Elsa', kind: 'muse', skillIds: [], humanizerDilepas: true }
+  ],
+  skills: [{ id: 7, name: 'Lain', content: '# Lain', enabled: true }]
+};
+SkillMd.pastikanHumanizer(dataLama);
+assert.strictEqual(dataLama.skills[0].id, 'humanizer');
+assert.strictEqual(dataLama.skills[0].bawaan, true);
+assert.ok(dataLama.members[0].skillIds.includes('humanizer'), 'agent lama akun Muse dapat Humanizer');
+assert.ok(dataLama.members[1].skillIds.includes('humanizer'), 'agent Provider API dapat Humanizer');
+assert.ok(!dataLama.members[2].skillIds.includes('humanizer'), 'pilihan lepas dihormati');
+SkillMd.pastikanHumanizer(dataLama);
+assert.strictEqual(dataLama.skills.filter((x) => x.id === 'humanizer').length, 1, 'Humanizer tidak dobel');
+assert.ok(!dataLama.members[2].skillIds.includes('humanizer'), 'lepas tetap sesudah normalisasi ulang');
+const promptApi = SkillMd.systemPrompt(dataLama.members[1], dataLama.skills);
+assert.ok(promptApi.includes('Tanpa dash panjang'), 'Humanizer ikut system prompt Provider API');
+const konteksMuse = SkillMd.perluKirimKonteks(
+  Object.assign({}, dataLama.members[0], { skillContextHash: '' }), dataLama.skills);
+assert.ok(konteksMuse && konteksMuse.teks.includes('Langsung ke inti'), 'Humanizer ikut konteks relay akun Muse');
+SkillMd.aturPilihanHumanizer(dataLama.members[0], false);
+assert.strictEqual(dataLama.members[0].humanizerDilepas, true);
+SkillMd.pastikanHumanizer(dataLama);
+assert.ok(!dataLama.members[0].skillIds.includes('humanizer'), 'lepas dari menu Skill tidak dipasang lagi');
+SkillMd.aturPilihanHumanizer(dataLama.members[0], true);
+assert.ok(dataLama.members[0].skillIds.includes('humanizer'), 'pasang lagi dari menu Skill jalan');
+assert.ok(!/[\u2014\u2013]/.test(SkillMd.HUMANIZER_ISI), 'isi Humanizer bebas dash panjang');
+const agentJs = fs.readFileSync(path.join(__dirname, '../src/renderer/agent.js'), 'utf8');
+assert.ok(agentJs.includes("skillIds: ['humanizer']"), 'agent baru langsung dapat Humanizer');
+assert.ok(appJs.includes('SkillMd.pastikanHumanizer(state)'), 'normalisasi memasang Humanizer');
+assert.ok(appJs.includes('aturPilihanHumanizer'), 'pilihan lepas per agent tersimpan');
+
+console.log('SEMUA TES SKILL LOLOS: frontmatter name/description, fallback judul dan nama berkas, batas 200 KB, gabungan skill aktif saja, system prompt anggota API, konteks akun Muse sekali kirim per perubahan, UI upload/manual/atur/kirim ulang terpasang, Humanizer bawaan semua agent dan pilihan lepas dihormati.');

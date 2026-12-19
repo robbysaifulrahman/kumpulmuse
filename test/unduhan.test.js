@@ -130,9 +130,9 @@ for (const [nama, isi] of [['relay.js', relayJs], ['store.js', storeJs], ['prelo
 }
 assert.ok(!mainJs.includes("on('ready-to-show'") && !mainJs.includes('show: false'),
   'pembuatan jendela tidak boleh berubah (pelajaran 1.0.1/1.0.2)');
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51',
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.86',
   'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
+assert.ok(html.includes('v1.0.86'), 'footer sidebar harus v1.0.38');
 
 
 /* ---------- 6. Blob, data URL, progres, pratinjau (1.0.45) ---------- */

@@ -52,9 +52,12 @@ assert.strictEqual(titikStatusDariSinyal(undefined), 'mati');
 assert.strictEqual(titikStatusDariSinyal({}), 'mati');
 assert.strictEqual(titikStatusDariSinyal({ muat: false, login: true, terkunci: true }), 'mati');
 
-// Halaman login / belum login -> merah, walau sidik jari ada.
-assert.strictEqual(titikStatusDariSinyal({ muat: true, login: false, terkunci: true }), 'bad');
-assert.strictEqual(titikStatusDariSinyal({ muat: true, login: false, terkunci: false }), 'bad');
+// Formulir login terbukti -> merah, walau sidik jari ada.
+assert.strictEqual(titikStatusDariSinyal({ fase: 'belum-login', muat: true, login: false, terkunci: true }), 'bad');
+// Halaman termuat tanpa bukti login maupun formulir login
+// terbaca memeriksa (1.0.61), bukan Belum login.
+assert.strictEqual(titikStatusDariSinyal({ muat: true, login: false, terkunci: true }), 'memuat');
+assert.strictEqual(titikStatusDariSinyal({ fase: 'memeriksa', muat: true, login: false }), 'memuat');
 
 // Login tapi relay belum terkunci -> kuning.
 assert.strictEqual(titikStatusDariSinyal({ muat: true, login: true, terkunci: false }), 'warn');
@@ -93,8 +96,8 @@ assert.ok(appJs.includes("wv.addEventListener('did-navigate-in-page', segar);"),
 });
 
 // Versi konsisten.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
-assert.ok(appJs.includes('KumpulMuse v1.0.51'), 'label diagnostik harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.86', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.86'), 'footer sidebar harus v1.0.38');
+assert.ok(appJs.includes('KumpulMuse v1.0.86'), 'label diagnostik harus v1.0.38');
 
 console.log('SEMUA TES TITIK LOLOS: fungsi murni titikStatusDariSinyal (belum termuat -> mati/abu; halaman login -> bad/merah; login tanpa sidik jari -> warn/kuning; login + terkunci -> ok/hijau); akunDotHtml dari liveStatus + sidik jari (readStatus tidak lagi penentu warna); segarkanStatusHidup via Relay.waitForInput + renderSidebar saat berubah; pendengar did-finish-load + did-navigate-in-page di ensureWebview; berkas terlindung bersih; versi 1.0.28.');
