@@ -49,10 +49,12 @@ const appJs = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'u
 assert.ok(appJs.includes('openPribadi(m.id)'), 'klik agent membuka chat pribadi');
 assert.ok(appJs.includes('kirimPribadi'), 'kirim pesan pribadi terpasang');
 assert.ok(appJs.includes('panel-agen'), 'panel agen tampil di chat pribadi akun Muse');
-assert.ok(html.includes('settings-btn'), 'tombol Pengaturan kaki sidebar berikon');
+assert.ok(html.includes('id="rail-pengaturan"'), 'Pengaturan satu tempat di kaki rel');
 assert.ok(html.includes('versi-pill'), 'pil versi kaki sidebar');
 const kaki = html.slice(html.indexOf('class="side-foot"'), html.indexOf('</aside>'));
 assert.ok(!kaki.includes('bukan produk Meta'), 'catatan independen pindah dari kaki sidebar');
 assert.ok(html.includes('aplikasi independen, bukan produk Meta'), 'catatan independen di Pengaturan bagian Tentang');
+assert.ok(html.includes('KumpulMuse adalah aplikasi independen, bukan produk Meta. Data dan sesi login tersimpan di perangkat ini.'), 'teks Tentang persis perintah Robby 1.0.62');
+assert.ok(!html.includes('Uicons by'), 'atribusi ikon tidak tampil di Tentang');
 
 console.log('SEMUA TES PROYEK LOLOS: ringkasan, hambatan wajib catatan, keputusan setujui dan revisi tercatat, laporan urut terbaru dengan peran, chat pribadi per agent terpisah dan selamat simpan muat, kaki sidebar rapi.');

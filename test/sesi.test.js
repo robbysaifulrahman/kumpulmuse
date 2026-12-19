@@ -17,7 +17,9 @@ const sesi = Sesi.normalisasiSesi({
 }, members);
 assert.deepStrictEqual(sesi, {
   id: 7, judul: 'Review mingguan', tanggal: '2026-12-18', jam: '19:30',
+  jamSelesai: '', ulangi: 'tidak', tampilSebagai: 'sibuk', pesertaIds: [1],
   memberId: 1, status: 'terjadwal', catatan: 'Bawa angka terbaru.',
+  persetujuan: 'disetujui', sumber: 'manual', tugasId: null, pengingatAt: null,
   dibuatAt: 100, diubahAt: 200
 }, 'normalisasi sesi memangkas teks dan menjaga skema');
 
@@ -39,6 +41,8 @@ assert.strictEqual(Sesi.validasiSesi({ judul: 'Review', tanggal: '2026-12-18', j
   'jam titik tertolak, bentuknya HH:MM');
 assert.strictEqual(Sesi.validasiSesi({ judul: 'Review', tanggal: '2026-12-18', jam: '24:00' }).ok, false, 'jam 24 tertolak');
 assert.strictEqual(Sesi.validasiSesi({ judul: 'Review', tanggal: '2026-12-18', jam: '' }).ok, true, 'jam boleh kosong');
+assert.strictEqual(Sesi.validasiSesi({ judul: 'Review', tanggal: '2026-12-18', jam: '09:00', jamSelesai: '08:00' }).ok, false,
+  'jam selesai sebelum mulai tertolak');
 assert.strictEqual(Sesi.validasiSesi({ judul: 'Review', tanggal: '2026-12-18', jam: '09:05', status: 'berjalan' }).ok, true);
 
 const daftar = [
@@ -65,8 +69,9 @@ const appJs = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'u
   'data-nav="beranda"', 'data-nav="monitor"', 'data-nav="sesi"', 'data-nav="skill"',
   'data-nav="analitik"', 'data-nav="provider"', 'data-nav="pengaturan"', 'src="sesi.js"']
   .forEach((t) => assert.ok(html.includes(t), 'index.html memuat ' + t));
+const relBlok = html.match(/<nav id="rail"[\s\S]*?<\/nav>/)[0];
 const urutanNav = ['Beranda', 'Monitor', 'Sesi', 'Skill', 'Analitik', 'Provider API']
-  .map((label) => html.indexOf('>' + label + '<'));
+  .map((label) => relBlok.indexOf('title="' + label + '"'));
 assert.ok(urutanNav.every((pos, i) => pos >= 0 && (i === 0 || pos > urutanNav[i - 1])),
   'urutan navigasi utama Beranda Monitor Sesi Skill Analitik Provider API');
 assert.ok(html.indexOf('id="view-monitor"') < html.indexOf('id="view-beranda"'),

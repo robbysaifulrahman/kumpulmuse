@@ -199,7 +199,7 @@ async function main() {
   const pribadi = appJs.slice(appJs.indexOf('async function kirimPribadi('), appJs.indexOf('/* ================= Sinkron perangkat Android'));
   assert.ok(pribadi.includes('await siapkanRelay(m,'), 'chat pribadi wajib lewat siapkanRelay');
   assert.ok(!pribadi.includes('calibOf(m.id)'), 'chat pribadi tidak boleh lagi membaca calib mentah yang bisa null');
-  const grup = appJs.slice(appJs.indexOf('async function kirimGrup()'), appJs.indexOf('async function jalankanRondeDiskusi('));
+  const grup = appJs.slice(appJs.indexOf('async function kirimGrup('), appJs.indexOf('async function jalankanRondeDiskusi('));
   assert.ok(grup.includes('await siapkanRelay(m,'), 'chat grup wajib lewat jalur persiapan yang sama');
   assert.ok(!appJs.includes('calib.input'), 'app.js tidak boleh mengakses calib.input langsung');
 
@@ -211,6 +211,26 @@ main().catch((err) => { console.error(err); process.exit(1); });
 /* Struktur composer muse.ai: contenteditable ProseMirror paling
  * bawah, textarea pencarian di atas, tombol kirim aria-label
  * Send, balasan data-message-item role assistant. */
+/* Panel tersembunyi (1.0.74): composer muncul terlambat
+ * sesudah halaman kosong dimuat ulang sekali. */
+async function ujiPanelTersembunyi() {
+  let putaran = 0;
+  const wv = fakeWebview((self, script) => {
+    if (isTemukan(script)) {
+      putaran += 1;
+      if (self.reloadCount === 0) {
+        return { ok: false, error: 'composer tidak ditemukan', login: false, onMuse: true, kosong: true };
+      }
+      if (putaran < 4) return { ok: false, login: false, onMuse: true, kosong: false };
+      return { ok: true, input: 'textarea', send: '', reply: 'article', login: false, onMuse: true };
+    }
+    return { ok: true };
+  });
+  const calib = await Relay.temukanKalibrasi(wv, { timeout: 5000, interval: 10 });
+  assert.ok(calib, 'composer terlambat tetap ketemu');
+  assert.strictEqual(wv.reloadCount, 1, 'halaman kosong dimuat ulang tepat sekali');
+}
+
 async function ujiStrukturMuse() {
   function elMuse(tag, attrs, rect, text) {
     const el = {
@@ -330,6 +350,27 @@ async function ujiStrukturMuse() {
   assert.equal(composer.focused, true, 'composer diketuk sebelum diisi');
 }
 
-ujiStrukturMuse()
+
+/* Panel tersembunyi (1.0.74): composer muncul terlambat
+ * sesudah halaman kosong dimuat ulang sekali. */
+async function ujiPanelTersembunyi() {
+  let putaran = 0;
+  const wv = fakeWebview((self, script) => {
+    if (isTemukan(script)) {
+      putaran += 1;
+      if (self.reloadCount === 0) {
+        return { ok: false, error: 'composer tidak ditemukan', login: false, onMuse: true, kosong: true };
+      }
+      if (putaran < 4) return { ok: false, login: false, onMuse: true, kosong: false };
+      return { ok: true, input: 'textarea', send: '', reply: 'article', login: false, onMuse: true };
+    }
+    return { ok: true };
+  });
+  const calib = await Relay.temukanKalibrasi(wv, { timeout: 5000, interval: 10 });
+  assert.ok(calib, 'composer terlambat tetap ketemu');
+  assert.strictEqual(wv.reloadCount, 1, 'halaman kosong dimuat ulang tepat sekali');
+}
+
+ujiPanelTersembunyi().then(() => ujiStrukturMuse())
   .then(() => console.log('TES STRUKTUR MUSE.AI 1.0.49 LOLOS: composer contenteditable paling bawah ketemu, ketuk native composer dan tombol kirim, pesan terkirim, pemilih balasan assistant.'))
   .catch((err) => { console.error(err); process.exit(1); });

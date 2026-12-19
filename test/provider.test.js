@@ -1,5 +1,5 @@
 'use strict';
-/* Uji Provider API (1.0.36): preset, validasi, vault key, dan
+/* Uji Provider API (1.0.52): preset, validasi, vault key, dan
  * integrasi server tiruan OpenAI-compatible di localhost. */
 const assert = require('assert');
 const fs = require('fs');
@@ -58,9 +58,14 @@ async function main() {
       permintaan.push({ url: req.url, method: req.method, auth: req.headers.authorization || '', badan });
       res.setHeader('content-type', 'application/json');
       if (req.url === '/v1/models') {
-        res.end(JSON.stringify({ data: [{ id: 'model-b' }, { id: 'model-a' }] }));
+        res.end(JSON.stringify({ data: [{ id: 'model-b', display_name: 'Model B Ramah' }, { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash (latest)' }, { model: 'model-a', label: 'Model A Ramah' }] }));
       } else if (req.url === '/v1/chat/completions') {
         const payload = JSON.parse(badan);
+        if (payload.model === 'DeepSeek V4.1 Flash (latest)') {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: { message: 'Model "DeepSeek V4.1 Flash (latest)" is not supported on this endpoint.' } }));
+          return;
+        }
         if (payload.model === 'model-error') {
           res.statusCode = 429;
           res.end(JSON.stringify({ error: { message: 'kuota habis' } }));
@@ -77,23 +82,30 @@ async function main() {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
-  const provider = { id: 7, name: 'Tiruan', preset: 'custom', baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'model-a', enabled: true };
+  const provider = { id: 7, name: 'CommandCode', preset: 'custom', baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'deepseek-v4.1-flash', modelLabel: 'DeepSeek V4.1 Flash (latest)', enabled: true };
   try {
     const tes = await Gateway.tesKoneksi(fetch, provider, KEY, 5000);
-    assert.deepStrictEqual(tes.models, ['model-a', 'model-b']);
+    assert.deepStrictEqual(tes.models, [
+      { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash (latest)' },
+      { id: 'model-a', label: 'Model A Ramah' },
+      { id: 'model-b', label: 'Model B Ramah' }
+    ], 'id model terpisah dari nama tampil');
+    const migrasi = Gateway.cocokkanModel('DeepSeek V4.1 Flash (latest)', tes.models);
+    assert.strictEqual(migrasi.model.id, 'deepseek-v4.1-flash', 'provider lama nama tampil termigrasi ke id');
+    assert.strictEqual(migrasi.berubah, true);
     assert.strictEqual(permintaan[0].auth, 'Bearer ' + KEY);
 
     // System prompt dari skill ikut terkirim.
-    const member = { id: 9, name: 'ApiSatu', role: 'Custom · model-a', kind: 'api', skillIds: [1] };
+    const member = { id: 9, name: 'CommandCode', role: 'Custom · DeepSeek V4.1 Flash (latest)', kind: 'api', skillIds: [1] };
     const skills = [{ id: 1, name: 'Gaya Singkat', description: '', content: '# Gaya\nJawab maksimal dua kalimat.', source: 'manual', enabled: true }];
     const messages = [
       { role: 'system', content: SkillMd.systemPrompt(member, skills) },
       { role: 'user', content: 'Bos: halo' }
     ];
-    const balasan = await Gateway.chatCompletion(fetch, provider, KEY, messages, 5000);
-    assert.ok(balasan.includes('Halo dari model tiruan'));
+    const hasilChat = await Gateway.chatCompletion(fetch, provider, KEY, messages, 5000);
+    assert.ok(hasilChat.balasan.includes('Halo dari model tiruan'));
     const payload = JSON.parse(permintaan[1].badan);
-    assert.strictEqual(payload.model, 'model-a');
+    assert.strictEqual(payload.model, 'deepseek-v4.1-flash', 'chat completions mengirim id, bukan nama tampil');
     assert.ok(payload.messages[0].content.includes('Jawab maksimal dua kalimat'), 'system prompt harus memuat isi skill');
     assert.ok(!permintaan[1].badan.includes(KEY), 'key tidak boleh masuk badan permintaan');
 
@@ -101,6 +113,21 @@ async function main() {
     await assert.rejects(
       Gateway.chatCompletion(fetch, Object.assign({}, provider, { model: 'model-error' }), KEY, messages, 5000),
       /HTTP 429.*kuota habis/
+    );
+    // Error model tampil bersih tanpa awalan teknis IPC.
+    await assert.rejects(
+      Gateway.chatCompletion(fetch, Object.assign({}, provider, { model: 'DeepSeek V4.1 Flash (latest)' }), KEY, messages, 5000),
+      (err) => {
+        assert.ok(err.message.includes('Provider menolak model'), err.message);
+        assert.ok(err.message.includes('Tes koneksi'), err.message);
+        assert.ok(!err.message.includes('Error invoking remote method'), err.message);
+        assert.ok(!err.message.includes('HTTP 400'), err.message);
+        return true;
+      }
+    );
+    assert.strictEqual(
+      Gateway.pesanGalatBersih(new Error("Error invoking remote method 'provider:chat': Error: Provider membalas HTTP 400: Model x is not supported on this endpoint."), provider),
+      'Provider menolak model "DeepSeek V4.1 Flash (latest) (deepseek-v4.1-flash)". Buka Provider API, klik Tes koneksi, lalu pilih model dari daftar yang muncul supaya id modelnya tepat.'
     );
     // Model kosong ditolak sebelum jaringan.
     await assert.rejects(
@@ -121,12 +148,14 @@ async function main() {
   assert.ok(preloadJs.includes('providerChat'), 'preload mengekspos providerChat');
   assert.ok(!preloadJs.includes('providerGetKey'), 'renderer tidak boleh punya jalur membaca key');
   assert.ok(html.includes('id="view-provider"') && html.includes('id="provider-list"'), 'menu Provider API harus ada');
-  assert.ok(appJs.includes('tanyaAnggotaApi(m, g, antarText)'), 'ronde utama memanggil anggota API');
-  assert.ok(appJs.includes('tanyaAnggotaApi(m, g, teksAntar)'), 'router memanggil anggota API');
+  assert.ok(appJs.includes('tanyaAnggotaApi(m, g, teksUntukSasaran(m), lampiranKirim)'), 'ronde utama memanggil anggota API');
+  assert.ok(appJs.includes('tanyaAnggotaApi(m, g, teksAntar, lampiranAsal'), 'router memanggil anggota API');
   assert.ok(appJs.includes('Provider API '), 'error provider tampil di feed');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51');
+  assert.ok(appJs.includes('Gateway.cocokkanModel(modelEl.value, models)'), 'Tes koneksi memigrasi nama tampil lama ke id');
+  assert.ok(appJs.includes('label=\"') && appJs.includes('m.label'), 'pilihan model menampilkan nama ramah dengan nilai id');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.86');
 
-  console.log('SEMUA TES PROVIDER LOLOS: preset OpenRouter sampai Custom, preset lama jatuh ke Custom dengan base URL tersimpan, validasi, vault terenkripsi dan mode polos jujur, server tiruan /models + /chat/completions dengan system prompt skill, error HTTP jelas, key tidak bocor ke berkas/status/badan permintaan, IPC satu arah.');
+  console.log('SEMUA TES PROVIDER 1.0.52 LOLOS: id model terpisah dari nama tampil, migrasi provider lama, error 400 bersih, preset OpenRouter sampai Custom, preset lama jatuh ke Custom dengan base URL tersimpan, validasi, vault terenkripsi dan mode polos jujur, server tiruan /models + /chat/completions dengan system prompt skill, error HTTP jelas, key tidak bocor ke berkas/status/badan permintaan, IPC satu arah.');
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

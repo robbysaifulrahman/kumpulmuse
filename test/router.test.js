@@ -231,10 +231,10 @@ assert.ok(appJs.includes('function routerAktif('), 'app.js harus punya penilai s
 assert.ok(appJs.includes('g.routerOn === true'), 'router hanya menyala bila bidang routerOn grup persis true (bawaan mati, grup lama tanpa bidang = mati)');
 assert.ok(appJs.includes('async function jalankanRantaiRouter('), 'app.js harus punya mesin rantai router');
 assert.ok(appJs.includes('async function antarRantaiKeAnggota('), 'antar rantai harus fungsi tersendiri yang menunggangi jalur relay terbukti');
-assert.ok(appJs.includes('Relay.sendWithRetry(wv, calib, kirimanRantai.teks, { nama: m.name })'), 'antar rantai memakai Relay.sendWithRetry yang sama dengan ronde utama/diskusi');
+assert.ok(appJs.includes('Relay.sendWithRetry(wv, calib, kirimanRantai.teks, { nama: m.name, attachment:'), 'antar rantai memakai Relay.sendWithRetry yang sama dengan ronde utama/diskusi');
 assert.ok(appJs.includes('routerLabelPesan(g.name, item.dari.name, item.teks)'), 'antar rantai dibungkus label pengirim agen pengirimnya');
 assert.ok(appJs.includes('routerEkorRantai(judul, item.kedalaman)'), 'antar rantai membawa ekor konteks rantai');
-assert.ok(appJs.includes('await jalankanRantaiRouter(g, allMembers, repliesByMember, round, text)'), 'mesin rantai harus menerima SELURUH anggota grup (pola mulai desain 1.5: Bos men-@ satu anggota, balasannya men-@ anggota lain di luar sasaran ronde)');
+assert.ok(appJs.includes('await jalankanRantaiRouter(g, allMembers, repliesByMember, round, text, repliesLampiranByMember)'), 'mesin rantai harus menerima SELURUH anggota grup (pola mulai desain 1.5: Bos men-@ satu anggota, balasannya men-@ anggota lain di luar sasaran ronde)');
 
 // Label pesan Bos HANYA saat router menyala; mati = teks persis.
 assert.ok(
@@ -246,14 +246,14 @@ assert.ok(
 const iRouterSite = appJs.indexOf('await jalankanRantaiRouter(');
 const iDiskusiSite = appJs.indexOf('await jalankanRondeDiskusi(');
 assert.ok(iRouterSite >= 0 && iDiskusiSite > iRouterSite, 'di titik sesudah ronde utama, cabang router harus mendahului cabang diskusi');
-const situsCabang = appJs.slice(appJs.lastIndexOf('if (routerAktif(g))', iRouterSite), iDiskusiSite);
-assert.ok(situsCabang.includes('} else if (members.length > 1 && terjawab >= 2) {'), 'cabang diskusi 1.0.22 (members.length > 1 && terjawab >= 2) harus utuh sebagai else-if sesudah cabang router');
+const situsCabang = appJs.slice(appJs.lastIndexOf('if (routerAktif(g) && !diskusiManual)', iRouterSite), iDiskusiSite);
+assert.ok(situsCabang.includes('diskusiManual || aturanGrup.diskusi === \'otomatis\''), 'diskusi hanya manual atau pengaturan otomatis (1.0.78)');
 assert.ok(appJs.includes('async function jalankanRondeDiskusi('), 'fungsi ronde diskusi lama tetap ada untuk grup tanpa router');
 
 // Pengaman terpasang di mesin rantai: jeda antar, catatan
 // antar + penutup, tombol berhenti, pembatalan Bos + STOP.
 assert.ok(appJs.includes('function batalkanRantaiAktif('), 'pembatal rantai harus ada');
-assert.ok(appJs.includes("batalkanRantaiAktif(stopPolos ? 'stop' : 'bos')"), 'kirimGrup harus membatalkan rantai aktif saat Bos mengirim (STOP = sebab stop)');
+assert.ok(appJs.includes("batalkanRantaiAktif(stopPolos ? 'stop' : 'bos', g.id)"), 'kirimGrup harus membatalkan rantai aktif saat Bos mengirim (STOP = sebab stop)');
 assert.ok(appJs.includes("text.trim().toUpperCase() === 'STOP'"), 'mengetik persis STOP harus dikenali sebagai perintah berhenti');
 assert.ok(appJs.includes('routerCatatanTutup(sebabTutup, chain)'), 'penutupan rantai harus menulis catatan sebabnya ke feed');
 assert.ok(appJs.includes('1500 - (Date.now() - chain.antarTerakhirPada)'), 'jeda global >= 1,5 detik antar antar harus terpasang');
@@ -266,7 +266,7 @@ assert.ok(html.includes('id="btn-stop-rantai"'), 'index.html harus punya tombol 
 assert.ok(html.includes('⏹ Hentikan rantai'), 'tombol berhenti harus berlabel persis "⏹ Hentikan rantai" (desain 9)');
 assert.ok(appJs.includes("$('#btn-router').addEventListener('click'"), 'saklar router harus terikat di bind()');
 assert.ok(appJs.includes("$('#btn-stop-rantai').addEventListener('click'"), 'tombol berhenti harus terikat di bind()');
-assert.ok(appJs.includes("batalkanRantaiAktif('stop')"), 'tombol berhenti harus membatalkan rantai dengan sebab stop');
+assert.ok(appJs.includes("batalkanRantaiAktif('stop', currentGroupId)"), 'tombol berhenti harus membatalkan rantai dengan sebab stop');
 assert.ok(appJs.includes('function renderRouterToggle('), 'label saklar + visibilitas tombol berhenti harus dirender dari keadaan');
 
 // Token mesin buangan TIDAK boleh hidup lagi: klik-nama
