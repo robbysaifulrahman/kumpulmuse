@@ -5,10 +5,13 @@
  * Semua data tersimpan lokal di berkas data aplikasi.
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.Proyek = api;
-})(typeof window !== 'undefined' ? window : null, function () {
+})(typeof window !== 'undefined' ? window : null, function (root) {
+  const OpsiPesanModul = root && root.OpsiPesan
+    ? root.OpsiPesan
+    : (typeof require === 'function' ? require('./opsi-pesan') : null);
   const STATUS = [
     { id: 'berjalan', label: 'Berjalan' },
     { id: 'terhambat', label: 'Terhambat' },
@@ -105,26 +108,88 @@
     return (reports || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, batas || 10);
   }
 
+  /* Lampiran pesan (1.0.53): gambar lokal data URL, video
+   * tautan Google Drive. Data URL video besar tidak disimpan
+   * di riwayat, hanya tautan dan metadata. */
+  function normalisasiLampiran(att) {
+    if (!att || typeof att !== 'object') return null;
+    const dataUrl = typeof att.dataUrl === 'string' && att.dataUrl.length <= 8 * 1024 * 1024
+      ? att.dataUrl : '';
+    const url = typeof att.url === 'string' ? att.url.slice(0, 2000) : '';
+    const poster = typeof att.poster === 'string' && att.poster.length <= 2 * 1024 * 1024
+      ? att.poster : '';
+    if (!dataUrl && !url && att.perluDrive !== true) return null;
+    return {
+      name: teks(att.name, 160) || 'lampiran',
+      mime: teks(att.mime, 80),
+      size: Number(att.size) || 0,
+      dataUrl,
+      url,
+      jenis: teks(att.jenis, 20),
+      sumber: teks(att.sumber, 20),
+      driveId: teks(att.driveId, 120),
+      perluDrive: att.perluDrive === true,
+      poster,
+      lebar: Math.max(0, Math.min(20000, Math.round(Number(att.lebar) || 0))),
+      tinggi: Math.max(0, Math.min(20000, Math.round(Number(att.tinggi) || 0))),
+      cuplikan: teks(att.cuplikan, 4000),
+      isiTeks: teks(att.isiTeks, 120000)
+    };
+  }
+
   /* Chat pribadi per agent: { memberId: [pesan] }, pesan
-   * { id, dari: 'bos'|'agent'|'sistem', isi, ts }. */
+   * { id, dari: 'bos'|'agent'|'sistem', isi, ts, attachment }. */
   function normalisasiChatPribadi(chat) {
     const hasil = {};
     if (!chat || typeof chat !== 'object') return hasil;
     Object.keys(chat).forEach((k) => {
       if (!Array.isArray(chat[k])) return;
-      hasil[k] = chat[k].map((m) => ({
-        id: Number(m && m.id) || 0,
-        dari: ['bos', 'agent', 'sistem'].includes(m && m.dari) ? m.dari : 'sistem',
-        isi: teks(m && m.isi, 8000),
-        ts: Number(m && m.ts) || Date.now()
-      })).filter((m) => m.isi);
+      hasil[k] = chat[k].map((m) => {
+        const pesan = {
+          id: Number(m && m.id) || 0,
+          dari: ['bos', 'agent', 'sistem'].includes(m && m.dari) ? m.dari : 'sistem',
+          isi: teks(m && m.isi, 8000),
+          ts: Number(m && m.ts) || Date.now()
+        };
+        /* Pilihan opsi balasan agent (1.0.82): bidang opsi dan
+         * pilihan terpilih dipertahankan, pesan lama berblok
+         * Pilihan diurai sekali saat dimuat. */
+        if (pesan.dari === 'agent' && OpsiPesanModul) {
+          const tampil = OpsiPesanModul.untukPesan(
+            { isi: pesan.isi, opsi: m && m.opsi, opsiTerpilih: m && m.opsiTerpilih });
+          if (tampil.opsi.length) {
+            pesan.isi = teks(tampil.teks, 8000);
+            pesan.opsi = tampil.opsi;
+            if (tampil.terpilih >= 0) pesan.opsiTerpilih = tampil.terpilih;
+          }
+        }
+        const att = normalisasiLampiran(m && m.attachment);
+        if (att) pesan.attachment = att;
+        const atts = (Array.isArray(m && m.attachments) ? m.attachments : [])
+          .map(normalisasiLampiran).filter(Boolean);
+        if (atts.length) pesan.attachments = atts;
+        return pesan;
+      }).filter((m) => m.isi || m.attachment);
     });
     return hasil;
   }
-  function tambahPesanPribadi(chat, memberId, dari, isi, sekarang) {
+  function tambahPesanPribadi(chat, memberId, dari, isi, sekarang, lampiran) {
     const kunci = String(memberId);
     if (!Array.isArray(chat[kunci])) chat[kunci] = [];
     const pesan = { id: idBerikut(chat[kunci]), dari, isi: teks(isi, 8000), ts: sekarang || Date.now() };
+    if (dari === 'agent' && OpsiPesanModul) {
+      const urai = OpsiPesanModul.urai(pesan.isi);
+      if (urai.opsi.length) {
+        pesan.isi = teks(urai.teks, 8000);
+        pesan.opsi = urai.opsi;
+      }
+    }
+    const daftar = (Array.isArray(lampiran) ? lampiran : [lampiran])
+      .map(normalisasiLampiran).filter(Boolean);
+    if (daftar.length) {
+      pesan.attachment = daftar[0];
+      if (daftar.length > 1) pesan.attachments = daftar.slice(1);
+    }
     chat[kunci].push(pesan);
     return pesan;
   }
@@ -153,6 +218,6 @@
     STATUS, labelStatus, normalisasiProyek, validasiProyek,
     proyekAktif, proyekTerhambat, proyekMenunggu, ringkasan,
     putuskan, normalisasiLaporan, laporanTerbaru,
-    normalisasiChatPribadi, tambahPesanPribadi, contohAwal, idBerikut
+    normalisasiChatPribadi, tambahPesanPribadi, normalisasiLampiran, contohAwal, idBerikut
   };
 });

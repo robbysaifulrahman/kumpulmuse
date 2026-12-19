@@ -66,9 +66,20 @@
       judul: teks(s && s.judul, 160) || 'Sesi tanpa judul',
       tanggal: tanggalSah(tanggal) ? tanggal : '',
       jam: jamSah(jam) ? jam : '',
+      jamSelesai: jamSah(teks(s && s.jamSelesai, 5)) ? teks(s && s.jamSelesai, 5) : '',
+      ulangi: ['tidak', 'harian', 'mingguan', 'bulanan'].includes(s && s.ulangi) ? s.ulangi : 'tidak',
+      tampilSebagai: ['sibuk', 'bebas', 'tentatif'].includes(s && s.tampilSebagai) ? s.tampilSebagai : 'sibuk',
+      pesertaIds: Array.isArray(s && s.pesertaIds)
+        ? s.pesertaIds.map(Number).filter((id) => id && (!members || members.some((m) => m.id === id)))
+        : (ada && memberId ? [memberId] : []),
       memberId: ada ? memberId : null,
       status,
       catatan: teks(s && s.catatan, 500),
+      persetujuan: ['menunggu', 'disetujui', 'ditolak'].includes(s && s.persetujuan)
+        ? s.persetujuan : 'disetujui',
+      sumber: teks(s && s.sumber, 40) || 'manual',
+      tugasId: Number(s && s.tugasId) || null,
+      pengingatAt: Number(s && s.pengingatAt) || null,
       dibuatAt: Number(s && s.dibuatAt) || Date.now(),
       diubahAt: Number(s && s.diubahAt) || Date.now()
     };
@@ -82,6 +93,11 @@
     if (!tanggalSah(tanggal)) return { ok: false, pesan: 'Tanggal sesi tidak sah. Pakai tanggal kalender yang ada.' };
     const jam = teks(input && input.jam, 5);
     if (!jamSah(jam)) return { ok: false, pesan: 'Jam sesi perlu bentuk HH:MM, contoh 19.30 ditulis 19:30.' };
+    const jamSelesai = teks(input && input.jamSelesai, 5);
+    if (!jamSah(jamSelesai)) return { ok: false, pesan: 'Jam selesai perlu bentuk HH:MM.' };
+    if (jam && jamSelesai && jamSelesai <= jam) {
+      return { ok: false, pesan: 'Jam selesai perlu sesudah jam mulai.' };
+    }
     const status = STATUS_IDS.includes(input && input.status) ? input.status : 'terjadwal';
     return { ok: true, judul, tanggal, jam, status };
   }
@@ -147,6 +163,7 @@
     const reports = Array.isArray(s.reports) ? s.reports : [];
     const sessions = Array.isArray(s.sessions) ? s.sessions : [];
     const providers = Array.isArray(s.providers) ? s.providers : [];
+    const tasks = Array.isArray(s.tasks) ? s.tasks : [];
 
     const perAgent = members.map((m) => ({
       memberId: m.id,
@@ -154,13 +171,25 @@
       peran: teks(m.role, 80),
       proyekAktif: projects.filter((p) => p.memberId === m.id && p.status !== 'selesai').length,
       laporan: reports.filter((r) => r.memberId === m.id).length,
-      sesi: sessions.filter((x) => x.memberId === m.id).length
+      sesi: sessions.filter((x) => x.memberId === m.id).length,
+      tugasAktif: tasks.filter((t) => t.memberId === m.id && t.kolom !== 'selesai').length,
+      tugasSelesai: tasks.filter((t) => t.memberId === m.id && t.kolom === 'selesai').length
     }));
     const laporanPerAgent = perAgent
       .map((a) => ({ memberId: a.memberId, nama: a.nama, peran: a.peran, jumlah: a.laporan }))
       .sort((a, b) => (b.jumlah - a.jumlah) || a.nama.localeCompare(b.nama));
 
     return {
+      tugasPerKolom: [
+        { id: 'belum', label: 'Belum mulai' },
+        { id: 'dikerjakan', label: 'Sedang dikerjakan' },
+        { id: 'menunggu', label: 'Menunggu persetujuan' },
+        { id: 'terhambat', label: 'Terhambat' },
+        { id: 'selesai', label: 'Selesai' }
+      ].map((k) => ({
+        id: k.id, label: k.label,
+        jumlah: tasks.filter((t) => t.kolom === k.id).length
+      })),
       proyekPerStatus: hitungPerStatus(projects, STATUS_PROYEK),
       sesiPerStatus: hitungPerStatus(sessions, STATUS),
       laporanPerAgent,
@@ -176,6 +205,12 @@
         hambatan: projects.filter((p) => p.status === 'terhambat').length,
         menunggu: projects.filter((p) => p.status === 'menunggu').length,
         laporan: reports.length,
+        totalTugas: tasks.length,
+        tugasDikerjakan: tasks.filter((t) => t.kolom === 'dikerjakan').length,
+        tugasMenunggu: tasks.filter((t) => t.kolom === 'menunggu').length,
+        tugasTerhambat: tasks.filter((t) => t.kolom === 'terhambat').length,
+        tugasSelesai: tasks.filter((t) => t.kolom === 'selesai').length,
+        usulanSesiMenunggu: sessions.filter((x) => x.persetujuan === 'menunggu').length,
         totalSesi: sessions.length,
         sesiBelumSelesai: sessions.filter((x) => x.status !== 'selesai').length,
         agentAktif: agentAktif(members, providers),

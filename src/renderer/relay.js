@@ -325,6 +325,12 @@ function verifySentScript(selector, probe) {
     var el = elemenDariSelector(${JSON.stringify(selector)});
     var body = '';
     try { body = norm(document.body ? (document.body.innerText || '') : ''); } catch (e) { body = ''; }
+    /* Bukti lapangan Windows 1.0.57: balon pesan Pepper tampil
+     * dengan teks Still sending dan composer sudah kosong, jadi
+     * verifikasi lama mengklaim terkirim lalu panen berjalan
+     * sebelum pesan sungguhan sampai. Selama penanda itu tampil,
+     * pesan belum terkirim. */
+    if (/(^| )still sending( |$)/i.test(body) || /(^| )mengirim\.{0,3}( |$)/i.test(body)) return false;
     if (!el) {
       // Kolom hilang dari DOM: hanya klaim terkirim bila teksnya
       // memang muncul di halaman sebagai pesan.
@@ -338,6 +344,46 @@ function verifySentScript(selector, probe) {
     if (p && body.indexOf(p) !== -1) return true; // muncul sebagai pesan terkirim
     return false;
   } catch (e) { return false; }
+})()
+`;
+}
+
+/*
+ * Keadaan kirim pesan terakhir (1.0.58): membedakan tiga hal
+ * yang dulu tercampur. masihMengirim berarti halaman akun
+ * menampilkan Still sending atau penanda sejenis, pesan ada di
+ * halaman tetapi belum sampai. terkirim berarti composer
+ * kosong atau probe tampil sebagai pesan dan penanda kirim
+ * sudah hilang. diKolom berarti teks masih di composer.
+ * Penanda mp-verify ikut disertakan supaya webview tiruan uji
+ * lama yang menjawab boolean tetap terbaca.
+ */
+function keadaanKirimScript(selector, probe) {
+  return `
+(function () {
+  /*mp-keadaan-kirim*/ /*mp-verify*/
+  ${CARI_COMPOSER_FN}
+  try {
+    var norm = function (s) { return String(s == null ? '' : s).replace(/\\s+/g, ' ').trim(); };
+    var p = norm(${JSON.stringify(probe)});
+    var body = '';
+    try { body = norm(document.body ? (document.body.innerText || '') : ''); } catch (e) { body = ''; }
+    var masihMengirim = /(^| )still sending( |$)/i.test(body) ||
+      /(^| )sending\\.{1,3}( |$)/i.test(body) ||
+      /(^| )mengirim\\.{1,3}( |$)/i.test(body);
+    var el = elemenDariSelector(${JSON.stringify(selector)});
+    var cur = '';
+    if (el) {
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') cur = norm(el.value);
+      else cur = norm(el.innerText || el.textContent || '');
+    }
+    var diKolom = !!(p && cur.indexOf(p) !== -1);
+    var tampil = !!(p && body.indexOf(p) !== -1);
+    var terkirim = !masihMengirim && !diKolom && (cur === '' || tampil);
+    return { masihMengirim: masihMengirim, terkirim: terkirim, diKolom: diKolom, tampil: tampil };
+  } catch (e) {
+    return { masihMengirim: false, terkirim: false, diKolom: false, tampil: false };
+  }
 })()
 `;
 }
@@ -431,6 +477,19 @@ function bangunkanScript() {
 `;
 }
 
+/* Indikator pekerjaan agent (1.0.64, diperluas 1.0.65).
+ * Bukti lapangan chat pribadi Pepper: teks catatan masuk
+ * duluan, video dan gambar hasil kerja tampil belakangan
+ * di panel ruang akun dengan indikator Creating practice
+ * video. Indikator itu terbaca sedang bekerja, jadi panen
+ * menunggu pekerjaan selesai sungguhan dan media menyusul
+ * ikut terpanen, tidak berhenti di teks pertama.
+ *
+ * Jenis pekerjaan dibaca dari teks indikator yang terlihat
+ * di halaman: memikir, mengetik, membuat gambar, membuat
+ * video, dan memeriksa berkas. Tombol stop atau penanda
+ * streaming tanpa teks khusus berarti agent sedang memikir
+ * atau menyusun balasan, bukan membuat media. */
 function sedangMenjawabScript() {
   return `
 (function () {
@@ -441,10 +500,41 @@ function sedangMenjawabScript() {
       '[data-streaming="true"], [aria-busy="true"], [data-status="running"], ' +
       '[data-state="running"], main [role="progressbar"]'
     );
-    if (!el) return false;
-    var r = el.getBoundingClientRect();
-    return !!r && r.width > 0 && r.height > 0;
-  } catch (e) { return false; }
+    if (el) {
+      var r = el.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) return { bekerja: true, jenis: 'memikir' };
+    }
+    var pemilih = [
+      '[data-message-item][data-message-role="assistant"]',
+      '[data-message-role="assistant"]',
+      '[data-message-author-role="assistant"]',
+      '[data-role="assistant"]'
+    ];
+    for (var pi = 0; pi < pemilih.length; pi++) {
+      var nodes = [];
+      try { nodes = document.querySelectorAll(pemilih[pi]); } catch (e) { nodes = []; }
+      for (var ni = Math.max(0, nodes.length - 3); ni < nodes.length; ni++) {
+        var t = '';
+        try { t = String(nodes[ni].innerText || nodes[ni].textContent || ''); } catch (e) { t = ''; }
+        var jenis = '';
+        if (/(creating|generating|rendering|processing|making|building|producing|editing)\\b[^.]{0,60}\\b(video|animation|clip)\\b|\\b(membuat|menghasilkan|memproses|merender|menyusun)\\b[^.]{0,60}\\b(video|animasi|klip)\\b/i.test(t)) jenis = 'video';
+        else if (/(creating|generating|rendering|processing|making|building|producing|editing)\\b[^.]{0,60}\\b(image|picture|photo|media)\\b|\\b(membuat|menghasilkan|memproses|merender|menyusun)\\b[^.]{0,60}\\b(gambar|foto|media)\\b/i.test(t)) jenis = 'gambar';
+        else if (/(checking|reviewing|reading|analyzing|analysing|processing)\\b[^.]{0,60}\\b(file|document|attachment|pdf|spreadsheet)\\b|\\b(memeriksa|membaca|menganalisis|memproses)\\b[^.]{0,60}\\b(berkas|dokumen|lampiran|pdf)\\b/i.test(t)) jenis = 'berkas';
+        else if (/(^|\\n)\\s*(thinking|reasoning)\\s*(\\.\\.\\.|…)?\\s*($|\\n)|sedang\\s+(memikir|berpikir)\\b/i.test(t)) jenis = 'memikir';
+        else if (/(^|\\n)\\s*(typing|writing)\\s*(\\.\\.\\.|…)?\\s*($|\\n)|sedang\\s+(mengetik|menulis)\\b/i.test(t)) jenis = 'mengetik';
+        else if (/sedang\\s+(membuat|menghasilkan|memproses|merender|bekerja)\\b/i.test(t)) jenis = 'media';
+        if (jenis) return { bekerja: true, jenis: jenis };
+        var sibuk = null;
+        try {
+          sibuk = nodes[ni].querySelector &&
+            nodes[ni].querySelector('[aria-busy="true"], [role="progressbar"], [data-status="running"], [data-state="running"]');
+        } catch (e) { sibuk = null; }
+        if (sibuk) return { bekerja: true, jenis: 'memikir' };
+      }
+      if (nodes.length) break;
+    }
+    return { bekerja: false, jenis: '' };
+  } catch (e) { return { bekerja: false, jenis: '' }; }
 })()
 `;
 }
@@ -1826,10 +1916,8 @@ function calibSiap(calib) {
 }
 function pesanComposerTidakDitemukan(nama) {
   const siapa = nama ? ' ' + nama : '';
-  return 'Kolom chat Muse' + siapa + ' belum ditemukan. Buka ruang akun' + siapa +
-    ', pastikan sudah login dan halaman chat Muse tampil dengan kolom ketiknya, ' +
-    'lalu kirim lagi. Bila kolomnya sudah tampil tapi pesan ini tetap muncul, ' +
-    'jalankan "Kalibrasi relay" di ruang akun itu.';
+  return 'Kolom chat Muse' + siapa + ' belum tampil sesudah dibangunkan dan dimuat ulang. ' +
+    'Buka ruang akun' + siapa + ' untuk memeriksa login sampai halaman chat Muse tampil, lalu coba lagi.';
 }
 function temukanComposerScript() {
   return `
@@ -1917,7 +2005,7 @@ function temukanComposerScript() {
       });
     }
     if (!kandidat.length) {
-      return { ok: false, error: 'composer tidak ditemukan', login: halamanLogin, onMuse: host0.indexOf('muse.ai') !== -1 };
+      return { ok: false, error: 'composer tidak ditemukan', login: halamanLogin, onMuse: host0.indexOf('muse.ai') !== -1, kosong: badan0.trim().length < 20 };
     }
     kandidat.sort(function (a, b) { return b.skor - a.skor; });
     var composer = kandidat[0].el;
@@ -1992,9 +2080,9 @@ function temukanComposerScript() {
  * dikembalikan bersama kuncinya supaya pemanggil menilai
  * kesegaran dari baseline.
  */
-function panenAssistantScript(sentText) {
+function panenAssistantScript(sentText, ambilGambar) {
   return `
-(function () {
+(async function () {
   /*mp-panen-assistant*/
   try {
     var norm = function (t) { return String(t == null ? '' : t).replace(/\\s+/g, ' ').trim(); };
@@ -2012,6 +2100,299 @@ function panenAssistantScript(sentText) {
         }
         return parts.join('/');
       } catch (e) { return ''; }
+    };
+
+    /* Gambar hasil kerja agent (1.0.53): elemen img dan tautan
+     * unduhan gambar di dalam node assistant. Avatar, ikon,
+     * dan gambar kecil dilewati. Sumber blob dan https diambil
+     * di konteks halaman menjadi data URL paling besar 8 MB,
+     * di atas itu tautan https-nya yang dibawa. */
+    /* Video hasil kerja agent (1.0.55): kartu video muse.ai
+     * tidak selalu membawa elemen video bersumber. Bukti
+     * lapangan 1.0.54: video 12 detik Pepper terpanen sebagai
+     * gambar poster dengan teks "Video duration: 0:12".
+     * Kartu dikenali dari teks durasi, elemen video dan
+     * posternya, sumber video, serta tombol atau tautan unduh
+     * video. Poster menjadi pratinjau kartu video, berkas
+     * videonya naik ke Google Drive. Gambar murni tanpa
+     * sinyal video tetap lampiran lokal. */
+    var gambarDari = function (node) {
+      var hasil = [];
+      if (!node || !node.querySelectorAll) return hasil;
+      var teksNode = textOf(node);
+      var adaTeksVideo = /video duration|durasi video/i.test(teksNode);
+      var lihat = [];
+      try {
+        lihat = node.querySelectorAll(
+          'img, video, video source, a[href], button, [data-video-src], [data-file-src], [data-document-src], [data-src], [data-url]');
+      } catch (e) { lihat = []; }
+      var sumberVideo = [];
+      var posterVideo = '';
+      var posterLebar = 0;
+      var posterTinggi = 0;
+      var videoLebar = 0;
+      var videoTinggi = 0;
+      var adaElemenVideo = false;
+      var kandidatGambar = [];
+      var kandidatDokumen = [];
+      var tambahSumberVideo = function (u) {
+        u = String(u || '').trim().replace(/&amp;/g, '&');
+        if (u && sumberVideo.indexOf(u) === -1) sumberVideo.push(u);
+      };
+      // URL video yang hanya tertulis di markup kartu.
+      try {
+        var markup = String(node.innerHTML || '');
+        var cocokMarkup = markup.match(/https?:\\/\\/[^"'<>\\s]+\\.(?:mp4|webm|mov)(?:\\?[^"'<>\\s]*)?/gi) || [];
+        cocokMarkup.forEach(tambahSumberVideo);
+        var cocokBlob = markup.match(/blob:https?:\\/\\/[^"'<>\\s]+/gi) || [];
+        if (adaTeksVideo) cocokBlob.forEach(tambahSumberVideo);
+        var cocokDokumen = markup.match(/https?:\\/\\/[^"'<>\\s]+\\.(?:md|zip|pdf|txt|docx|xlsx|pptx|csv|json)(?:\\?[^"'<>\\s]*)?/gi) || [];
+        cocokDokumen.forEach(function (u) {
+          kandidatDokumen.push({ src: u.replace(/&amp;/g, '&'), nama: '', jenis: 'dokumen' });
+        });
+      } catch (e) { /* markup tidak terbaca */ }
+      for (var gi = 0; gi < lihat.length; gi++) {
+        var g = lihat[gi];
+        var src = '';
+        var alt = '';
+        var poster = '';
+        var labelTombol = '';
+        try {
+          src = g.currentSrc || g.src || g.getAttribute('src') ||
+            g.getAttribute('data-video-src') || g.getAttribute('data-file-src') ||
+            g.getAttribute('data-document-src') || g.getAttribute('data-src') ||
+            g.getAttribute('data-url') || g.href || g.getAttribute('href') || '';
+          alt = g.alt || g.getAttribute('alt') || g.getAttribute('aria-label') || '';
+          poster = g.poster || g.getAttribute('poster') || '';
+          labelTombol = String(g.getAttribute('aria-label') || '') + ' ' +
+            String(g.getAttribute('title') || '') + ' ' + String(g.textContent || '');
+        } catch (e) { src = ''; }
+        src = String(src || '').trim();
+        poster = String(poster || '').trim();
+        var rectElemen = null;
+        try { rectElemen = g.getBoundingClientRect(); } catch (e) { rectElemen = null; }
+        var lebarElemen = Math.round(Number(g.naturalWidth || g.videoWidth ||
+          (rectElemen && rectElemen.width) || 0));
+        var tinggiElemen = Math.round(Number(g.naturalHeight || g.videoHeight ||
+          (rectElemen && rectElemen.height) || 0));
+        if (poster && !posterVideo) {
+          posterVideo = poster;
+          posterLebar = lebarElemen;
+          posterTinggi = tinggiElemen;
+        }
+        if (g.tagName === 'VIDEO' || g.tagName === 'SOURCE') {
+          adaElemenVideo = true;
+          if (lebarElemen && tinggiElemen) {
+            videoLebar = lebarElemen;
+            videoTinggi = tinggiElemen;
+          }
+          if (src) tambahSumberVideo(src);
+          continue;
+        }
+        var unduhVideo = /\\.(mp4|webm|mov)(\\?|#|$)/i.test(src) ||
+          (/download|unduh/i.test(labelTombol) && /video/i.test(labelTombol + ' ' + src));
+        if (unduhVideo && src) { tambahSumberVideo(src); continue; }
+        if (g.tagName !== 'IMG') {
+          var namaUnduh = '';
+          try { namaUnduh = g.getAttribute('download') || ''; } catch (e) { namaUnduh = ''; }
+          var namaDariLabel = (String(labelTombol || '').match(/[A-Za-z0-9_.-]+\\.(?:md|zip|pdf|txt|docx|xlsx|pptx|csv|json)\\b/i) || [])[0] || '';
+          var namaDokumen = namaUnduh || namaDariLabel;
+          var tautanDokumen = /\\.(md|zip|pdf|txt|docx|xlsx|pptx|csv|json)(\\?|#|$)/i.test(src) ||
+            /\.(md|zip|pdf|txt|docx|xlsx|pptx|csv|json)$/i.test(namaDokumen);
+          if (tautanDokumen && src) {
+            kandidatDokumen.push({
+              src: src, nama: namaDokumen, alt: String(alt || labelTombol || '').slice(0, 160),
+              jenis: 'dokumen'
+            });
+            continue;
+          }
+          var tautanGambar = /\\.(png|jpe?g|webp|gif)(\\?|#|$)/i.test(src) ||
+            (g.getAttribute && g.getAttribute('download') !== null && src);
+          if (tautanGambar && src && src.indexOf('data:image/svg') !== 0) {
+            kandidatGambar.push({
+              src: src, alt: String(alt || '').slice(0, 120), jenis: 'gambar',
+              lebar: lebarElemen, tinggi: tinggiElemen
+            });
+          }
+          continue;
+        }
+        if (!src || src.indexOf('data:image/svg') === 0) continue;
+        var meta = (String(g.className || '') + ' ' + alt + ' ' + src).toLowerCase();
+        if (/avatar|profile|favicon|logo|icon|emoji|sprite/.test(meta)) continue;
+        var w = lebarElemen; var h = tinggiElemen;
+        if (w && h && (w < 72 || h < 48)) continue;
+        kandidatGambar.push({
+          src: src, alt: String(alt || '').slice(0, 120), jenis: 'gambar',
+          lebar: w, tinggi: h, luas: w * h
+        });
+      }
+      var adaVideo = adaTeksVideo || adaElemenVideo || sumberVideo.length > 0;
+      var entriVideo = null;
+      if (adaVideo) {
+        if (!posterVideo && kandidatGambar.length && (adaTeksVideo || !sumberVideo.length)) {
+          // Poster kartu video: gambar terbesar di kartu itu.
+          var terbesar = kandidatGambar.slice().sort(function (a, b) {
+            return (b.luas || 0) - (a.luas || 0);
+          })[0];
+          posterVideo = terbesar.src;
+          posterLebar = terbesar.lebar || 0;
+          posterTinggi = terbesar.tinggi || 0;
+          kandidatGambar = kandidatGambar.filter(function (x) { return x.src !== posterVideo; });
+        }
+        entriVideo = {
+          src: sumberVideo[0] || '', poster: posterVideo, alt: 'video hasil kerja agent',
+          jenis: 'video', lebar: posterLebar || videoLebar,
+          tinggi: posterTinggi || videoTinggi
+        };
+      }
+      kandidatGambar.forEach(function (x) {
+        if (hasil.length >= 6) return;
+        if (hasil.some(function (y) { return y.src === x.src; })) return;
+        hasil.push({
+          src: x.src, alt: x.alt, jenis: 'gambar',
+          lebar: x.lebar || 0, tinggi: x.tinggi || 0
+        });
+      });
+      kandidatDokumen.forEach(function (x) {
+        if (hasil.length >= 6) return;
+        if (hasil.some(function (y) { return y.src === x.src; })) return;
+        hasil.push({ src: x.src, nama: x.nama || '', alt: x.alt || '', jenis: 'dokumen' });
+      });
+      if (entriVideo && hasil.length < 6) hasil.push(entriVideo);
+      return hasil;
+    };
+    var ambilPoster = async function (poster) {
+      poster = String(poster || '').trim();
+      if (!poster) return '';
+      if (poster.indexOf('data:image/') === 0) {
+        return poster.length <= 2 * 1024 * 1024 ? poster : '';
+      }
+      try {
+        var res = await fetch(poster);
+        if (!res.ok) return poster;
+        var blob = await res.blob();
+        if (!blob || blob.size > 2 * 1024 * 1024 ||
+            String(blob.type || '').indexOf('image/') !== 0) return poster;
+        return await new Promise(function (resolve) {
+          var fr = new FileReader();
+          fr.onload = function () { resolve(String(fr.result || poster)); };
+          fr.onerror = function () { resolve(poster); };
+          fr.readAsDataURL(blob);
+        });
+      } catch (e) { return poster; }
+    };
+    var mimeDokumen = {
+      md: 'text/markdown', zip: 'application/zip', pdf: 'application/pdf',
+      txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      csv: 'text/csv', json: 'application/json'
+    };
+    var namaDariSumber = function (g, ext, li, namaAgent) {
+      var nama = String(g.nama || '').trim();
+      if (nama && /\\.[a-z0-9]+$/i.test(nama)) return nama.slice(0, 160);
+      try {
+        var jalur = new URL(String(g.src || '')).pathname;
+        var dariUrl = decodeURIComponent(jalur.split('/').filter(Boolean).pop() || '');
+        if (dariUrl && /\\.[a-z0-9]+$/i.test(dariUrl)) return dariUrl.slice(0, 160);
+      } catch (e) { /* blob dan data URL memakai nama buatan */ }
+      var awalan = g.jenis === 'video' ? 'video-' : g.jenis === 'dokumen' ? 'dokumen-' : 'gambar-';
+      return awalan + (namaAgent || 'agent') + '-' + (li + 1) + '.' +
+        ext.toLowerCase().replace('jpeg', 'jpg');
+    };
+    var teksDariBlob = async function (blob, ext) {
+      if (!['md', 'txt', 'csv', 'json'].includes(ext) || !blob || !blob.text) return '';
+      try { return String(await blob.text()).slice(0, 120000); } catch (e) { return ''; }
+    };
+    var teksDariData = function (dataUrl, ext) {
+      if (!['md', 'txt', 'csv', 'json'].includes(ext)) return '';
+      var cocok = /^data:[^;,]*;base64,([\\s\\S]*)$/.exec(String(dataUrl || ''));
+      if (!cocok) return '';
+      try {
+        var biner = atob(cocok[1]);
+        var byte = new Uint8Array(biner.length);
+        for (var i = 0; i < biner.length; i++) byte[i] = biner.charCodeAt(i);
+        return new TextDecoder('utf-8').decode(byte).slice(0, 120000);
+      } catch (e) { return ''; }
+    };
+    var jadikanLampiran = async function (daftar, namaAgent) {
+      var keluar = [];
+      for (var li = 0; li < daftar.length; li++) {
+        var g = daftar[li];
+        var ext = (String(g.src || '').match(/\\.(png|jpe?g|webp|gif|mp4|webm|mov|md|zip|pdf|txt|docx|xlsx|pptx|csv|json)(\\?|#|$)/i) || [])[1] ||
+          (String(g.nama || '').match(/\\.([a-z0-9]+)$/i) || [])[1] ||
+          (g.jenis === 'video' ? 'mp4' : g.jenis === 'dokumen' ? 'pdf' : 'png');
+        ext = ext.toLowerCase();
+        var nama = namaDariSumber(g, ext, li, namaAgent);
+        var mimeAwal = g.jenis === 'video' ? 'video/mp4'
+          : g.jenis === 'dokumen' ? (mimeDokumen[ext] || 'application/octet-stream')
+          : 'image/' + ext.replace('jpg', 'jpeg');
+        var poster = g.jenis === 'video' ? await ambilPoster(g.poster) : '';
+        var kartuPerlu = function () {
+          return {
+            name: nama, mime: mimeAwal, size: 0, dataUrl: '', url: '',
+            jenis: g.jenis || 'gambar', perluDrive: true, poster: poster,
+            lebar: g.lebar || 0, tinggi: g.tinggi || 0
+          };
+        };
+        if ((g.jenis === 'video' || g.jenis === 'dokumen') && !g.src) {
+          keluar.push(kartuPerlu());
+          continue;
+        }
+        if (String(g.src || '').indexOf('data:') === 0) {
+          var isiTeksData = teksDariData(g.src, ext);
+          if (g.src.length <= 32 * 1024 * 1024) {
+            keluar.push({
+              name: nama, mime: (g.src.match(/^data:([^;,]+)/) || [])[1] || mimeAwal,
+              size: Math.round(g.src.length * 0.75),
+              dataUrl: g.src, url: '', jenis: g.jenis || 'gambar', poster: poster,
+              lebar: g.lebar || 0, tinggi: g.tinggi || 0,
+              cuplikan: isiTeksData.slice(0, 4000), isiTeks: isiTeksData
+            });
+          } else if (g.jenis === 'video' || g.jenis === 'dokumen') {
+            keluar.push(kartuPerlu());
+          }
+          continue;
+        }
+        try {
+          var res = await fetch(g.src);
+          if (!res.ok) throw new Error('http');
+          var blob = await res.blob();
+          var batas = g.jenis === 'gambar' ? 6 * 1024 * 1024 : 32 * 1024 * 1024;
+          if (!blob || blob.size > batas) throw new Error('besar');
+          if (g.jenis === 'gambar' && String(blob.type || '').indexOf('image/') !== 0) {
+            throw new Error('jenis');
+          }
+          if (g.jenis === 'video' && String(blob.type || '').indexOf('video/') !== 0 &&
+              String(blob.type || '') !== 'application/octet-stream') {
+            throw new Error('jenis');
+          }
+          var isiTeks = await teksDariBlob(blob, ext);
+          var dataUrl = await new Promise(function (resolve, reject) {
+            var fr = new FileReader();
+            fr.onload = function () { resolve(String(fr.result || '')); };
+            fr.onerror = reject;
+            fr.readAsDataURL(blob);
+          });
+          keluar.push({
+            name: nama, mime: blob.type || mimeAwal, size: blob.size,
+            dataUrl: dataUrl, url: '', jenis: g.jenis || 'gambar', poster: poster,
+            lebar: g.lebar || 0, tinggi: g.tinggi || 0,
+            cuplikan: isiTeks.slice(0, 4000), isiTeks: isiTeks
+          });
+        } catch (e) {
+          if (/^https?:\\/\\//i.test(g.src)) {
+            keluar.push({
+              name: nama, mime: mimeAwal, size: 0,
+              dataUrl: '', url: g.src, jenis: g.jenis || 'gambar', poster: poster,
+              lebar: g.lebar || 0, tinggi: g.tinggi || 0
+            });
+          } else if (g.jenis === 'video' || g.jenis === 'dokumen') {
+            keluar.push(kartuPerlu());
+          }
+        }
+      }
+      return keluar;
     };
     var pemilih = [
       '[data-message-item][data-message-role="assistant"]',
@@ -2039,11 +2420,65 @@ function panenAssistantScript(sentText) {
       } catch (e) {}
       return 0;
     });
-    var items = asisten.map(function (n) { return { el: n, text: textOf(n), key: keyOf(n) }; })
-      .filter(function (x) { return x.text.length >= 2; });
-    if (!items.length) return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+    var bersihkanTeks = function (t) {
+      return norm(String(t || '')
+        .replace(/video duration:\\s*[\\d:]+(?:\\s+[\\d:]+)?/gi, ' ')
+        .replace(/durasi video:\\s*[\\d:]+(?:\\s+[\\d:]+)?/gi, ' ')
+        .replace(/^\\s*(thinking|reasoning|typing|writing|sedang memikir|sedang berpikir|sedang mengetik|sedang menulis)\\.{0,3}\\s*$/i, ' '));
+    };
+    var jenisKerja = function (t) {
+      var teks = String(t || '');
+      if (/(creating|generating|rendering|processing|making|building|producing|editing)\\b[^.]{0,60}\\b(video|animation|clip)\\b|\\b(membuat|menghasilkan|memproses|merender|menyusun)\\b[^.]{0,60}\\b(video|animasi|klip)\\b/i.test(teks)) return 'video';
+      if (/(creating|generating|rendering|processing|making|building|producing|editing)\\b[^.]{0,60}\\b(image|picture|photo|media)\\b|\\b(membuat|menghasilkan|memproses|merender|menyusun)\\b[^.]{0,60}\\b(gambar|foto|media)\\b/i.test(teks)) return 'gambar';
+      if (/(checking|reviewing|reading|analyzing|analysing|processing)\\b[^.]{0,60}\\b(file|document|attachment|pdf|spreadsheet)\\b|\\b(memeriksa|membaca|menganalisis|memproses)\\b[^.]{0,60}\\b(berkas|dokumen|lampiran|pdf)\\b/i.test(teks)) return 'berkas';
+      if (/(^|\\n)\\s*(thinking|reasoning)\\s*(\\.\\.\\.|…)?\\s*($|\\n)|sedang\\s+(memikir|berpikir)\\b/i.test(teks)) return 'memikir';
+      if (/(^|\\n)\\s*(typing|writing)\\s*(\\.\\.\\.|…)?\\s*($|\\n)|sedang\\s+(mengetik|menulis)\\b/i.test(teks)) return 'mengetik';
+      if (/sedang\\s+(membuat|menghasilkan|memproses|merender|bekerja)\\b/i.test(teks)) return 'media';
+      return '';
+    };
+    var waktuDari = function (n) {
+      try {
+        var t = n.querySelector ? n.querySelector('time[datetime], time') : null;
+        if (t) return String(t.getAttribute('datetime') || t.textContent || '').trim();
+        var d = n.getAttribute && (n.getAttribute('datetime') || n.getAttribute('data-timestamp') || n.getAttribute('data-time'));
+        return d ? String(d).trim() : '';
+      } catch (e) { return ''; }
+    };
+    var items = asisten.map(function (n) {
+      var mentah = textOf(n);
+      return { el: n, text: bersihkanTeks(mentah), key: keyOf(n),
+        waktuHalaman: waktuDari(n),
+        gambar: gambarDari(n), jenisKerja: jenisKerja(mentah) };
+    }).filter(function (x) { return x.text.length >= 2 || x.gambar.length || x.jenisKerja; });
+    /* Gabung semua node assistant sesudah kiriman (1.0.64):
+     * teks catatan dan media hasil kerja sering tampil di
+     * node terpisah, media menyusul sesudah teks pertama.
+     * Keduanya masuk pesan agent yang sama. */
+    var hasilDari = async function (daftar, sesudah) {
+      var teksUnik = [];
+      var gambarSemua = [];
+      var kerja = '';
+      daftar.forEach(function (item) {
+        if (item.text && teksUnik.indexOf(item.text) === -1) teksUnik.push(item.text);
+        (item.gambar || []).forEach(function (g) {
+          if (!gambarSemua.some(function (y) { return y.src === g.src && y.jenis === g.jenis; })) {
+            gambarSemua.push(g);
+          }
+        });
+        if (item.jenisKerja) kerja = item.jenisKerja;
+      });
+      var lampiran = ${JSON.stringify(!!ambilGambar)} ? await jadikanLampiran(gambarSemua.slice(0, 6), '') : [];
+      var terakhirItem = daftar[daftar.length - 1] || {};
+      return { ok: true, text: teksUnik.join('\\n'), key: terakhirItem.key || '', waktuHalaman: terakhirItem.waktuHalaman || '',
+        sesudahKiriman: sesudah, jumlah: items.length,
+        jumlahGambar: gambarSemua.length,
+        gambarSrc: gambarSemua.map(function (x) { return x.src; }),
+        bekerja: !!kerja, jenisKerja: kerja,
+        attachment: lampiran[0] || null, attachments: lampiran.slice(1) };
+    };
+    if (!items.length) return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0, jumlahGambar: 0, gambarSrc: [], bekerja: false, jenisKerja: '', attachment: null, attachments: [] };
     var terakhir = items[items.length - 1];
-    if (!kiriman) return { ok: true, text: terakhir.text, key: terakhir.key, sesudahKiriman: false, jumlah: items.length };
+    if (!kiriman) return await hasilDari([terakhir], false);
     // Jangkar: elemen terdalam terakhir yang memuat teks kiriman
     // utuh, di luar pesan assistant itu sendiri.
     var semua = [];
@@ -2065,50 +2500,224 @@ function panenAssistantScript(sentText) {
         else if ((posJ & 16) && el !== jangkar) jangkar = el;
       } catch (e) {}
     }
-    if (!jangkar) return { ok: true, text: terakhir.text, key: terakhir.key, sesudahKiriman: false, jumlah: items.length };
-    for (var ci = items.length - 1; ci >= 0; ci--) {
+    if (!jangkar) return await hasilDari([terakhir], false);
+    var sesudah = [];
+    for (var ci = 0; ci < items.length; ci++) {
       try {
         var posC = jangkar.compareDocumentPosition(items[ci].el);
-        if (posC & 4) return { ok: true, text: items[ci].text, key: items[ci].key, sesudahKiriman: true, jumlah: items.length };
+        if (posC & 4) sesudah.push(items[ci]);
       } catch (e) {}
     }
-    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: items.length };
+    if (sesudah.length) return await hasilDari(sesudah, true);
+    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: items.length, jumlahGambar: 0, gambarSrc: [], bekerja: false, jenisKerja: '', attachment: null, attachments: [] };
   } catch (e) {
-    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+    return { ok: false, text: '', key: '', sesudahKiriman: false, jumlah: 0, jumlahGambar: 0, gambarSrc: [], bekerja: false, jenisKerja: '', attachment: null, attachments: [], error: String(e && e.message || e) };
   }
 })()
 `;
 }
 
-/* Keadaan login halaman akun dari DOM hidup (1.0.50). */
+
+/*
+ * UNGGAH BERKAS KE COMPOSER AKUN. Gambar dan dokumen Bos masuk
+ * ke halaman muse.ai lewat input berkas di dekat composer,
+ * dengan tempel dan seret lepas sebagai cadangan. Berkas
+ * dirakit dari data URL di konteks halaman, lalu pratinjau
+ * lampiran di composer jadi bukti unggahan diterima.
+ */
+function unggahGambarScript(selector, att) {
+  return `
+(async function () {
+  /*mp-unggah-gambar*/
+  ${CARI_COMPOSER_FN}
+  try {
+    var dataUrl = ${JSON.stringify((att && att.dataUrl) || '')};
+    var nama = ${JSON.stringify((att && att.name) || 'lampiran')};
+    var mime = ${JSON.stringify((att && att.mime) || 'application/octet-stream')};
+    var cocok = /^data:([^;,]*);base64,([\\s\\S]*)$/.exec(dataUrl);
+    if (!cocok) return { ok: false, error: 'Berkas tidak terbaca sebagai data base64.' };
+    var biner = atob(cocok[2]);
+    var bytes = new Uint8Array(biner.length);
+    for (var i = 0; i < biner.length; i++) bytes[i] = biner.charCodeAt(i);
+    var berkas = new File([bytes], nama, { type: mime || cocok[1] || 'application/octet-stream' });
+    var composer = elemenDariSelector(${JSON.stringify(selector)});
+    var dtBaru = function () {
+      var dt = new DataTransfer();
+      dt.items.add(berkas);
+      return dt;
+    };
+    var adaPratinjau = function () {
+      var wadah = composer;
+      for (var naik = 0; naik < 6 && wadah; naik++) {
+        var imgs = [];
+        try { imgs = wadah.querySelectorAll('img'); } catch (e) { imgs = []; }
+        for (var ii = 0; ii < imgs.length; ii++) {
+          var src = String(imgs[ii].currentSrc || imgs[ii].src || '');
+          if (src.indexOf('blob:') === 0 || src.indexOf('data:image/') === 0) return true;
+        }
+        var teks = String(wadah.innerText || wadah.textContent || '');
+        if (teks.indexOf(nama) !== -1) return true;
+        wadah = wadah.parentElement;
+      }
+      return false;
+    };
+    var tunggu = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    // Jalur utama: input berkas, utamakan yang menerima jenis
+    // berkas ini dan berada dekat composer.
+    var inputs = [];
+    try { inputs = Array.prototype.slice.call(document.querySelectorAll('input[type="file"]')); } catch (e) { inputs = []; }
+    inputs.sort(function (a, b) {
+      var skor = function (el) {
+        var accept = String((el.getAttribute && el.getAttribute('accept')) || '').toLowerCase();
+        var ekst = (nama.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+        var cocokJenis = !accept || accept.indexOf('*/*') !== -1 ||
+          accept.indexOf('.' + ekst) !== -1 ||
+          (mime && accept.indexOf(mime.toLowerCase()) !== -1) ||
+          (mime && accept.indexOf(mime.split('/')[0] + '/*') !== -1);
+        var nilai = cocokJenis ? (accept ? 3 : 2) : 0;
+        try {
+          var r = el.getBoundingClientRect();
+          var rc = composer ? composer.getBoundingClientRect() : { top: 0 };
+          nilai -= Math.min(1, Math.abs((r.top || 0) - (rc.top || 0)) / 2000);
+        } catch (e) {}
+        return nilai;
+      };
+      return skor(b) - skor(a);
+    });
+    for (var fi = 0; fi < inputs.length; fi++) {
+      try {
+        inputs[fi].files = dtBaru().files;
+        inputs[fi].dispatchEvent(new Event('input', { bubbles: true }));
+        inputs[fi].dispatchEvent(new Event('change', { bubbles: true }));
+        await tunggu(500);
+        if (adaPratinjau() || (inputs[fi].files && inputs[fi].files.length)) {
+          return { ok: true, cara: 'input berkas' };
+        }
+      } catch (e) { /* coba jalur berikutnya */ }
+    }
+    if (!composer) return { ok: false, error: 'Kolom chat tidak ditemukan untuk melampirkan berkas.' };
+    try { composer.focus(); } catch (e) {}
+    // Cadangan tempel: peristiwa paste membawa berkas.
+    try {
+      var tempel = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dtBaru() });
+      composer.dispatchEvent(tempel);
+      await tunggu(500);
+      if (adaPratinjau()) return { ok: true, cara: 'tempel' };
+    } catch (e) { /* lanjut seret lepas */ }
+    // Cadangan terakhir: seret lepas ke composer.
+    try {
+      var dt = dtBaru();
+      ['dragenter', 'dragover', 'drop'].forEach(function (jenis) {
+        composer.dispatchEvent(new DragEvent(jenis, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      });
+      await tunggu(500);
+      if (adaPratinjau()) return { ok: true, cara: 'seret lepas' };
+    } catch (e) { /* gagal semua jalur */ }
+    return { ok: false, error: 'Halaman Muse tidak menerima unggahan berkas ini. Buka ruang akunnya, pastikan tombol lampiran di composer bisa dipakai dan jenis serta ukuran berkas diterima, lalu kirim lagi.' };
+  } catch (e) {
+    return { ok: false, error: 'Unggah berkas gagal: ' + (e && e.message ? e.message : String(e)) };
+  }
+})()
+`;
+}
+
+/* Keadaan login halaman akun dari DOM hidup (1.0.50,
+ * diperbaiki 1.0.55). Bukti lapangan Windows 1.0.54: panel
+ * Pepper jelas menampilkan percakapan dan composer Message,
+ * sidebar tetap merah Belum login. Pembaca lama hanya
+ * mencari textarea dan contenteditable pertama lalu menolak
+ * halaman bila teks badannya memuat frasa login, jadi
+ * halaman percakapan yang masih memuat atau memuat teks
+ * login tersembunyi terbaca belum login. Pembaca ini
+ * menilai sinyal yang terlihat: composer pesan dan node
+ * percakapan berarti Terhubung, formulir login yang
+ * terlihat tanpa keduanya berarti Belum login. */
 function cekLoginScript() {
   return `
 (function () {
   /*mp-cek-login*/
   try {
-    var badan = String((document.body && document.body.innerText) || '').slice(0, 3000).toLowerCase();
-    var jalur = String((window.location && window.location.pathname) || '').toLowerCase();
-    var halamanLogin = jalur.indexOf('login') !== -1 || jalur.indexOf('signin') !== -1 ||
-      jalur.indexOf('auth') !== -1 || badan.indexOf('log in or create an account') !== -1 ||
-      badan.indexOf('mobile number or email') !== -1 || badan.indexOf('continue with meta') !== -1;
-    var composer = null;
-    try {
-      composer = document.querySelector(
-        'textarea[placeholder*="message" i], textarea[placeholder*="pesan" i], ' +
-        '[contenteditable="true"][aria-label*="message" i], [role="textbox"][aria-label*="message" i], ' +
-        'textarea, [contenteditable="true"]'
-      );
-    } catch (e) { composer = null; }
-    var adaComposer = false;
-    if (composer) {
+    var terlihat = function (el) {
+      if (!el) return false;
       try {
-        var r = composer.getBoundingClientRect();
-        adaComposer = !!r && r.width >= 40 && r.height >= 16;
-      } catch (e) { adaComposer = false; }
+        var r = el.getBoundingClientRect();
+        if (!r || r.width < 24 || r.height < 12) return false;
+        if (window.getComputedStyle) {
+          var st = window.getComputedStyle(el);
+          if (st && (st.display === 'none' || st.visibility === 'hidden' ||
+              Number(st.opacity) === 0)) return false;
+        }
+        return true;
+      } catch (e) { return false; }
+    };
+    var labelDari = function (el) {
+      var bagian = [];
+      try {
+        bagian = [el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+          el.getAttribute('data-placeholder'), el.getAttribute('title'),
+          el.getAttribute('name'), el.getAttribute('id')];
+      } catch (e) { bagian = []; }
+      return bagian.join(' ').toLowerCase();
+    };
+    var semua = function (pemilih) {
+      try { return document.querySelectorAll(pemilih); } catch (e) { return []; }
+    };
+
+    // Composer pesan: textarea, contenteditable, atau textbox
+    // berlabel Message atau Pesan. Kolom email, nomor HP, kata
+    // sandi, dan pencarian bukan composer.
+    var adaComposer = false;
+    var kandidat = semua('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"], input');
+    for (var i = 0; i < kandidat.length && !adaComposer; i++) {
+      var el = kandidat[i];
+      if (!terlihat(el) || el.disabled || el.readOnly) continue;
+      var tipe = '';
+      try { tipe = String(el.getAttribute('type') || '').toLowerCase(); } catch (e) { tipe = ''; }
+      if (tipe === 'email' || tipe === 'tel' || tipe === 'password' ||
+          tipe === 'search' || tipe === 'file' || tipe === 'hidden') continue;
+      var lab = labelDari(el);
+      if (/mobile number|email|password|kata sandi|search|cari/.test(lab)) continue;
+      var rEl = null;
+      try { rEl = el.getBoundingClientRect(); } catch (e) { rEl = null; }
+      var berlabelPesan = /message|pesan|tanya|ask|chat|ketik|type/.test(lab);
+      var cukupLebar = !!(rEl && rEl.width >= 80 && rEl.height >= 20);
+      if (berlabelPesan || cukupLebar) adaComposer = true;
     }
-    return { login: adaComposer && !halamanLogin, halamanLogin: halamanLogin, composer: adaComposer };
+
+    // Node percakapan yang terlihat: pesan user atau assistant.
+    var adaPercakapan = false;
+    var pesan = semua('[data-message-item], [data-message-role], ' +
+      '[data-message-author-role], [data-testid*="message" i]');
+    for (var j = 0; j < pesan.length && !adaPercakapan; j++) {
+      if (terlihat(pesan[j])) adaPercakapan = true;
+    }
+
+    // Formulir login yang benar benar terlihat: kolom email
+    // atau nomor HP, kata sandi, atau tombol Continue dan
+    // Log in. Teks badan halaman saja tidak cukup, teks login
+    // tersembunyi di halaman percakapan tidak menolak status.
+    var adaKolomLogin = false;
+    var kolom = semua('input[type="email"], input[type="tel"], input[type="password"], input');
+    for (var k = 0; k < kolom.length && !adaKolomLogin; k++) {
+      var kl = kolom[k];
+      if (!terlihat(kl)) continue;
+      var tipeK = '';
+      try { tipeK = String(kl.getAttribute('type') || '').toLowerCase(); } catch (e) { tipeK = ''; }
+      if (tipeK === 'email' || tipeK === 'tel' || tipeK === 'password' ||
+          /mobile number or email|email|password|kata sandi/.test(labelDari(kl))) {
+        adaKolomLogin = true;
+      }
+    }
+    var jalur = String((window.location && window.location.pathname) || '').toLowerCase();
+    var jalurLogin = /(^|\\/)(login|signin|sign-in|auth)(\\/|$)/.test(jalur);
+    var halamanLogin = (adaKolomLogin || jalurLogin) && !adaComposer && !adaPercakapan;
+    var login = adaComposer || adaPercakapan;
+    return {
+      login: login, halamanLogin: halamanLogin,
+      composer: adaComposer, percakapan: adaPercakapan
+    };
   } catch (e) {
-    return { login: false, halamanLogin: false, composer: false };
+    return { login: false, halamanLogin: false, composer: false, percakapan: false };
   }
 })()
 `;
@@ -2154,13 +2763,32 @@ const Relay = {
     this._terakhirTemukan = { login: false, onMuse: false };
     const started = Date.now();
     let putaran = 0;
+    let sudahMuatUlang = false;
     for (;;) {
       putaran += 1;
-      if (putaran === 8 || putaran === 18) await this.bangunkan(webview);
+      if (putaran % 4 === 0) await this.bangunkan(webview);
       let hasil = null;
       try { hasil = await webview.executeJavaScript(temukanComposerScript()); } catch (e) { hasil = null; }
       if (hasil && typeof hasil === 'object') {
         this._terakhirTemukan = { login: hasil.login === true, onMuse: hasil.onMuse === true };
+      }
+      /* Panel tersembunyi (1.0.74): halaman akun yang terparkir
+       * di luar layar bisa berhenti menggambar, composer tidak
+       * pernah muncul walau statusnya Terhubung. Halaman kosong
+       * atau delapan putaran tanpa composer dimuat ulang sekali,
+       * lalu pencarian lanjut sampai batas waktu. Halaman login
+       * tidak dimuat ulang, itu keadaan yang harus dilihat Bos. */
+      if (!sudahMuatUlang && opts.muatUlangSekali !== false &&
+          !(hasil && hasil.login) &&
+          ((hasil && hasil.kosong) || putaran >= 8) &&
+          Date.now() - started < timeout - 3000) {
+        sudahMuatUlang = true;
+        if (typeof opts.onStatus === 'function') {
+          opts.onStatus('Halaman akun belum menggambar kolom chat, memuat ulang sekali.');
+        }
+        await this.reloadAndWait(webview);
+        await this.bangunkan(webview);
+        continue;
       }
       if (hasil && hasil.ok && hasil.input && hasil.reply) {
         return {
@@ -2207,29 +2835,69 @@ const Relay = {
     }
   },
 
-  /* Halaman masih menjawab atau streaming (1.0.49). */
-  async sedangMenjawab(webview) {
+  /* Halaman masih menjawab, streaming, atau mengerjakan
+   * media (1.0.49, indikator pekerjaan 1.0.64). */
+  async sedangMenjawabDetail(webview) {
     try {
-      return (await webview.executeJavaScript(sedangMenjawabScript())) === true;
-    } catch (e) {
-      return false;
-    }
+      const r = await webview.executeJavaScript(sedangMenjawabScript());
+      if (r === true) return { bekerja: true, jenis: 'media' };
+      if (r && typeof r === 'object') {
+        return { bekerja: r.bekerja === true, jenis: typeof r.jenis === 'string' ? r.jenis : '' };
+      }
+    } catch (e) { /* halaman tidak terbaca: anggap tidak bekerja */ }
+    return { bekerja: false, jenis: '' };
+  },
+  async sedangMenjawab(webview) {
+    return (await this.sedangMenjawabDetail(webview)).bekerja;
   },
 
   /* Panen pesan assistant langsung dari DOM hidup (1.0.50). */
-  async panenAssistant(webview, sentText) {
+  async panenAssistant(webview, sentText, ambilGambar) {
     try {
-      const r = await webview.executeJavaScript(panenAssistantScript(sentText || ''));
+      const r = await webview.executeJavaScript(panenAssistantScript(sentText || '', !!ambilGambar));
       if (r && typeof r.text === 'string') {
         return {
           text: r.text,
           key: typeof r.key === 'string' ? r.key : '',
+          waktuHalaman: typeof r.waktuHalaman === 'string' ? r.waktuHalaman : '',
           sesudahKiriman: r.sesudahKiriman === true,
-          jumlah: typeof r.jumlah === 'number' ? r.jumlah : 0
+          jumlah: typeof r.jumlah === 'number' ? r.jumlah : 0,
+          jumlahGambar: typeof r.jumlahGambar === 'number' ? r.jumlahGambar : 0,
+          gambarSrc: Array.isArray(r.gambarSrc) ? r.gambarSrc : [],
+          attachment: r.attachment || null,
+          attachments: Array.isArray(r.attachments) ? r.attachments : [],
+          bekerja: r.bekerja === true,
+          jenisKerja: typeof r.jenisKerja === 'string' ? r.jenisKerja : '',
+          error: typeof r.error === 'string' ? r.error : ''
         };
       }
-    } catch (e) { /* guest belum siap */ }
-    return { text: '', key: '', sesudahKiriman: false, jumlah: 0 };
+    } catch (e) {
+      return { text: '', key: '', waktuHalaman: '', sesudahKiriman: false, jumlah: 0, jumlahGambar: 0, gambarSrc: [], attachment: null, attachments: [], bekerja: false, jenisKerja: '', error: String(e && e.message || e) };
+    }
+    return { text: '', key: '', waktuHalaman: '', sesudahKiriman: false, jumlah: 0, jumlahGambar: 0, gambarSrc: [], attachment: null, attachments: [], bekerja: false, jenisKerja: '', error: 'hasil panen tidak terbaca' };
+  },
+
+
+  /* Unggah berkas Bos ke composer akun. Nama lama dipertahankan
+   * untuk pemanggil dan uji yang sudah ada. */
+  async unggahGambar(webview, calib, att) {
+    if (!calibSiap(calib)) throw new Error(pesanComposerTidakDitemukan(''));
+    if (!att || !att.dataUrl) throw new Error('Berkas lampiran tidak terbaca. Pilih berkasnya lagi.');
+    await this.bangunkan(webview);
+    await this.ketukNative(webview, 'composer', calib);
+    let hasil = null;
+    try {
+      hasil = await webview.executeJavaScript(unggahGambarScript(calib.input, att));
+    } catch (err) {
+      hasil = { ok: false, error: 'Skrip unggah berkas gagal dijalankan di halaman akun.' };
+    }
+    if (!hasil || !hasil.ok) {
+      throw new Error((hasil && hasil.error) || 'Berkas gagal diunggah ke halaman Muse.');
+    }
+    return hasil;
+  },
+  async unggahBerkas(webview, calib, att) {
+    return this.unggahGambar(webview, calib, att);
   },
 
   /* Keadaan login akun dari halaman hidupnya (1.0.50). */
@@ -2237,10 +2905,10 @@ const Relay = {
     try {
       const r = await webview.executeJavaScript(cekLoginScript());
       if (r && typeof r === 'object') {
-        return { login: r.login === true, halamanLogin: r.halamanLogin === true, composer: r.composer === true };
+        return { login: r.login === true, halamanLogin: r.halamanLogin === true, composer: r.composer === true, percakapan: r.percakapan === true };
       }
     } catch (e) { /* guest belum siap */ }
-    return { login: false, halamanLogin: false, composer: false };
+    return { login: false, halamanLogin: false, composer: false, percakapan: false };
   },
 
   waitReady(webview) {
@@ -2349,21 +3017,79 @@ const Relay = {
     } catch (e) { /* webview belum ter-attach: abaikan, verifikasi yang memutuskan */ }
   },
 
-  /* Polling verifikasi terkirim sampai true atau waktu habis. */
+  /* Keadaan kirim dari halaman akun (1.0.58). Hasil boolean dari
+   * webview tiruan uji lama dibaca sebagai terkirim atau belum. */
+  async keadaanKirim(webview, calib, probe) {
+    if (!calibSiap(calib)) return { masihMengirim: false, terkirim: false, diKolom: false, tampil: false };
+    try {
+      const r = await webview.executeJavaScript(keadaanKirimScript(calib.input, probe));
+      if (r && typeof r === 'object') {
+        return {
+          masihMengirim: r.masihMengirim === true,
+          terkirim: r.terkirim === true && r.masihMengirim !== true,
+          diKolom: r.diKolom === true,
+          tampil: r.tampil === true
+        };
+      }
+      if (typeof r === 'boolean') {
+        return { masihMengirim: false, terkirim: r, diKolom: !r, tampil: r };
+      }
+    } catch (err) { /* guest belum siap: belum terbukti apa pun */ }
+    return { masihMengirim: false, terkirim: false, diKolom: false, tampil: false };
+  },
+
+  /* Polling verifikasi terkirim sampai true atau waktu habis.
+   * Still sending terbaca belum terkirim. */
   async verifySent(webview, calib, probe, timeout, interval) {
     if (!calibSiap(calib)) return false;
     const batas = timeout || 4000;
     const jeda = interval || 400;
     const started = Date.now();
     for (;;) {
-      let sent = false;
-      try {
-        sent = (await webview.executeJavaScript(verifySentScript(calib.input, probe))) === true;
-      } catch (err) {
-        sent = false; // guest belum siap: belum terbukti terkirim, polling lanjut
-      }
-      if (sent) return true;
+      const keadaan = await this.keadaanKirim(webview, calib, probe);
+      if (keadaan.terkirim) return true;
       if (Date.now() - started >= batas) return false;
+      await sleep(jeda);
+    }
+  },
+
+  /*
+   * Tunggu satu percobaan kirim sampai jelas hasilnya (1.0.58).
+   * Hasil terkirim berarti pesan sampai dan panen boleh jalan.
+   * Selama halaman menampilkan Still sending, fungsi ini
+   * menunggu sampai batas kirim tanpa mengklik apa pun lagi,
+   * jadi pesan tidak terkirim dobel. Batas kirim habis saat
+   * masih Still sending melempar error bertanda masihMengirim,
+   * pemanggil menampilkan tombol coba lagi yang hanya memanen.
+   * Hasil belum berarti percobaan ini tidak terbukti mengirim
+   * dan jalur cadangan berikutnya boleh dicoba.
+   */
+  async tungguTerkirim(webview, calib, probe, options) {
+    const opts = options || {};
+    const batasPercobaan = opts.timeout || 4000;
+    const batasKirim = opts.kirimTimeout || 60000;
+    const jeda = opts.interval || 400;
+    const nama = opts.nama || 'agent';
+    const mulai = Date.now();
+    let mulaiMengirim = 0;
+    for (;;) {
+      const keadaan = await this.keadaanKirim(webview, calib, probe);
+      if (keadaan.terkirim) return 'terkirim';
+      if (keadaan.masihMengirim) {
+        if (!mulaiMengirim) mulaiMengirim = Date.now();
+        if (typeof opts.onStatus === 'function') opts.onStatus('Mengirim ke ' + nama + '…');
+        if (Date.now() - mulaiMengirim >= batasKirim) {
+          const err = new Error('Pesan ke ' + nama + ' masih berstatus Still sending di ruang akunnya sesudah ' +
+            Math.round(batasKirim / 1000) + ' detik. Pesan tidak dikirim ulang supaya tidak dobel. ' +
+            'Tekan Coba lagi untuk mengambil balasannya begitu pengiriman selesai.');
+          err.masihMengirim = true;
+          err.tidakKirimUlang = true;
+          throw err;
+        }
+        await sleep(jeda);
+        continue;
+      }
+      if (Date.now() - mulai >= batasPercobaan) return 'belum';
       await sleep(jeda);
     }
   },
@@ -2389,6 +3115,10 @@ const Relay = {
     // interaksi tepercaya sebelum teks diisi (1.0.49).
     await this.ketukNative(webview, 'composer', calib);
     await sleep(60);
+    if (opts.attachment) {
+      await this.unggahGambar(webview, calib, opts.attachment);
+      await sleep(300);
+    }
     const filled = await webview.executeJavaScript(fillInputScript(calib.input, text));
     if (!filled || !filled.ok) {
       throw new Error((filled && filled.error) || 'Gagal mengisi kolom chat.');
@@ -2402,10 +3132,21 @@ const Relay = {
     await sleep(140);
     // Urutan kirim 1.0.49 mengikuti pendekatan muse-multi:
     // ketuk tombol kirim, klik tombol lewat skrip, Enter
-    // terakhir. Setiap langkah dibuktikan verifikasi terkirim.
+    // terakhir. Sejak 1.0.58 tiap langkah ditunggu lewat
+    // tungguTerkirim: Still sending ditunggu sampai terkirim
+    // sungguhan tanpa klik tambahan, jadi tidak ada kirim dobel
+    // dan panen tidak mulai sebelum pesan sampai.
+    const tungguOpts = {
+      nama: opts.nama || 'agent',
+      kirimTimeout: opts.kirimTimeout,
+      interval: opts.verifyInterval || 400,
+      onStatus: opts.onStatus
+    };
+    if (typeof opts.onStatus === 'function') opts.onStatus('Mengirim ke ' + (opts.nama || 'agent') + '…');
     if (await this.ketukNative(webview, 'kirim', calib)) {
       await sleep(220);
-      if (await this.verifySent(webview, calib, probe, opts.clickVerifyTimeout || 3000, opts.verifyInterval || 400)) {
+      if (await this.tungguTerkirim(webview, calib, probe,
+        Object.assign({}, tungguOpts, { timeout: opts.clickVerifyTimeout || 3000 })) === 'terkirim') {
         return;
       }
     }
@@ -2417,12 +3158,14 @@ const Relay = {
     }
     if (clicked && clicked.ok) {
       await sleep(280);
-      if (await this.verifySent(webview, calib, probe, opts.clickVerifyTimeout || 3000, opts.verifyInterval || 400)) {
+      if (await this.tungguTerkirim(webview, calib, probe,
+        Object.assign({}, tungguOpts, { timeout: opts.clickVerifyTimeout || 3000 })) === 'terkirim') {
         return;
       }
     }
     await this.pressEnter(webview, calib);
-    if (await this.verifySent(webview, calib, probe, opts.enterVerifyTimeout || 4000, opts.verifyInterval || 400)) {
+    if (await this.tungguTerkirim(webview, calib, probe,
+      Object.assign({}, tungguOpts, { timeout: opts.enterVerifyTimeout || 4000 })) === 'terkirim') {
       return;
     }
     throw new Error('Pesan tidak terkirim: tombol kirim dan Enter tidak membuat pesan terkirim. Cek ruang akunnya, pastikan sudah login dan halaman chat Muse tampil.');
@@ -2466,7 +3209,10 @@ const Relay = {
     const timeout = opts.timeout || 30000;
     const interval = opts.interval || 1000;
     const started = Date.now();
+    let putaran = 0;
     for (;;) {
+      putaran += 1;
+      if (putaran % 4 === 0) await this.bangunkan(webview);
       if (await this.probeInput(webview, calib)) return true;
       if (Date.now() - started >= timeout) return false;
       await sleep(interval);
@@ -2711,6 +3457,11 @@ const Relay = {
     try {
       await this.sendMessage(webview, calib, text, opts);
     } catch (firstErr) {
+      /* Pesan yang masih Still sending sudah ada di halaman
+       * akun. Muat ulang dan antar ulang akan menggandakannya,
+       * jadi error ini diteruskan apa adanya ke pemanggil yang
+       * menampilkan tombol coba lagi sebatas memanen. */
+      if (firstErr && (firstErr.masihMengirim || firstErr.tidakKirimUlang)) throw firstErr;
       await this.reloadAndWait(webview);
       const siap = await this.waitForInput(webview, calib, { timeout: 20000 });
       if (!siap) throw firstErr;
@@ -3160,6 +3911,13 @@ const Relay = {
    * paralel) dan ke Relay.lastHarvestDiag sebagai cadangan.
    */
   async waitReply(webview, calib, options) {
+    const hasil = await this.waitReplyDetail(webview, calib, options);
+    return hasil ? hasil.text : null;
+  },
+
+  /* Panen rinci (1.0.53): teks balasan plus lampiran gambar
+   * dan video hasil kerja agent dari node assistant. */
+  async waitReplyDetail(webview, calib, options) {
     if (!calibSiap(calib)) return null;
     const opts = options || {};
     const baseline = opts.baseline || '';
@@ -3283,6 +4041,23 @@ const Relay = {
     });
     const wdStop = () => { if (wdTimer) { clearTimeout(wdTimer); wdTimer = null; } };
     const race = (p) => Promise.race([p, expired]);
+    const selesai = async (text) => {
+      let attachment = null;
+      let attachments = [];
+      let panen = null;
+      try {
+        panen = await race(this.panenAssistant(webview, opts.sentText || '', true));
+        if (panen && panen !== WATCHDOG && (panen.sesudahKiriman || panen.text === text || !text)) {
+          attachment = panen.attachment || null;
+          attachments = panen.attachments || [];
+        }
+      } catch (e) { /* lampiran gagal dipanen, teks tetap jalan */ }
+      diag.gambar = attachment ? 1 + attachments.length : 0;
+      wdStop();
+      return { text: text || '', attachment, attachments,
+        key: (panen && panen !== WATCHDOG && panen.key) || '',
+        waktuHalaman: (panen && panen !== WATCHDOG && panen.waktuHalaman) || '' };
+    };
     /*
      * BATAS BACA LEMBUT JALUR B (1.0.22): satu panggilan guest
      * yang menggantung tidak boleh menelan seluruh ronde (berkas
@@ -3359,15 +4134,41 @@ const Relay = {
       // polling, dan halaman tidak sedang menjawab.
       const asPanen = await race(this.panenAssistant(webview, opts.sentText || ''));
       if (asPanen === WATCHDOG) break;
-      if (asPanen && asPanen.text && isPlausibleReply(asPanen.text)) {
+      /* Pekerjaan media belum selesai (1.0.64): indikator
+       * Creating practice video dan sejenisnya berarti agent
+       * masih bekerja. Teks catatan yang sudah tampil tidak
+       * dipanen duluan, penungguan lanjut sampai indikator
+       * hilang dan video atau gambar hasil kerja muncul,
+       * lalu keduanya masuk pesan yang sama. */
+      const kerja = asPanen && asPanen.bekerja
+        ? { bekerja: true, jenis: asPanen.jenisKerja || 'media' }
+        : await race(this.sedangMenjawabDetail(webview));
+      if (kerja === WATCHDOG) break;
+      if (kerja && kerja.bekerja) {
+        diag.bekerja = kerja.jenis || 'media';
+        if (typeof opts.onStatus === 'function') {
+          try { opts.onStatus('sedang-bekerja-' + (kerja.jenis || 'media')); } catch (e) {}
+        }
+        asLast = ''; asStable = 0; candLast = ''; candStable = 0;
+        anchLast = ''; anchStable = 0;
+        continue;
+      }
+      diag.bekerja = '';
+      if (asPanen && (asPanen.jumlahGambar > 0 || (asPanen.text && isPlausibleReply(asPanen.text)))) {
         const segar = asPanen.sesudahKiriman ||
-          (asPanen.text !== baseline && (!baselineNodeKey || asPanen.key !== baselineNodeKey));
+          ((asPanen.text !== baseline || asPanen.jumlahGambar > 0) && (!baselineNodeKey || asPanen.key !== baselineNodeKey));
         if (segar) {
           diag.lastRead = asPanen.text;
           diag.via = 'assistant-langsung';
-          if (asPanen.text === asLast) asStable += 1;
-          else { asLast = asPanen.text; asStable = 1; }
-          if (asStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return asPanen.text; }
+          const kunciAs = asPanen.text + '|' + (asPanen.gambarSrc || []).join(',');
+          if (kunciAs === asLast) asStable += 1;
+          else {
+            asLast = kunciAs; asStable = 1;
+            if (asPanen.text && typeof opts.onStatus === 'function') {
+              try { opts.onStatus('sedang-bekerja-mengetik'); } catch (e) {}
+            }
+          }
+          if (asStable >= 2) { return await selesai(asPanen.text); }
         } else { asLast = ''; asStable = 0; }
       } else { asLast = ''; asStable = 0; }
       // Jalur utama: beda-himpunan baris.
@@ -3420,8 +4221,13 @@ const Relay = {
             diag.lastRead = kandidat;
             diag.via = 'beda-himpunan';
             if (kandidat === candLast) candStable += 1;
-            else { candLast = kandidat; candStable = 1; }
-            if (candStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return kandidat; }
+            else {
+              candLast = kandidat; candStable = 1;
+              if (typeof opts.onStatus === 'function') {
+                try { opts.onStatus('sedang-bekerja-mengetik'); } catch (e) {}
+              }
+            }
+            if (candStable >= 2) { return await selesai(kandidat); }
             continue; // kandidat ada tapi belum stabil: tunggu sinyal/polling berikutnya
           }
           candLast = '';
@@ -3469,8 +4275,7 @@ const Relay = {
                   diag.via = 'pratinjau';
                   diag.pratinjauKepotong = candBKepotong;
                   diag.jalurB = 'aktif — balasan terpanen dari pratinjau daftar obrolan';
-                  wdStop();
-                  return candBLast;
+                  return await selesai(candBLast);
                 }
               } else {
                 candBLast = '';
@@ -3491,7 +4296,7 @@ const Relay = {
       if (text && isPlausibleReply(text) && (d.fresh || text !== baseline)) {
         if (text === anchLast) {
           anchStable += 1;
-          if (anchStable >= 2 && !(await race(this.sedangMenjawab(webview)))) { wdStop(); return text; }
+          if (anchStable >= 2) { return await selesai(text); }
         } else {
           anchLast = text;
           anchStable = 0;
