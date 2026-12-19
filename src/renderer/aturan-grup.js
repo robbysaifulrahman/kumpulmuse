@@ -70,29 +70,30 @@
     const koordinator = koordinatorDari(daftar);
     return { jenis: 'koordinator', members: koordinator ? [koordinator] : daftar.slice(0, 1) };
   }
-  /* Panggilan berantai (1.0.80): balasan koordinator yang
-   * menyebut @Nama agent lain memicu relay ke agent itu.
-   * Agent yang dipanggil boleh memanggil satu agent berikutnya,
-   * lalu rantai berhenti. Batasnya dua agent yang dipanggil
-   * dalam satu pesan Bos, agent yang sudah terlibat tidak
-   * dipanggil lagi, jadi rantai tidak berputar dan agent lain
-   * tetap diam. */
-  const PANGGILAN_MAKS = 2;
+  /* Panggilan berantai: balasan agent mana pun yang menyebut
+   * @Nama memicu agent itu, termasuk lempar balik ke
+   * koordinator dan kembali lagi. Batas enam panggilan,
+   * satu agent paling banyak dipanggil dua kali, pasangan
+   * dan isi yang sama tidak diulang, agent lain diam. */
+  const PANGGILAN_MAKS = 6;
   function rencanaPanggilan(pilihan) {
     const o = pilihan || {};
     const members = o.members || [];
     const pengirim = o.pengirim || null;
     if (!pengirim) return [];
-    if (o.awal) {
-      const koordinator = koordinatorDari(members);
-      if (!koordinator || koordinator.id !== pengirim.id) return [];
-    }
     const sisa = PANGGILAN_MAKS - (o.jumlahDipanggil || 0);
     if (sisa <= 0) return [];
-    const terlibat = new Set((o.terlibatIds || []).map(String));
-    terlibat.add(String(pengirim.id));
+    const riwayat = o.riwayatPanggilan || [];
+    const hitungSasaran = {};
+    riwayat.forEach((k) => {
+      const sasaran = String(k).split('>')[1].split(':')[0];
+      if (sasaran) hitungSasaran[sasaran] = (hitungSasaran[sasaran] || 0) + 1;
+    });
+    const isi = String(o.teks || '').replace(/\s+/g, ' ').trim().toLowerCase();
     return mentionDari(o.teks, members)
-      .filter((m) => !terlibat.has(String(m.id)))
+      .filter((m) => String(m.id) !== String(pengirim.id))
+      .filter((m) => (hitungSasaran[String(m.id)] || 0) < 2)
+      .filter((m) => !riwayat.includes(pengirim.id + '>' + m.id + ':' + isi))
       .slice(0, sisa);
   }
   /* Teks relay untuk agent yang dipanggil: konteks panggilan
@@ -133,10 +134,8 @@
     return '[Aturan grup] Kamu ' + member.name + ', peranmu ' + peranAgent(member) +
       '. Jawab hanya sesuai peranmu dan singkat. Bila pertanyaan ini di luar peranmu, ' +
       'katakan singkat agent mana yang tepat, jangan mengerjakan bagian agent lain. ' +
-      (koordinator
-        ? 'Bila kamu memanggil agent lain, tulis @Nama di balasanmu supaya aplikasi ' +
-          'meneruskan panggilan itu ke agent tersebut. '
-        : '') +
+      'Bila kamu melempar diskusi atau tugas ke agent lain, tulis @Nama di balasanmu ' +
+      'supaya aplikasi meneruskan panggilan itu ke agent tersebut. ' +
       'Laporan memakai format tetap: Tugas, Hasil, Hambatan, Langkah berikutnya. ' +
       'Bila Bos perlu memilih di antara beberapa jalan, akhiri balasan dengan blok ' +
       '"Pilihan:" lalu tiap pilihan satu baris diawali strip, dua sampai enam pilihan. ' +

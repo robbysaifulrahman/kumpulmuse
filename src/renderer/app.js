@@ -4048,7 +4048,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.85');
+    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.86');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -4999,12 +4999,11 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
 async function jalankanPanggilanKoordinator(g, grupMembers, sasaranAwal,
     repliesByMember, round, teksBos, aturanGrup) {
   if (typeof AturanGrup === 'undefined') return;
-  const koordinator = AturanGrup.koordinatorDari(grupMembers);
-  if (!koordinator || !repliesByMember[koordinator.id]) return;
-  const terlibatIds = (sasaranAwal || []).map((m) => m.id);
-  const antrean = [{
-    dari: koordinator, teks: repliesByMember[koordinator.id], awal: true
-  }];
+  const antrean = (sasaranAwal || [])
+    .filter((m) => repliesByMember[m.id])
+    .map((m) => ({ dari: m, teks: repliesByMember[m.id], awal: true }));
+  if (!antrean.length) return;
+  const riwayatPanggilan = [];
   let jumlahDipanggil = 0;
   const chain = routerBuatRantai('panggilan koordinator', Date.now());
   chain._janjiBatal = new Promise(() => {});
@@ -5013,11 +5012,12 @@ async function jalankanPanggilanKoordinator(g, grupMembers, sasaranAwal,
     const item = antrean.shift();
     const targets = AturanGrup.rencanaPanggilan({
       pengirim: item.dari, teks: item.teks, members: grupMembers,
-      terlibatIds, jumlahDipanggil, awal: item.awal
+      riwayatPanggilan, jumlahDipanggil, awal: item.awal
     });
     for (const target of targets) {
       jumlahDipanggil += 1;
-      terlibatIds.push(target.id);
+      riwayatPanggilan.push(item.dari.id + '>' + target.id + ':' +
+        String(item.teks || '').replace(/\s+/g, ' ').trim().toLowerCase());
       setRelayStatus(item.dari.name + ' memanggil ' + target.name + '…');
       const isi = AturanGrup.teksPanggilan({
         pesanBos: teksBos, pengirim: item.dari, teksBalasan: item.teks

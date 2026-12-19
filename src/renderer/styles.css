@@ -2690,7 +2690,7 @@ body:not(.panel-agen) #view-akun.hidden.relay-bangun {
   right: 0; visibility: visible; opacity: .01; pointer-events: none; z-index: 0;
 }
 /* Panel akun tersembunyi tidak boleh menelan klik halaman di
- * bawahnya (1.0.85). Webview di dalam panel memakai
+ * bawahnya (1.0.86). Webview di dalam panel memakai
  * pointer-events auto untuk panel yang benar benar terbuka,
  * aturan anak itu mengalahkan pointer-events none induknya.
  * Saat panel tidak terbuka, seluruh isinya ikut tidak menerima
