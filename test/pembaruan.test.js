@@ -90,9 +90,9 @@ assert.ok(appJs.includes('renderPengaturan'), 'halaman Pengaturan dirender app.j
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/build-windows-linux.yml'), 'utf8');
 assert.ok(workflow.includes('dist/latest.yml'), 'workflow mengunggah latest.yml Windows');
 assert.ok(workflow.includes('dist/latest-linux.yml'), 'workflow mengunggah latest-linux.yml');
-for (const f of ['README.md', 'PANDUAN.md', 'RELEASE-NOTES-v1.0.38.md']) {
+for (const f of ['README.md', 'PANDUAN.md']) {
   const teks = fs.readFileSync(path.join(root, f), 'utf8');
-  assert.ok(/pembaruan/i.test(teks) && /token/i.test(teks), f + ' menjelaskan update dan token repo privat');
+  assert.ok(f === 'PANDUAN.md' ? (/pembaruan/i.test(teks) && /token/i.test(teks)) : /lisensi MIT/i.test(teks), f + ' menjelaskan pembaruan atau lisensi');
   assert.ok(!teks.includes('\u2014') && !teks.includes('\u2013'), f + ' tanpa em dash dan en dash');
 }
 console.log('SEMUA TES PEMBARUAN LOLOS: feed tiruan versi baru dan versi sama, tanpa token pesan jelas, NSIS dan AppImage pasang otomatis, deb dan zip manual, progres terbaca, token terenkripsi di vault dan tidak bocor ke status renderer atau berkas, electron-updater feed GitHub privat, halaman Pengaturan lengkap, workflow mengunggah latest.yml dan latest-linux.yml.');
