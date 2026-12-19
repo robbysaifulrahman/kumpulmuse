@@ -81,10 +81,10 @@ npm run dist:win
 npm run dist:linux
 ```
 
-## Asal proyek dan lisensi
+## Lisensi
 
-KumpulMuse berangkat dari proyek Muse Productive versi Mac milik Pian, https://github.com/pianpilova-web/Muse-Productive, dengan izin pemilik asal untuk merombaknya. Rencana lisensinya MIT saat repo dibuka publik, atribusi proyek asal tetap dicantumkan.
+KumpulMuse dirilis dengan lisensi MIT. Lihat berkas LICENSE.
 
-Pendekatan pencarian composer segar dan urutan kirim dipelajari dari muse-multi v1.4.6 karya peraja, lisensi MIT, lalu ditulis ulang dengan kode sendiri. Atribusi ikon menu ada di `ATRIBUSI-IKON.md`.
+Pendekatan pencarian composer segar dan urutan kirim dipelajari dari muse-multi v1.4.6 karya peraja, lisensi MIT, lalu ditulis ulang dengan kode sendiri. Atribusi ikon menu ada di ATRIBUSI-IKON.md.
 
 KumpulMuse aplikasi independen dan tidak berafiliasi dengan Meta.
