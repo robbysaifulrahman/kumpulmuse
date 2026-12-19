@@ -170,6 +170,9 @@ async function main() {
   dok4.body.innerText = 'Muse, AI that shops for you. Log in or create an account. Mobile number or email.';
   dok4.composer.tagName = 'INPUT';
   dok4.composer.attrs = { type: 'email', placeholder: 'Mobile number or email' };
+  // Halaman login sungguhan tidak membawa node percakapan.
+  dok4.semua.splice(1, 2);
+  dok4.body.children.splice(0, 2);
   const cek = await Relay.cekLogin(webviewDari(dok4, { menjawab: () => false }));
   assert.strictEqual(cek.halamanLogin, true, 'halaman login harus terbaca');
   assert.strictEqual(cek.login, false, 'halaman login bukan keadaan login');

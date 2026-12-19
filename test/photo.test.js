@@ -119,11 +119,11 @@ assert.ok(mainCodeOnly.includes('win.loadFile('), 'main.js 1.0.3 harus memuat re
 // struktur jalurnya 1.0.7 — semantiknya sama, orkestrasinya paralel.
 assert.ok(appJs.includes('function parseMentionTargets('), 'relay harus punya parser @mention');
 assert.ok(appJs.includes('return found.length ? found : members;'), 'tanpa mention cocok = broadcast ke semua anggota');
-assert.ok(appJs.includes('liveRound'), 'feed grup harus punya status hidup per anggota selama ronde');
+assert.ok(appJs.includes('liveRounds'), 'feed grup harus punya status hidup per anggota selama ronde');
 assert.ok(appJs.includes('sedang menjawab…'), 'status hidup harus menampilkan tahap menjawab per anggota');
 assert.ok(appJs.includes("senderType: 'system'"), 'kegagalan panen harus jadi catatan menetap di feed');
 assert.ok(appJs.includes('belum menjawab'), 'catatan feed harus menyebut anggota belum menjawab');
-const loopStart = appJs.indexOf('const lanes = await Promise.all(members.map(async (m) => {');
+const loopStart = appJs.indexOf('const lanes = await Promise.all(members.map((m) => jalanPerAgent(');
 const loopEnd = appJs.indexOf("setRelayStatus('Selesai:", loopStart);
 assert.ok(loopStart >= 0 && loopEnd > loopStart, 'jalur relay paralel per anggota harus ada (1.0.7)');
 assert.ok(appJs.slice(loopStart, loopEnd).includes('addMessageToState'), 'balasan harus dipasang ke feed di DALAM fase per anggota, bukan ditahan sampai ronde selesai');
@@ -138,7 +138,7 @@ assert.ok(appJs.includes('function prosesLampiran('), 'app.js harus punya proses
 assert.ok(appJs.includes('LAMPIRAN_MAKS'), 'lampiran harus punya batas ukuran');
 assert.ok(appJs.includes('msg.attachment'), 'feed harus merender lampiran pesan');
 assert.ok(appJs.includes('msg-media'), 'lampiran harus tampil sebagai media di feed');
-assert.ok(appJs.includes('kamu hanya menerima keterangan lampirannya, bukan file aslinya'), 'relay wajib jujur: anggota menerima keterangan lampiran, bukan file asli');
+assert.ok(appJs.includes('attachment: lampiranUntukRelay(lampiranKirim)'), 'gambar grup terunggah beneran ke composer agent (1.0.53)');
 
 // 3g. Ronde diskusi 1.0.3: tepat satu ronde, hanya broadcast, tanggapan
 // berlabel diskusi, TANPA TANGGAPAN dilewati, tanpa rekursi/pemicu ulang.
@@ -151,4 +151,4 @@ const diskusiBody = appJs.slice(appJs.indexOf('{', diskusiStart) + 1, appJs.inde
 assert.ok(!diskusiBody.includes('jalankanRondeDiskusi('), 'REGRESI LOOP: ronde diskusi tidak boleh memanggil dirinya sendiri');
 assert.strictEqual(appJs.split('jalankanRondeDiskusi(').length - 1, 2, 'ronde diskusi hanya boleh didefinisikan + dipanggil tepat satu kali');
 
-console.log('SEMUA TES FOTO LOLOS: foto PNG 1600x1600 persisten utuh + data URL valid, perkecil ke 256 benar, urutan Simpan-sebelum-tutup-modal terjaga, GPU aktif, Enter grup aman, basis startup polos ala 1.0.0, relay grup: mention + status hidup + catatan belum-menjawab + balasan segera per anggota, lampiran foto/video dengan keterangan relay jujur, ronde diskusi tepat satu kali tanpa loop.');
+console.log('SEMUA TES FOTO LOLOS: foto PNG 1600x1600 persisten utuh + data URL valid, perkecil ke 256 benar, urutan Simpan-sebelum-tutup-modal terjaga, GPU aktif, Enter grup aman, basis startup polos ala 1.0.0, relay grup: mention + status hidup + catatan belum-menjawab + balasan segera per anggota, lampiran foto terunggah ke composer dan video lewat Google Drive, ronde diskusi tepat satu kali tanpa loop.');

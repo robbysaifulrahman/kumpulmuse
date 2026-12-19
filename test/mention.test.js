@@ -89,6 +89,6 @@ assert.ok(idxMentionKeys < idxSendKeys, 'pendengar mention WAJIB terdaftar sebel
 const mentionKeysBody = appJs.slice(idxMentionKeys, idxSendKeys);
 assert.ok(mentionKeysBody.includes('stopImmediatePropagation'), 'Enter saat popup terbuka harus menghentikan pendengar kirim');
 assert.ok(mentionKeysBody.includes("e.key === 'Escape'"), 'Esc harus menutup popup');
-assert.ok(appJs.includes('closeMentionPopup();\n  stagedAttachment'), 'popup harus ditutup sesudah pesan terkirim (kirimGrup)');
+assert.ok(appJs.includes('closeMentionPopup();\n  if (!dariProgram)'), 'popup harus ditutup sesudah pesan terkirim (kirimGrup)');
 
 console.log('SEMUA TES MENTION LOLOS: helper mentionQueryAt mendeteksi token "@" aktif (awal/tengah teks, kursor di tengah token) dan menolak email + query berspasi; filterMentionMembers menyaring tanpa peka huruf dan mendahulukan nama yang diawali query; elemen #mention-popup + gaya CSS terpasang; pendengar keydown mention (panah/Enter-pilih/Esc) terdaftar SEBELUM Enter=kirim dengan stopImmediatePropagation; composer mendengar input; pilihMention menulis "@Nama " terformat; popup ditutup sesudah kirim.');

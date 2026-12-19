@@ -38,8 +38,10 @@ const end = appJs.indexOf('/*mp-hub-helpers-end*/');
 assert.ok(start >= 0 && end > start, 'blok helper hub berpenanda harus ada di app.js');
 const ctx = {};
 vm.createContext(ctx);
+const helperAwal = appJs.indexOf('function ekstensiBerkas(');
+const helperAkhir = appJs.indexOf('function renderLampiranChip()', helperAwal);
 vm.runInContext(
-  appJs.slice(start, end) +
+  appJs.slice(helperAwal, helperAkhir) + appJs.slice(start, end) +
   '\n;globalThis.__lamp = { HUB_LAMPIRAN_MAKS, hubLampiranDitolak, hubBerkasDariDataUrl, hubUkuranTampil, hubTeksLampiran, hubLinkify, hubLampiranHtml };',
   ctx
 );
@@ -173,7 +175,7 @@ assert.ok(css.includes('.hub-file-chip'), 'styles.css menggaya chip file lampira
 });
 
 // Versi konsisten 1.0.30.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.51', 'package.json harus versi 1.0.35');
-assert.ok(html.includes('v1.0.51'), 'footer sidebar harus v1.0.38');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.86', 'package.json harus versi 1.0.35');
+assert.ok(html.includes('v1.0.86'), 'footer sidebar harus v1.0.38');
 
 console.log('SEMUA TES LAMPIRAN LOLOS: batas 30 MB (tepat boleh, +1 ditolak, NaN/negatif ditolak); payload POST /files dari data URL ({name, mime, data} persis, mime mengikuti data URL, bukan data URL -> null); ukuran tampil koma desimal (B/KB/MB); baris tautan lampiran untuk bel (nama + ukuran + URL utuh, tanpa URL = kosong); linkify (URL jadi tautan klik, titik penutup tidak terbungkus, HTML mentah ter-escape); pratinjau (gambar img.msg-media + tautan buka-penuh, video pemutar, file lain chip nama+ukuran, nama/url jahat ter-escape); pemasangan (kirimGrupHub: tolak >30 MB -> unggah /files -> POST /messages ber-attachment -> antar-bangun ber-tautan; feed linkify+pratinjau dua cabang; staging hub mentah mendahului relay; CSP img/media https; input tanpa batas tipe; berkas terlindung bersih; versi 1.0.30).');
