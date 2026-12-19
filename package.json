@@ -1,0 +1,92 @@
+{
+  "name": "kumpulmuse",
+  "version": "1.0.86",
+  "description": "KumpulMuse: beberapa akun Muse dalam satu grup chat di Windows dan Linux.",
+  "author": "KumpulMuse",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/bel.test.js && node test/hub.test.js && node test/lampiran.test.js && node test/mention.test.js && node test/panel.test.js && node test/photo.test.js && node test/reaksi.test.js && node test/relay.test.js && node test/router.test.js && node test/slot.test.js && node test/store.test.js && node test/titik.test.js && node test/unduhan.test.js && node test/provider.test.js && node test/skill.test.js && node test/installer.test.js && node test/pembaruan.test.js && node test/proyek.test.js && node test/sinkron.test.js && node test/sesi.test.js && node test/analitik.test.js && node test/avatar.test.js && node test/tema.test.js && node test/chat.test.js && node test/agent.test.js && node test/relay-siap.test.js && node test/panen.test.js && node test/akun-muat.test.js && node test/gambar-video.test.js && node test/dokumen.test.js && node test/relay-online.test.js && node test/startup.test.js && node test/status-akun.test.js && node test/kuota.test.js && node test/kategori.test.js && node test/pengaturan-jarak.test.js && node test/antrean-agent.test.js && node test/indikator-kerja.test.js && node test/sidik-pesan.test.js && node test/kanban.test.js && node test/ikon-menu.test.js && node test/plugin.test.js && node test/discord.test.js && node test/kepala.test.js && node test/tampilan-rapi.test.js && node test/jarak-form.test.js && node test/relay-grup-berulang.test.js && node test/eksekusi.test.js && node test/lebar-halaman.test.js && node test/rencana-tugas.test.js && node test/aturan-grup.test.js && node test/mcp-oauth.test.js && node test/tampilan-181.test.js && node test/opsi-pesan.test.js && node test/composer.test.js && node test/kanban-tambah.test.js",
+    "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:win:zip": "electron-builder --win zip --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "id.kumpulmuse.app",
+    "productName": "KumpulMuse",
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network",
+      "icon": "build/icons",
+      "artifactName": "KumpulMuse-${version}-linux-x64.${ext}",
+      "maintainer": "KumpulMuse",
+      "syncDesktopName": true
+    },
+    "deb": {
+      "packageName": "kumpulmuse"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "KumpulMuse-${version}-windows-x64.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "KumpulMuse-${version}-windows-x64-setup.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "KumpulMuse",
+      "uninstallDisplayName": "KumpulMuse",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "robbysaifulrahman",
+        "repo": "kumpulmuse",
+        "private": true
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png",
+      "artifactName": "KumpulMuse-${version}-mac-${arch}.${ext}"
+    }
+  },
+  "homepage": "https://github.com/pianpilova-web/Muse-Productive",
+  "desktopName": "id.kumpulmuse.app",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "qrcode": "^1.5.4"
+  }
+}

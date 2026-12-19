@@ -1,0 +1,1 @@
+{"description":"Relay online KumpulMuse: meneruskan bingkai terenkripsi ujung ke ujung antara desktop dan HP.","engines":{"node":">=18"},"main":"relay.js","name":"kumpulmuse-relay","private":true,"scripts":{"start":"node relay.js"},"version":"1.0.54"}

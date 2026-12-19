@@ -1,0 +1,25 @@
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const baca = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const app = baca('src/renderer/app.js');
+const html = baca('src/renderer/index.html');
+const css = baca('src/renderer/styles.css');
+const pkg = JSON.parse(baca('package.json'));
+
+assert.strictEqual(pkg.version, '1.0.86');
+assert.ok(html.includes('class="versi-pill" title="Lokal di perangkat ini">v1.0.86</span>'));
+assert.ok(html.includes('side-foot-baris'), 'kaki sidebar ringkas');
+assert.ok(app.includes('side-nama-baris'), 'baris nama dan kuota sidebar');
+assert.ok(app.includes("'Gangguan jaringan': 'Gangguan'"), 'status sidebar pendek');
+assert.ok(!app.includes('kategori-sidebar'), 'kategori tidak diulang di sidebar');
+assert.ok(app.includes("wadah.classList.toggle('hidden', panelTampil)"), 'pil anggota hilang saat panel tampil');
+assert.ok(app.includes('panel-anggota-atas'), 'panel anggota ringkas');
+assert.ok(app.includes("hint.textContent = 'Tanpa @ hanya Mate. @Nama hanya agent itu, dua @Nama keduanya menjawab. Tugas: judul @Nama.'"), 'petunjuk composer pendek');
+assert.ok(app.includes('<th>Tugas aktif</th><th>Tugas selesai</th>'), 'label tabel analitik lengkap');
+assert.ok(!app.includes('kal-sesi-baru'), 'tombol Sesi baru tidak dobel');
+assert.ok(css.includes('Perapihan tampilan menyeluruh (1.0.81)'));
+assert.ok(css.includes('#panel-anggota { width: 224px;'));
+assert.ok(css.includes('.kanban-board { grid-template-columns: repeat(5, minmax(0, 1fr));'));
+assert.ok(css.includes('#view-pengaturan .page-body { display: block; columns: 2;'));
+console.log('tampilan-181.test.js lulus');
