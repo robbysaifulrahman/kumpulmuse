@@ -28,7 +28,7 @@ for (const f of ['README.md', 'PANDUAN.md', 'RELEASE-NOTES-v1.0.38.md']) {
 const css = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '../src/renderer/app.js'), 'utf8');
 const mainJs = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-assert.ok(appJs.includes("classList.toggle('panel-agen', name === 'grup' ||"), 'panel agen tampil di Ruang Grup dan chat pribadi akun Muse, tersembunyi di Beranda');
+assert.ok(appJs.includes("panelAkunSelalu() || panelAkunTerbukaId != null"), 'panel agen tersembunyi secara bawaan, tampil saat dibuka atau pilihan selalu menyala');
 assert.ok(css.includes('body.panel-agen #view-akun.hidden'), 'panel tampil hanya saat body.panel-agen');
 assert.ok(css.includes('right: calc(-1 * var(--panel-w'), 'panel terparkir di luar layar, bukan display none');
 assert.ok(!/#view-akun\.hidden \{[^}]*display: none/.test(css), 'panel tidak memakai display none yang membekukan guest');
@@ -36,7 +36,7 @@ assert.ok(mainJs.includes('autoHideMenuBar: true'), 'menu bar bawaan disembunyik
 assert.ok(mainJs.includes('setMenuBarVisibility(false)'), 'menu bar dimatikan eksplisit');
 // Redesign 1.0.38: tema terang konsep A, tiga mode tema, peran di bawah nama.
 const html = fs.readFileSync(path.join(__dirname, '../src/renderer/index.html'), 'utf8');
-assert.strictEqual(pkg.version, '1.0.51', 'versi 1.0.38');
+assert.strictEqual(pkg.version, '1.0.86', 'versi 1.0.38');
 assert.ok(css.includes('--bg: #f7f1e5'), 'tema Terang latar krem konsep A terpasang');
 assert.ok(css.includes(':root[data-tema="gelap"]'), 'tema Gelap sekeluarga konsep A terpasang');
 assert.ok(css.includes('.tema-pilih'), 'pilihan tema tampil di kaki sidebar');

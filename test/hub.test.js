@@ -160,14 +160,14 @@ assert.ok(appJs.includes("if (typeof state.settings.hubUrl !== 'string') state.s
 assert.ok(appJs.includes('Authorization: \'Bearer \' + state.settings.hubToken'), 'token dibaca dari settings lokal, bukan dari kode');
 
 // Cabang kirim hub mendahului mesin relay di dalam kirimGrup:
-// sesudah cabang ini, relayBusy tidak pernah tersentuh untuk
+// sesudah cabang ini, antrean agent tidak pernah tersentuh untuk
 // grup Mode Hub.
 {
-  const awal = appJs.indexOf('async function kirimGrup()');
+  const awal = appJs.indexOf('async function kirimGrup(');
   const cabang = appJs.indexOf('if (hubModeAktif(g)) {', awal);
-  const sibuk = appJs.indexOf('relayBusy = true;', awal);
-  assert.ok(awal >= 0 && cabang > awal && sibuk > cabang, 'kirimGrup harus bercabang ke hub sebelum relayBusy dinyalakan');
-  assert.ok(appJs.slice(cabang, sibuk).includes('kirimGrupHub(g, text, att, kutipanComposer);'), 'cabang hub memanggil kirimGrupHub (1.0.30: + kutipan terpasang) lalu kembali');
+  const sibuk = appJs.indexOf('buatLiveRound(g, members', awal);
+  assert.ok(awal >= 0 && cabang > awal && sibuk > cabang, 'kirimGrup harus bercabang ke hub sebelum ronde relay dimulai');
+  assert.ok(appJs.slice(cabang, sibuk).includes('kirimGrupHub(g, text, att, dariProgram ? null : kutipanComposer, dariProgram);'), 'cabang hub memanggil kirimGrupHub (1.0.30: + kutipan terpasang) lalu kembali');
 }
 // Render feed + composer bercabang ke hub sebelum jalur relay.
 assert.ok(appJs.includes('if (gFeed && hubModeAktif(gFeed)) { renderHubFeed(gFeed); return; }'), 'renderGroupFeed harus bercabang ke renderHubFeed untuk grup Mode Hub');
@@ -177,22 +177,22 @@ assert.ok(appJs.includes('function renderHubFeed('), 'renderHubFeed harus ada');
 // hubBangunkan; antar memakai jalur relay yang ada
 // (sendWithRetry) dan TIDAK PERNAH memanen (tanpa waitReply
 // di fungsi antar-bangun); anggota belum terkalibrasi / chat
-// belum terkunci dilewati; relayBusy menahan antar-bangun.
+// belum terkunci dilewati; antrean per agent menahan antar-bangun seagent saja.
 assert.ok(appJs.includes('function hubBangunkan('), 'hubBangunkan harus ada');
-assert.ok(appJs.includes('async function hubAntarBangun('), 'hubAntarBangun harus ada');
+assert.ok(appJs.includes('function hubAntarBangun('), 'hubAntarBangun harus ada');
 {
   const awalKirim = appJs.indexOf('function kirimGrupHub(');
   // 1.0.29: antar-bangun berjalan sesudah POST terkonfirmasi dan
   // teksnya (isiBel) = isi pesan + tautan lampiran bila ada.
   const panggil = appJs.indexOf('hubBangunkan(g, isiBel, penulisAsal);', awalKirim);
   assert.ok(awalKirim >= 0 && panggil > awalKirim, 'kirimGrupHub harus memanggil hubBangunkan dengan isi yang terkirim ke hub (1.0.30: + penulis asal balasan)');
-  const awalAntar = appJs.indexOf('async function hubAntarBangun(');
+  const awalAntar = appJs.indexOf('function hubAntarBangun(');
   const akhirAntar = appJs.indexOf('function hubBangunkan(', awalAntar);
   const badanAntar = appJs.slice(awalAntar, akhirAntar);
   assert.ok(badanAntar.includes('Relay.sendWithRetry(wv, calib, teksBangun, { nama: m.name })'), 'antar-bangun memakai Relay.sendWithRetry yang sama dengan antar router');
   assert.ok(!badanAntar.includes('waitReply'), 'antar-bangun TIDAK boleh memanen (tanpa waitReply) — feed grup Mode Hub tetap dari hub');
   const badanBangun = appJs.slice(akhirAntar, appJs.indexOf('function renderHubFeed(', akhirAntar));
-  assert.ok(badanBangun.includes('if (relayBusy) return;'), 'antar-bangun ditahan selagi ronde relay grup lain berjalan');
+  assert.ok(!badanBangun.includes('relayBusy'), 'antar-bangun masuk antrean agent tujuan, bukan ditahan global (1.0.64)');
   assert.ok(badanBangun.includes('if (!isCalibrated(m.id)) return;'), 'anggota belum terkalibrasi dilewati diam-diam');
   assert.ok(badanBangun.includes('if (!sidikJariCalib(calibOf(m.id))) return;'), 'anggota yang chat-nya belum terkunci dilewati diam-diam');
   assert.ok(badanBangun.includes('hubPesanBangun(isiPesanTerkirim, hubSlugChannel(g.name))'), 'teks antar-bangun dibangun dari helper pola + slug channel grup itu');
@@ -210,4 +210,4 @@ assert.ok(!appJs.includes('.tokens-live'), 'app.js tidak boleh membaca berkas to
   assert.ok(!src.includes('hubMode') && !src.includes('workers.dev'), 'berkas terlindung #' + i + ' tidak boleh memuat logika hub');
 });
 
-console.log('SEMUA TES HUB LOLOS: pemetaan channel (slug umum + normalisasi + nama kosong aman, tanpa channel bawaan Pian); slug pengirim -> anggota aplikasi (nama depan / nama lengkap terslug / tak dikenal null); nama tampil (bos = Bos dari data aplikasi, anggota dari aplikasi, fallback senderName/slug); polling since (muat penuh urut, tambahan ekor, tumpang tindih tanpa dobel, lastId tidak mundur, pesan optimistis id negatif tidak tercampur, kosong -> lastId 0); jalur query ter-encode; format antar-bangun persis pola pemilik + slug yang sama; samaran token tidak membocorkan badan token; pemasangan (saklar per grup bawaan mati persis g.hubMode === true, cabang kirim hub sebelum relayBusy, feed/composer bercabang, polling init ±5 detik, token hanya dari settings, nol token tertanam, berkas terlindung bebas logika hub); antar-bangun (dipanggil kirimGrupHub, sendWithRetry tanpa waitReply, anggota belum terkalibrasi/belum terkunci dilewati, relayBusy menahan).');
+console.log('SEMUA TES HUB LOLOS: pemetaan channel (slug umum + normalisasi + nama kosong aman, tanpa channel bawaan Pian); slug pengirim -> anggota aplikasi (nama depan / nama lengkap terslug / tak dikenal null); nama tampil (bos = Bos dari data aplikasi, anggota dari aplikasi, fallback senderName/slug); polling since (muat penuh urut, tambahan ekor, tumpang tindih tanpa dobel, lastId tidak mundur, pesan optimistis id negatif tidak tercampur, kosong -> lastId 0); jalur query ter-encode; format antar-bangun persis pola pemilik + slug yang sama; samaran token tidak membocorkan badan token; pemasangan (saklar per grup bawaan mati persis g.hubMode === true, cabang kirim hub sebelum ronde relay, feed/composer bercabang, polling init ±5 detik, token hanya dari settings, nol token tertanam, berkas terlindung bebas logika hub); antar-bangun (dipanggil kirimGrupHub, sendWithRetry tanpa waitReply, anggota belum terkalibrasi/belum terkunci dilewati, antrean per agent).');
