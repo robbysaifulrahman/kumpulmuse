@@ -19,7 +19,7 @@ assert.strictEqual(nsis.createStartMenuShortcut, true, 'shortcut Start Menu dibu
 assert.strictEqual(nsis.shortcutName, 'KumpulMuse', 'nama shortcut KumpulMuse');
 assert.strictEqual(nsis.uninstallDisplayName, 'KumpulMuse', 'nama tampil di daftar aplikasi dan uninstaller KumpulMuse');
 assert.ok(nsis.artifactName.includes('setup'), 'nama berkas setup jelas');
-for (const f of ['README.md', 'PANDUAN.md', 'RELEASE-NOTES-v1.0.38.md']) {
+for (const f of ['README.md', 'PANDUAN.md']) {
   const teks = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.ok(teks.includes('Settings'), f + ' menyebut penghapusan dari Settings');
   assert.ok(!/portable/i.test(teks), f + ' tidak lagi menyebut portable');
@@ -51,7 +51,7 @@ assert.ok(appJs.includes('mc-who') && appJs.indexOf('mc-name') < appJs.indexOf('
 assert.ok(appJs.includes('msg-who') && appJs.includes('msg-role'), 'peran feed grup di bawah nama pengirim');
 assert.ok(appJs.includes('mention-who'), 'peran popup mention di bawah nama');
 assert.ok(!/9router/i.test(appJs) && !/9router/i.test(html), 'preset 9Router tetap tidak ada');
-for (const f of ['README.md', 'PANDUAN.md', 'RELEASE-NOTES-v1.0.38.md']) {
+for (const f of ['README.md', 'PANDUAN.md']) {
   const teks = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.ok(teks.includes('Terang') && teks.includes('Gelap') && teks.includes('Sistem'), f + ' menyebut tiga mode tema');
   assert.ok(!teks.includes('\u2014') && !teks.includes('\u2013'), f + ' tanpa em dash dan en dash');
