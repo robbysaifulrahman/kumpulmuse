@@ -55,7 +55,13 @@ function defaultData() {
       personaSent: false
     }
   ];
-  members.forEach((m) => { m.photo = null; m.kind = 'muse'; m.skillIds = []; }); // foto profil pilihan pemilik, data URL atau null
+  const categoryIdsAwal = { 1: [5], 2: [1, 2], 3: [1, 3], 4: [1], 5: [4] };
+  members.forEach((m) => {
+    m.photo = null;
+    m.kind = 'muse';
+    m.skillIds = ['humanizer'];
+    m.categoryIds = categoryIdsAwal[m.id] || [];
+  }); // foto profil pilihan pemilik, data URL atau null
 
   const bodies = [
     'Halo, aku Mate. Di grup ini aku membantu koordinasi dan tindak lanjut pekerjaanmu.',
@@ -81,6 +87,13 @@ function defaultData() {
     settings: { museUrl: DEFAULT_MUSE_URL, hubUrl: '', hubToken: '' },
     owner: { name: 'Bos', role: 'Pemilik', color: '#3e7cb1', photo: null, avatar: { wajah: 'kotak-visor', warna: '#3e7cb1' } },
     members,
+    categories: [
+      { id: 1, name: 'Media' },
+      { id: 2, name: 'Digital Marketing' },
+      { id: 3, name: 'Visual dan Produksi' },
+      { id: 4, name: 'QC' },
+      { id: 5, name: 'Koordinator' }
+    ],
     groups: [
       {
         id: 1,
@@ -92,7 +105,7 @@ function defaultData() {
     messages,
     calibrations: {},
     providers: [],
-    skills: []
+    skills: [{ id: 'humanizer', name: 'Humanizer', description: 'Tulis dan rapikan teks supaya terbaca seperti tulisan manusia, tanpa mengubah isi.', content: '', source: 'bawaan', enabled: true, bawaan: true }]
   };
 }
 
@@ -103,14 +116,43 @@ class Store {
   }
 
   load() {
+    let raw;
     try {
-      const raw = fs.readFileSync(this.file, 'utf8');
+      raw = fs.readFileSync(this.file, 'utf8');
+    } catch (err) {
+      // Berkas belum ada: pemakaian pertama, data bawaan.
+      const data = defaultData();
+      this.save(data);
+      return data;
+    }
+    try {
       const data = JSON.parse(raw);
-      if (!data || !Array.isArray(data.members) || !Array.isArray(data.messages)) {
+      if (!data || typeof data !== 'object' || !Array.isArray(data.members) || !Array.isArray(data.messages)) {
         throw new Error('struktur data tidak dikenal');
       }
+      // Data lama yang sebagian bidangnya hilang diperbaiki di
+      // tempat, isinya dipertahankan. Grup hilang dibuatkan
+      // Grup Tim dari anggota yang ada.
+      if (!Array.isArray(data.groups) || !data.groups.length) {
+        data.groups = [{
+          id: 1, name: 'Grup Tim', topic: 'Koordinasi akun Muse',
+          memberIds: data.members.filter((m) => m && typeof m === 'object').map((m) => m.id)
+        }];
+      }
+      if (!data.settings || typeof data.settings !== 'object') {
+        data.settings = { museUrl: DEFAULT_MUSE_URL, hubUrl: '', hubToken: '' };
+      }
+      if (!data.calibrations || typeof data.calibrations !== 'object') data.calibrations = {};
       return data;
     } catch (err) {
+      // Berkas rusak tidak ditimpa diam-diam. Berkas lama
+      // dicadangkan dengan cap waktu supaya bisa diperiksa atau
+      // dipulihkan manual, lalu aplikasi jalan dengan data
+      // bawaan dan layar pemulihan mencatat kejadiannya.
+      try {
+        const cap = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.renameSync(this.file, path.join(this.dir, 'kumpulmuse-data.rusak-' + cap + '.json'));
+      } catch (e) { /* cadangan gagal, data bawaan tetap jalan */ }
       const data = defaultData();
       this.save(data);
       return data;

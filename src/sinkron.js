@@ -18,10 +18,14 @@
  * - Kunci privat desktop dan kunci sesi perangkat tersimpan di
  *   vault terenkripsi proses main, tidak pernah ke renderer.
  *
- * Batas jujur: sinkron jalan saat HP dan desktop satu jaringan
- * lokal, atau desktop terjangkau dari HP. Tanpa server relay
- * cloud, HP di luar jaringan tidak bisa menyambung. Relay
- * internet adalah tahap berikutnya.
+ * Jalur sambungan ada dua. Jaringan lokal langsung ke server
+ * WebSocket desktop. Relay online (1.0.54) meneruskan bingkai
+ * terenkripsi yang sama lewat server relay di folder
+ * server-relay, jadi HP bisa menyambung dari jaringan mana
+ * pun. Server relay tidak punya kunci sesi dan tidak bisa
+ * membaca isi pesan. Token ruang relay diturunkan dari
+ * rahasia pairing untuk ruang pasangan, dan dari kunci sesi
+ * untuk ruang perangkat yang sudah terpasang.
  *
  * Modul Node murni supaya bisa diuji headless dengan klien tiruan.
  */
@@ -32,7 +36,7 @@ const os = require('os');
 const PORT_BAWAAN = 47832;
 const UMUR_KODE_MS = 5 * 60 * 1000;
 const MAKS_GAGAL_PASANG = 5;
-const MAKS_PAYLOAD = 2 * 1024 * 1024;
+const MAKS_PAYLOAD = 8 * 1024 * 1024;
 
 /* ---------- Kriptografi ---------- */
 
@@ -107,6 +111,17 @@ function dekripsiPesan(kunciSesi, bingkai) {
     decipher.final()
   ]);
   return JSON.parse(isi.toString('utf8'));
+}
+/* Token ruang relay: HMAC SHA-256 hex. Ruang pasangan memakai
+ * rahasia QR, ruang perangkat memakai kunci sesi. Android
+ * menurunkan token yang sama dengan rumus persis ini. */
+function tokenRuangPasangan(rahasiaQr) {
+  return crypto.createHmac('sha256', Buffer.from(rahasiaQr))
+    .update('kumpulmuse-relay-pasangan-v1').digest('hex');
+}
+function tokenRuangPerangkat(kunciSesi) {
+  return crypto.createHmac('sha256', Buffer.from(kunciSesi))
+    .update('kumpulmuse-relay-ruang-v1').digest('hex');
 }
 function samaAman(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -238,7 +253,7 @@ class ServerSinkron {
   urlSinkron() { return 'ws://' + this.alamatLan() + ':' + this.port + '/sinkron'; }
 
   /* Kode pairing baru membatalkan kode lama yang belum dipakai. */
-  buatKodePasang() {
+  buatKodePasang(relay) {
     const kode = crypto.randomBytes(6).toString('base64url').slice(0, 8).toUpperCase();
     const rahasia = crypto.randomBytes(32);
     const kedaluwarsa = this.sekarang() + UMUR_KODE_MS;
@@ -251,14 +266,27 @@ class ServerSinkron {
       kunciPublikDesktop: this.kunciDesktop.publik.toString('base64'),
       kedaluwarsa
     };
-    return { muatan, teksQr: JSON.stringify(muatan), kedaluwarsa };
+    let ruangPasangan = '';
+    if (relay && relay.alamat) {
+      ruangPasangan = tokenRuangPasangan(rahasia);
+      muatan.relay = String(relay.alamat);
+      muatan.ruangPasangan = ruangPasangan;
+    }
+    return { muatan, teksQr: JSON.stringify(muatan), kedaluwarsa, ruangPasangan };
+  }
+  /* Token ruang relay tiap perangkat terpasang, untuk desktop
+   * gabung ruangnya di relay. Kunci sesi tetap di vault. */
+  tokenRuangPerangkat(deviceId) {
+    const kunci = this.kunciSesiPerangkat(deviceId);
+    return kunci ? tokenRuangPerangkat(kunci) : '';
   }
   batalkanKodePasang() { this.kodeTertunda = null; }
 
   daftarPerangkat() {
     return this.perangkat.map((p) => ({
       id: p.id, nama: p.nama, dibuatAt: p.dibuatAt, terakhirAt: p.terakhirAt,
-      terhubung: this.koneksi.has(p.id)
+      terhubung: this.koneksi.has(p.id),
+      jalur: this.koneksi.has(p.id) ? (this.koneksi.get(p.id).jalur || 'lokal') : ''
     }));
   }
   simpanDaftar() {
@@ -271,7 +299,7 @@ class ServerSinkron {
     if (this.vault) this.vault.hapus('sinkron-sesi-' + deviceId);
     const koneksi = this.koneksi.get(deviceId);
     if (koneksi) {
-      try { koneksi.socket.destroy(); } catch (err) { /* sudah putus */ }
+      try { koneksi.tutup(); } catch (err) { /* sudah putus */ }
       this.koneksi.delete(deviceId);
     }
     this.simpanDaftar();
@@ -300,7 +328,7 @@ class ServerSinkron {
     });
   }
   berhenti() {
-    this.koneksi.forEach((k) => { try { k.socket.destroy(); } catch (err) { /* abaikan */ } });
+    this.koneksi.forEach((k) => { try { k.tutup(); } catch (err) { /* abaikan */ } });
     this.koneksi.clear();
     if (this.server) { this.server.close(); this.server = null; }
   }
@@ -317,7 +345,11 @@ class ServerSinkron {
       'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
       'Sec-WebSocket-Accept: ' + terimaKunciWs(kunci) + '\r\n\r\n'
     );
-    const sesi = { socket, pengurai: new PenguraiWs(), perangkat: null, kunciSesi: null };
+    const sesi = {
+      pengurai: new PenguraiWs(), perangkat: null, kunciSesi: null, jalur: 'lokal',
+      kirim: (teks) => { try { socket.write(bingkaiWs(teks)); } catch (err) { /* putus */ } },
+      tutup: () => { try { socket.destroy(); } catch (err) { /* abaikan */ } }
+    };
     socket.on('data', (chunk) => {
       let kejadian;
       try { kejadian = sesi.pengurai.umpan(chunk); }
@@ -344,7 +376,7 @@ class ServerSinkron {
   }
 
   kirimPolos(sesi, objek) {
-    try { sesi.socket.write(bingkaiWs(JSON.stringify(objek))); } catch (err) { /* putus */ }
+    try { sesi.kirim(JSON.stringify(objek)); } catch (err) { /* putus */ }
   }
   kirimEnkripsi(sesi, objek) {
     if (!sesi.kunciSesi) return;
@@ -352,7 +384,7 @@ class ServerSinkron {
   }
   tolak(sesi, pesan) {
     this.kirimPolos(sesi, { jenis: 'galat', pesan });
-    try { sesi.socket.end(); } catch (err) { /* abaikan */ }
+    try { sesi.tutup(); } catch (err) { /* abaikan */ }
   }
 
   tanganiPesan(sesi, teks) {
@@ -444,10 +476,30 @@ class ServerSinkron {
 
   daftarkanKoneksi(sesi, perangkat, kunciSesi) {
     const lama = this.koneksi.get(perangkat.id);
-    if (lama && lama !== sesi) { try { lama.socket.destroy(); } catch (err) { /* abaikan */ } }
+    if (lama && lama !== sesi) { try { lama.tutup(); } catch (err) { /* abaikan */ } }
     sesi.perangkat = perangkat;
     sesi.kunciSesi = kunciSesi;
     this.koneksi.set(perangkat.id, sesi);
+  }
+
+  /* Koneksi lewat relay online. Transport relay memberi fungsi
+   * kirim teks dan tutup, pesan masuk diteruskan ke terima.
+   * Logika pairing, enkripsi, dan snapshot sama persis dengan
+   * jalur lokal. */
+  tanganiKoneksiRelay(kirim, tutup) {
+    const sesi = {
+      perangkat: null, kunciSesi: null, jalur: 'relay',
+      kirim: (teks) => { try { kirim(teks); } catch (err) { /* putus */ } },
+      tutup: () => { try { tutup(); } catch (err) { /* abaikan */ } }
+    };
+    sesi.terima = (teks) => this.tanganiPesan(sesi, teks);
+    sesi.lepas = () => {
+      if (sesi.perangkat && this.koneksi.get(sesi.perangkat.id) === sesi) {
+        this.koneksi.delete(sesi.perangkat.id);
+        if (this.opsi.onPerangkatBerubah) this.opsi.onPerangkatBerubah(this.daftarPerangkat());
+      }
+    };
+    return sesi;
   }
 
   kirimSnapshot(sesi) {
@@ -468,6 +520,17 @@ class ServerSinkron {
   }
 
   tanganiIsi(sesi, isi) {
+    if (isi.jenis === 'sambung') {
+      // HP menyambung ulang lewat sesi relay desktop yang sama.
+      sesi.perangkat.terakhirAt = this.sekarang();
+      this.simpanDaftar();
+      this.kirimEnkripsi(sesi, {
+        jenis: 'sambung-ok', deviceId: sesi.perangkat.id,
+        namaDesktop: this.opsi.namaDesktop || 'KumpulMuse desktop'
+      });
+      this.kirimSnapshot(sesi);
+      return;
+    }
     if (isi.jenis === 'minta-snapshot') { this.kirimSnapshot(sesi); return; }
     if (isi.jenis === 'aksi' && this.opsi.onAksi) {
       this.opsi.onAksi(
@@ -484,5 +547,6 @@ module.exports = {
   ServerSinkron, PenguraiWs, bingkaiWs, terimaKunciWs,
   buatPasanganKunci, rahasiaBersama, turunkanKunciSesi,
   buktiPasang, enkripsiPesan, dekripsiPesan, pilihAlamatLan,
+  tokenRuangPasangan, tokenRuangPerangkat,
   PORT_BAWAAN, UMUR_KODE_MS
 };
