@@ -855,6 +855,48 @@ class IkonMenuView(
                     p.quadTo(181.0f, 175.0f, 150.0f, 175.0f)
                     p.close()
                 }
+                "plugin" -> {
+                    // Keping puzzle (1.0.68): badan membulat dengan
+                    // tonjolan lingkaran di atas, bentuk yang sama
+                    // dengan ikon Plugin desktop.
+                    p.addRoundRect(
+                        android.graphics.RectF(45.0f, 85.0f, 255.0f, 275.0f),
+                        28.0f, 28.0f, Path.Direction.CW
+                    )
+                    p.addRoundRect(
+                        android.graphics.RectF(72.0f, 112.0f, 228.0f, 248.0f),
+                        18.0f, 18.0f, Path.Direction.CW
+                    )
+                    p.addCircle(150.0f, 72.0f, 40.0f, Path.Direction.CW)
+                    p.addCircle(150.0f, 72.0f, 17.0f, Path.Direction.CW)
+                }
+                "kanban" -> {
+                    // Papan tiga kolom berkartu (1.0.67), bentuk yang
+                    // sama dengan ikon Kanban desktop. Monitor memakai
+                    // glyph dashboard, jadi keduanya jelas berbeda.
+                    fun kolom(x: Float, tinggi: Float, kartu: Int) {
+                        p.addRoundRect(
+                            android.graphics.RectF(x, 25.0f, x + 72.0f, tinggi),
+                            18.0f, 18.0f, Path.Direction.CW
+                        )
+                        p.addRoundRect(
+                            android.graphics.RectF(x + 17.0f, 42.0f, x + 55.0f, tinggi - 17.0f),
+                            10.0f, 10.0f, Path.Direction.CW
+                        )
+                        // Kartu di dalam kolom: bar membulat di ruang
+                        // kosong kolom, terbaca pada ukuran tab.
+                        for (i in 0 until kartu) {
+                            val atas = 72.0f + i * 52.0f
+                            p.addRoundRect(
+                                android.graphics.RectF(x + 26.0f, atas, x + 46.0f, atas + 22.0f),
+                                9.0f, 9.0f, Path.Direction.CW
+                            )
+                        }
+                    }
+                    kolom(18.0f, 275.0f, 3)
+                    kolom(114.0f, 195.0f, 1)
+                    kolom(210.0f, 235.0f, 2)
+                }
             }
             return p
         }

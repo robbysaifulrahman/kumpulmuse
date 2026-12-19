@@ -152,6 +152,15 @@ object Krypto {
         return String(cipher.doFinal(dariB64(dataB64)), Charsets.UTF_8)
     }
 
+    /* Token ruang relay online: HMAC SHA-256 hex, rumus sama
+     * persis dengan desktop. Ruang perangkat memakai kunci
+     * sesi, jadi server relay tidak bisa menurunkan token
+     * dari isi pesan. */
+    fun tokenRuangPerangkat(kunciSesi: ByteArray): String {
+        return hmacSha256(kunciSesi, "kumpulmuse-relay-ruang-v1".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
     fun sha256Hex(data: ByteArray): String {
         return MessageDigest.getInstance("SHA-256").digest(data)
             .joinToString("") { "%02x".format(it) }

@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -22,12 +23,17 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
+import android.view.animation.TranslateAnimation
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.util.Base64
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.LinearLayout
@@ -84,11 +90,15 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     private var dataLokal: JSONObject? = null
     private var desktopTerhubung = false
     private var tabAktif = "monitor"
+    private val pluginToolTerbuka = mutableSetOf<Int>()
     private var chatMemberId: Int? = null
     private var grupTerbuka = false
     private var grupId: Int? = null
+    private var filterKategoriId: Int? = null
+    private var dialogKategori: AlertDialog? = null
     private var sudahPasang = false
     private var memindai = false
+    private var panelAnggotaAndroid = true
     private var drafGrup = ""
     private var drafPribadi = ""
     private var lampiranMenunggu: JSONObject? = null
@@ -110,10 +120,10 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     private val gelap: Boolean
         get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-    private val warnaLatar get() = if (gelap) Color.parseColor("#1D1712") else Color.parseColor("#F7F1E5")
-    private val warnaPermukaan get() = if (gelap) Color.parseColor("#2A211A") else Color.WHITE
-    private val warnaTeks get() = if (gelap) Color.parseColor("#F3E9DA") else Color.parseColor("#2B2118")
-    private val warnaRedup get() = if (gelap) Color.parseColor("#B8A68F") else Color.parseColor("#7A6A58")
+    private val warnaLatar get() = if (gelap) Color.parseColor("#000000") else Color.parseColor("#F7F1E5")
+    private val warnaPermukaan get() = if (gelap) Color.parseColor("#111111") else Color.WHITE
+    private val warnaTeks get() = if (gelap) Color.parseColor("#F2F2F2") else Color.parseColor("#2B2118")
+    private val warnaRedup get() = if (gelap) Color.parseColor("#B8B8B8") else Color.parseColor("#7A6A58")
     private val warnaTeal get() = Color.parseColor("#0E7C86")
     private val warnaTealAktif get() = if (gelap) Color.parseColor("#63C7CF") else Color.parseColor("#0B6B73")
     private val warnaOranye get() = Color.parseColor("#E4572E")
@@ -153,6 +163,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             tabAktif = savedInstanceState.getString("tabAktif") ?: "monitor"
             grupTerbuka = savedInstanceState.getBoolean("grupTerbuka")
             grupId = savedInstanceState.getInt("grupId", -1).takeIf { it >= 0 }
+            filterKategoriId = savedInstanceState.getInt("filterKategoriId", -1).takeIf { it >= 0 }
             chatMemberId = savedInstanceState.getInt("chatMemberId", -1).takeIf { it >= 0 }
             drafGrup = savedInstanceState.getString("drafGrup") ?: ""
             drafPribadi = savedInstanceState.getString("drafPribadi") ?: ""
@@ -192,6 +203,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         outState.putString("tabAktif", tabAktif)
         outState.putBoolean("grupTerbuka", grupTerbuka)
         outState.putInt("grupId", grupId ?: -1)
+        outState.putInt("filterKategoriId", filterKategoriId ?: -1)
         outState.putInt("chatMemberId", chatMemberId ?: -1)
         outState.putString("drafGrup", drafGrup)
         outState.putString("drafPribadi", drafPribadi)
@@ -211,7 +223,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         if (tersimpan != null) {
             try {
                 val data = JSONObject(tersimpan)
-                if (data.optJSONArray("members") != null) return data
+                if (data.optJSONArray("members") != null) {
+                    return DataLokal.normalisasiKategori(data)
+                }
             } catch (e: Throwable) {
                 // Data lokal rusak diganti data awal di bawah.
             }
@@ -298,7 +312,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val latarBar = GradientDrawable()
         latarBar.setColor(warnaPermukaan)
         latarBar.cornerRadius = dp(24).toFloat()
-        latarBar.setStroke(dp(1), if (gelap) Color.parseColor("#3A2E24") else Color.parseColor("#E7DCC8"))
+        latarBar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DCC8"))
         tabBar.background = latarBar
         tabBar.elevation = dp(8).toFloat()
         tabBar.clipToOutline = true
@@ -354,8 +368,10 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             chatMemberId != null -> layarChat()
             else -> when (tabAktif) {
                 "anggota" -> layarAnggota()
+                "kanban" -> layarKanban()
                 "sesi" -> layarSesi()
                 "skill" -> layarSkill()
+                "plugin" -> layarPlugin()
                 "analitik" -> layarAnalitik()
                 "pengaturan" -> layarPengaturan()
                 else -> layarMonitor()
@@ -371,8 +387,10 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val tab = listOf(
             Triple("anggota", "anggota", "Anggota"),
             Triple("monitor", "monitor", "Monitor"),
+            Triple("kanban", "kanban", "Kanban"),
             Triple("sesi", "sesi", "Sesi"),
             Triple("skill", "skill", "Skill"),
+            Triple("plugin", "plugin", "Plugin"),
             Triple("analitik", "analitik", "Analitik"),
             Triple("pengaturan", "pengaturan", "Pengaturan")
         )
@@ -430,6 +448,25 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             tombol.addView(pil, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
             ))
+            val lencanaJumlah = lencanaTabAndroid(id)
+            if (lencanaJumlah > 0) {
+                val lencana = teks(
+                    if (lencanaJumlah > 99) "99+" else lencanaJumlah.toString(),
+                    10f, true, Color.WHITE
+                )
+                lencana.gravity = Gravity.CENTER
+                val latarLencana = GradientDrawable()
+                latarLencana.setColor(Color.parseColor("#EF4444"))
+                latarLencana.cornerRadius = dp(9).toFloat()
+                lencana.background = latarLencana
+                lencana.setPadding(dp(5), dp(1), dp(5), dp(1))
+                val paramsLencana = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP or Gravity.END
+                )
+                paramsLencana.topMargin = dp(2)
+                paramsLencana.rightMargin = dp(4)
+                tombol.addView(lencana, paramsLencana)
+            }
             tombol.setOnClickListener {
                 tabAktif = id
                 grupTerbuka = false
@@ -447,6 +484,103 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
     }
 
+
+    /* Lencana navigasi bawah ala Discord (1.0.69): tugas aktif,
+       usulan sesi, persetujuan plugin, pesan belum dibaca. */
+    private fun lencanaTabAndroid(id: String): Int {
+        val snap = snapshot ?: return 0
+        return when (id) {
+            "kanban" -> daftarJson(snap.optJSONArray("tasks"))
+                .count { it.optString("kolom") != "selesai" }
+            "sesi" -> daftarJson(snap.optJSONArray("sessions"))
+                .count { it.optString("persetujuan") == "menunggu" }
+            "plugin" -> daftarJson(snap.optJSONArray("pluginApprovals")).size
+            "anggota" -> {
+                val unread = snap.optJSONObject("discord")?.optJSONObject("unread")
+                var total = 0
+                unread?.keys()?.forEach { total += unread.optInt(it) }
+                total
+            }
+            else -> 0
+        }
+    }
+
+    /* Tab Chat Kanban Berkas Laporan di kepala chat (1.0.69). */
+    private fun barisTabChatAndroid(): LinearLayout {
+        val baris = LinearLayout(this)
+        baris.orientation = LinearLayout.HORIZONTAL
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = dp(14)
+        baris.layoutParams = params
+        listOf("Chat", "Kanban", "Berkas", "Laporan").forEachIndexed { i, label ->
+            val pil = pilPilihGrup(label, label == "Chat") {
+                when (label) {
+                    "Kanban" -> { tabAktif = "kanban"; grupTerbuka = false; chatMemberId = null; tampilkan() }
+                    "Laporan" -> { tabAktif = "monitor"; grupTerbuka = false; chatMemberId = null; tampilkan() }
+                    "Berkas" -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("Berkas")
+                            .setMessage("Berkas tampil sebagai lampiran di chat. Cari nama berkas lewat pencarian Ctrl K di desktop.")
+                            .setPositiveButton("Oke", null)
+                            .show()
+                    }
+                }
+            }
+            val p = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (i > 0) p.leftMargin = dp(8)
+            pil.layoutParams = p
+            baris.addView(pil)
+        }
+        return baris
+    }
+
+    /* Daftar terkelompok ala Discord di layar Anggota (1.0.69):
+       belum dibaca, pin, mention, draf, tersimpan dari snapshot. */
+    private fun daftarDiscordAndroid() {
+        val discord = snapshot?.optJSONObject("discord") ?: return
+        val unread = discord.optJSONObject("unread")
+        val pins = discord.optJSONArray("pins")
+        val mentions = daftarJson(discord.optJSONArray("mentions"))
+            .count { !it.optBoolean("dibaca") }
+        val drafts = discord.optJSONObject("drafts")
+        val saved = daftarJson(discord.optJSONArray("saved")).size
+        var totalBelum = 0
+        unread?.keys()?.forEach { totalBelum += unread.optInt(it) }
+        if (totalBelum == 0 && (pins == null || pins.length() == 0) &&
+            mentions == 0 && saved == 0 && (drafts == null || drafts.length() == 0)) return
+        judulBagian("Belum dibaca dan pin")
+        val k = kartu()
+        k.addView(teks(
+            "Belum dibaca " + totalBelum + " · Pin " + (pins?.length() ?: 0) +
+                " · Mention " + mentions + " · Draf " + (drafts?.length() ?: 0) +
+                " · Tersimpan " + saved,
+            13f, false, warnaRedup
+        ))
+        if (pins != null) {
+            for (i in 0 until pins.length()) {
+                val kunci = pins.optString(i)
+                val bagian = kunci.split(":")
+                if (bagian.size != 2) continue
+                val id = bagian[1].toIntOrNull() ?: continue
+                val nama = if (bagian[0] == "grup") {
+                    daftarJson(snapshot?.optJSONArray("groups"))
+                        .firstOrNull { it.optInt("id") == id }?.optString("name") ?: "Grup"
+                } else anggota(id)?.optString("name") ?: "Agent"
+                k.addView(tombol("📌 " + nama) {
+                    if (bagian[0] == "grup") {
+                        grupId = id; grupTerbuka = true; chatMemberId = null
+                    } else {
+                        chatMemberId = id; grupTerbuka = false
+                    }
+                    tampilkan()
+                })
+            }
+        }
+        konten.addView(k)
+    }
+
     /* ---------- Pembantu tampilan ---------- */
 
     private fun teks(isi: String, ukuran: Float, tebal: Boolean = false, warna: Int = warnaTeks): TextView {
@@ -454,7 +588,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         t.text = isi
         t.textSize = ukuran
         t.setTextColor(warna)
-        t.setLineSpacing(0f, 1.22f)
+        t.setLineSpacing(0f, 1.38f)
         if (tebal) t.setTypeface(null, Typeface.BOLD)
         return t
     }
@@ -470,10 +604,30 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         return v
     }
 
+    /* Standar kolom form Android (1.0.73): tinggi, padding,
+       dan jarak dari label sama di dialog dan Pengaturan. */
+    private fun rapikanKolomForm(e: EditText, jarakAtasDp: Int = 10): EditText {
+        e.textSize = 15f
+        e.minHeight = dp(52)
+        e.minimumHeight = dp(52)
+        e.setPadding(dp(16), dp(12), dp(16), dp(12))
+        val latar = GradientDrawable()
+        latar.setColor(warnaPermukaan)
+        latar.cornerRadius = dp(14).toFloat()
+        latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
+        e.background = latar
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        params.topMargin = dp(jarakAtasDp)
+        e.layoutParams = params
+        return e
+    }
+
     private fun kartu(): LinearLayout {
         val k = LinearLayout(this)
         k.orientation = LinearLayout.VERTICAL
-        k.setPadding(dp(16), dp(16), dp(16), dp(16))
+        k.setPadding(dp(20), dp(20), dp(20), dp(20))
         val latar = GradientDrawable()
         latar.setColor(warnaPermukaan)
         latar.cornerRadius = dp(16).toFloat()
@@ -481,7 +635,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        params.bottomMargin = dp(16)
+        params.bottomMargin = dp(18)
         k.layoutParams = params
         return k
     }
@@ -504,6 +658,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val b = Button(this)
         b.text = isi
         b.isAllCaps = false
+        b.setSingleLine(true)
         b.textSize = 14f
         b.minHeight = dp(48)
         b.minimumHeight = dp(48)
@@ -511,8 +666,8 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        params.topMargin = dp(6)
-        params.bottomMargin = dp(6)
+        params.topMargin = dp(10)
+        params.bottomMargin = dp(10)
         b.layoutParams = params
         if (utama) {
             val latar = GradientDrawable()
@@ -534,12 +689,12 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val paramsBaris = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        paramsBaris.topMargin = dp(6)
-        paramsBaris.bottomMargin = dp(6)
+        paramsBaris.topMargin = dp(10)
+        paramsBaris.bottomMargin = dp(10)
         baris.layoutParams = paramsBaris
         tombol.forEachIndexed { i, t ->
             val params = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            if (i > 0) params.leftMargin = dp(10)
+            if (i > 0) params.leftMargin = dp(12)
             t.layoutParams = params
             baris.addView(t)
         }
@@ -557,7 +712,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         latar.setColor(if (aktif) warnaTeal else warnaPermukaan)
         latar.cornerRadius = dp(999).toFloat()
         if (!aktif) {
-            latar.setStroke(dp(1), if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB"))
+            latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
         }
         pil.background = latar
         pil.isClickable = true
@@ -616,7 +771,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         latar.setColor(if (utama) warnaTeal else warnaPermukaan)
         latar.cornerRadius = dp(999).toFloat()
         if (!utama) {
-            latar.setStroke(dp(1), if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB"))
+            latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
         }
         wadah.background = latar
         wadah.minimumWidth = dp(48)
@@ -641,10 +796,31 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         paramsBaris.topMargin = dp(12)
         paramsBaris.bottomMargin = dp(16)
         baris.layoutParams = paramsBaris
-        val lampiran = tombolIkonComposer("lampiran", "Lampirkan berkas", false) {
-            pilihLampiran()
-        }
-        baris.addView(lampiran, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val lampiran = LinearLayout(this)
+        lampiran.orientation = LinearLayout.HORIZONTAL
+        lampiran.gravity = Gravity.CENTER
+        lampiran.minimumHeight = dp(48)
+        lampiran.setPadding(dp(14), 0, dp(16), 0)
+        val latarLampiran = GradientDrawable()
+        latarLampiran.setColor(warnaPermukaan)
+        latarLampiran.cornerRadius = dp(999).toFloat()
+        latarLampiran.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
+        lampiran.background = latarLampiran
+        lampiran.isClickable = true
+        lampiran.isFocusable = true
+        lampiran.contentDescription = "Lampirkan berkas"
+        lampiran.addView(ikonComposer("lampiran", warnaTealAktif))
+        val teksLampiran = teks("Lampirkan", 14f, true, warnaTealAktif)
+        teksLampiran.setSingleLine(true)
+        val paramsTeksLampiran = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        paramsTeksLampiran.leftMargin = dp(8)
+        lampiran.addView(teksLampiran, paramsTeksLampiran)
+        lampiran.setOnClickListener { pilihLampiran() }
+        baris.addView(lampiran, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)
+        ))
         val kolom = EditText(this)
         kolom.hint = petunjuk
         kolom.setText(draf)
@@ -655,7 +831,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val latar = GradientDrawable()
         latar.setColor(warnaPermukaan)
         latar.cornerRadius = dp(24).toFloat()
-        latar.setStroke(dp(1), if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB"))
+        latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
         kolom.background = latar
         val paramsKolom = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         paramsKolom.leftMargin = dp(10)
@@ -727,8 +903,8 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        params.topMargin = dp(18)
-        params.bottomMargin = dp(12)
+        params.topMargin = dp(22)
+        params.bottomMargin = dp(14)
         baris.layoutParams = params
         konten.addView(baris)
     }
@@ -792,6 +968,188 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         return baris
     }
 
+    /* Indikator agent sedang bekerja dari snapshot desktop
+       (1.0.65). Urutan tampil mengikuti urutan mulai bekerja
+       yang dikirim desktop. Gelembung chat, kartu Anggota,
+       dan kartu anggota grup memakai keadaan yang sama. */
+    private fun indikatorKerjaDaftar(
+        konteks: String? = null,
+        groupId: Int? = null,
+        memberId: Int? = null
+    ): List<JSONObject> = daftarJson(snapshot?.optJSONArray("indikatorKerja"))
+        .filter { konteks == null || it.optString("konteks") == konteks }
+        .filter { groupId == null || it.optInt("groupId", -1) == groupId }
+        .filter { memberId == null || it.optInt("memberId", -1) == memberId }
+        .sortedBy { it.optInt("urutan", Int.MAX_VALUE) }
+
+    private fun indikatorUtama(memberId: Int): JSONObject? {
+        val daftar = indikatorKerjaDaftar(memberId = memberId)
+        return daftar.firstOrNull { it.optString("keadaan") != "gagal" }
+            ?: daftar.firstOrNull()
+    }
+
+    private fun titikBerdenyut(warna: Int, ukuran: Int = 8): View {
+        val titik = View(this)
+        val latar = GradientDrawable()
+        latar.shape = GradientDrawable.OVAL
+        latar.setColor(warna)
+        titik.background = latar
+        titik.layoutParams = LinearLayout.LayoutParams(dp(ukuran), dp(ukuran))
+        val animasi = AlphaAnimation(1f, 0.3f)
+        animasi.duration = 550
+        animasi.repeatMode = Animation.REVERSE
+        animasi.repeatCount = Animation.INFINITE
+        titik.startAnimation(animasi)
+        return titik
+    }
+
+    private fun barisStatusKerja(m: JSONObject): View? {
+        val entri = indikatorUtama(m.optInt("id")) ?: return null
+        val gagal = entri.optString("keadaan") == "gagal"
+        val baris = LinearLayout(this)
+        baris.orientation = LinearLayout.HORIZONTAL
+        baris.gravity = Gravity.CENTER_VERTICAL
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        params.topMargin = dp(8)
+        baris.layoutParams = params
+        baris.addView(titikBerdenyut(
+            if (gagal) Color.parseColor("#B3261E") else Color.parseColor("#176B45")
+        ))
+        val t = teks(
+            entri.optString("teks"),
+            12.5f, true,
+            if (gagal) Color.parseColor("#B3261E") else warnaTealAktif
+        )
+        val paramsTeks = LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        )
+        paramsTeks.leftMargin = dp(7)
+        t.layoutParams = paramsTeks
+        baris.addView(t)
+        return baris
+    }
+
+    private fun gelembungIndikatorKerja(entri: JSONObject) {
+        val m = anggota(entri.optInt("memberId")) ?: return
+        val gagal = entri.optString("keadaan") == "gagal"
+        val (baris, isiKolom) = kartuPesanDiskusi(
+            m,
+            m.optString("name"),
+            m.optString("role"),
+            if (gagal) "Gagal" else "Sedang bekerja",
+            entri.optString("teks"),
+            m.optString("color")
+        )
+        if (!gagal) {
+            val titikBaris = LinearLayout(this)
+            titikBaris.orientation = LinearLayout.HORIZONTAL
+            titikBaris.gravity = Gravity.CENTER_VERTICAL
+            val paramsTitik = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            paramsTitik.topMargin = dp(10)
+            titikBaris.layoutParams = paramsTitik
+            repeat(3) { indeks ->
+                val titik = View(this)
+                val latar = GradientDrawable()
+                latar.shape = GradientDrawable.OVAL
+                latar.setColor(warnaTeal)
+                titik.background = latar
+                val paramsSatu = LinearLayout.LayoutParams(dp(7), dp(7))
+                if (indeks > 0) paramsSatu.leftMargin = dp(5)
+                titik.layoutParams = paramsSatu
+                val lompat = TranslateAnimation(0f, 0f, 0f, -dp(4).toFloat())
+                lompat.duration = 420
+                lompat.startOffset = indeks * 140L
+                lompat.repeatMode = Animation.REVERSE
+                lompat.repeatCount = Animation.INFINITE
+                titik.startAnimation(lompat)
+                titikBaris.addView(titik)
+            }
+            isiKolom.addView(titikBaris)
+        }
+        konten.addView(baris)
+    }
+
+    /* Blok Kuota Token dari snapshot desktop (1.0.59). Angka
+       dibaca desktop dari halaman akun agent, HP hanya
+       menampilkan. Provider API tanpa angka karangan. */
+    private fun blokKuotaAndroid(m: JSONObject): View {
+        val blok = LinearLayout(this)
+        blok.orientation = LinearLayout.VERTICAL
+        blok.setPadding(dp(12), dp(12), dp(12), dp(12))
+        val latar = GradientDrawable()
+        latar.setColor(if (gelap) Color.parseColor("#0D2B28") else Color.parseColor("#D9EFE9"))
+        latar.cornerRadius = dp(14).toFloat()
+        blok.background = latar
+        val paramsBlok = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        paramsBlok.topMargin = dp(12)
+        blok.layoutParams = paramsBlok
+        if (m.optString("kind") == "api") {
+            blok.addView(teks("Kuota Token • Provider API", 13.5f, true))
+            blok.addView(jarakAtas(teks("Pemakaian mengikuti provider.", 12f, false, warnaRedup), 4))
+            return blok
+        }
+        val kuota = m.optJSONObject("kuota")
+        if (kuota == null) {
+            blok.addView(teks("Kuota Token", 13.5f, true))
+            blok.addView(jarakAtas(teks("Kuota belum terbaca.", 12f, false, warnaRedup), 4))
+            return blok
+        }
+        val paket = kuota.optString("paket")
+        val syncAt = kuota.optLong("syncAt")
+        val kepala = StringBuilder("Kuota Token")
+        if (paket.isNotBlank()) kepala.append(" • ").append(paket)
+        if (syncAt > 0) kepala.append(" • Sync ").append(formatWaktu(syncAt))
+        blok.addView(teks(kepala.toString(), 13.5f, true))
+        fun barisKuota(label: String, bagian: JSONObject?, keterangan: String) {
+            if (bagian == null) return
+            val persen = bagian.optDouble("persen", -1.0)
+            if (persen < 0) return
+            val persenTeks = if (persen % 1.0 == 0.0) persen.toInt().toString()
+                else persen.toString().replace('.', ',')
+            val barisTeks = label + " " + persenTeks + "% used" +
+                if (keterangan.isNotBlank()) " • " + keterangan else ""
+            blok.addView(jarakAtas(teks(barisTeks, 12.5f, false), 8))
+            val rel = FrameLayout(this)
+            val latarRel = GradientDrawable()
+            latarRel.setColor(warnaPermukaan)
+            latarRel.cornerRadius = dp(999).toFloat()
+            rel.background = latarRel
+            val paramsRel = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(7)
+            )
+            paramsRel.topMargin = dp(4)
+            rel.layoutParams = paramsRel
+            val isi = View(this)
+            val latarIsi = GradientDrawable()
+            latarIsi.setColor(when {
+                persen >= 85 -> Color.parseColor("#B3261E")
+                persen >= 60 -> warnaOranye
+                else -> Color.parseColor("#176B45")
+            })
+            latarIsi.cornerRadius = dp(999).toFloat()
+            isi.background = latarIsi
+            rel.addView(isi)
+            rel.post {
+                val lebar = (rel.width * persen.coerceIn(2.0, 100.0) / 100.0).toInt()
+                isi.layoutParams = FrameLayout.LayoutParams(lebar, dp(7))
+            }
+            blok.addView(rel)
+        }
+        val weekly = kuota.optJSONObject("weekly")
+        barisKuota("Weekly", weekly,
+            weekly?.optString("reset")?.takeIf { it.isNotBlank() }?.let { "Reset " + it } ?: "")
+        val additional = kuota.optJSONObject("additional")
+        barisKuota("Additional • Permanen", additional,
+            additional?.optString("sisa")?.takeIf { it.isNotBlank() }?.let { "sisa " + it } ?: "")
+        return blok
+    }
+
     private fun formatWaktu(ts: Long): String {
         if (ts <= 0) return ""
         return SimpleDateFormat("d MMM HH.mm", Locale("id", "ID")).format(Date(ts))
@@ -801,6 +1159,182 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun anggotaDaftar(): List<JSONObject> =
         daftarJson(snapshot?.optJSONArray("members"))
+
+    private fun kategoriDaftar(): List<JSONObject> =
+        daftarJson(snapshot?.optJSONArray("categories"))
+
+    private fun kategoriAktif(): JSONObject? =
+        kategoriDaftar().firstOrNull { it.optInt("id") == filterKategoriId }
+
+    private fun namaKategoriAgent(m: JSONObject): List<String> {
+        val ids = DataLokal.idsDariJson(m.optJSONArray("categoryIds")).toSet()
+        return kategoriDaftar()
+            .filter { ids.contains(it.optInt("id")) }
+            .map { it.optString("name") }
+    }
+
+    private fun agentTampilFilter(daftar: List<JSONObject>): List<JSONObject> =
+        daftar.filter { DataLokal.agentDalamKategori(it, filterKategoriId) }
+
+    /* Pil filter kategori yang sama di Anggota dan Grup Tim.
+       Semua selalu ada, tiap kategori membawa jumlah agent.
+       Filter hanya mengatur daftar yang tampil. */
+    private fun barisFilterKategori(): View {
+        if (filterKategoriId != null && kategoriAktif() == null) filterKategoriId = null
+        val semua = anggotaDaftar()
+        val gulirPil = HorizontalScrollView(this)
+        gulirPil.isHorizontalScrollBarEnabled = false
+        val baris = LinearLayout(this)
+        baris.orientation = LinearLayout.HORIZONTAL
+        baris.setPadding(0, dp(4), 0, dp(8))
+        fun tambahPil(label: String, id: Int?, jumlah: Int) {
+            val aktif = filterKategoriId == id
+            val pil = pilPilihGrup("$label $jumlah", aktif) {
+                filterKategoriId = id
+                tampilkan()
+            }
+            pil.contentDescription = "Filter kategori $label, $jumlah agent"
+            val params = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            if (baris.childCount > 0) params.leftMargin = dp(8)
+            baris.addView(pil, params)
+        }
+        tambahPil("Semua", null, semua.size)
+        kategoriDaftar().forEach { k ->
+            val id = k.optInt("id")
+            tambahPil(
+                k.optString("name"), id,
+                semua.count { DataLokal.agentDalamKategori(it, id) }
+            )
+        }
+        gulirPil.addView(baris)
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = dp(8)
+        gulirPil.layoutParams = params
+        return gulirPil
+    }
+
+    private fun kolomTeksDialog(petunjuk: String, isi: String): EditText {
+        val e = EditText(this)
+        e.hint = petunjuk
+        e.setText(isi)
+        return rapikanKolomForm(e, 10)
+    }
+
+    /* Kelola kategori dari HP. Mode lokal tersimpan di HP.
+       Saat terhubung, perubahan diteruskan ke desktop dan
+       snapshot berikutnya mencerminkan hasilnya. */
+    private fun dialogKelolaKategori(pesan: String = "") {
+        dialogKategori?.dismiss()
+        val gulirDialog = ScrollView(this)
+        val kolom = LinearLayout(this)
+        kolom.orientation = LinearLayout.VERTICAL
+        kolom.setPadding(dp(20), dp(8), dp(20), dp(8))
+        gulirDialog.addView(kolom)
+        if (pesan.isNotBlank()) {
+            kolom.addView(teks(pesan, 13f, true, warnaTeal))
+        }
+        kolom.addView(jarakAtas(teks(
+            "Kategori bisa ditambah, diganti nama, dan dihapus. " +
+                "Menghapus kategori hanya melepas label dari agent, agentnya tetap ada.",
+            13f, false, warnaRedup
+        ), 8))
+        val semua = anggotaDaftar()
+        kategoriDaftar().forEach { k ->
+            val id = k.optInt("id")
+            val jumlah = semua.count { DataLokal.agentDalamKategori(it, id) }
+            kolom.addView(jarakAtas(teks(
+                k.optString("name") + " · $jumlah agent", 14f, true
+            ), 14))
+            val kolomNama = kolomTeksDialog("Nama kategori", k.optString("name"))
+            kolom.addView(kolomNama)
+            kolom.addView(barisTombol(
+                tombol("Simpan nama") {
+                    val nama = kolomNama.text.toString()
+                    if (desktopTerhubung) {
+                        klien.kirimAksi(JSONObject()
+                            .put("aksi", "kategori-ubah")
+                            .put("categoryId", id)
+                            .put("name", nama.trim()))
+                        statusTeks.text = "Permintaan ubah kategori dikirim ke desktop."
+                        dialogKategori?.dismiss()
+                    } else {
+                        val data = dataLokal ?: return@tombol
+                        val hasil = DataLokal.ubahKategori(data, id, nama)
+                        if (hasil.ok) {
+                            simpanDataLokal()
+                            snapshot = dataLokal
+                            tampilkan()
+                        }
+                        dialogKelolaKategori(hasil.pesan)
+                    }
+                },
+                tombol("Hapus") {
+                    AlertDialog.Builder(this)
+                        .setTitle("Hapus kategori")
+                        .setMessage(
+                            "Hapus kategori " + k.optString("name") +
+                                "? Label ini lepas dari $jumlah agent. " +
+                                "Agent, grup, dan riwayatnya tetap ada."
+                        )
+                        .setNegativeButton("Batal", null)
+                        .setPositiveButton("Hapus kategori") { _, _ ->
+                            if (desktopTerhubung) {
+                                klien.kirimAksi(JSONObject()
+                                    .put("aksi", "kategori-hapus")
+                                    .put("categoryId", id))
+                                statusTeks.text = "Permintaan hapus kategori dikirim ke desktop."
+                                dialogKategori?.dismiss()
+                            } else {
+                                val data = dataLokal ?: return@setPositiveButton
+                                val hasil = DataLokal.hapusKategori(data, id)
+                                if (hasil.ok) {
+                                    if (filterKategoriId == id) filterKategoriId = null
+                                    simpanDataLokal()
+                                    snapshot = dataLokal
+                                    tampilkan()
+                                }
+                                dialogKelolaKategori(hasil.pesan)
+                            }
+                        }
+                        .show()
+                }
+            ))
+        }
+        if (kategoriDaftar().isEmpty()) {
+            kolom.addView(jarakAtas(teks("Belum ada kategori.", 13f, false, warnaRedup), 12))
+        }
+        val kolomBaru = kolomTeksDialog("Nama kategori baru, mis. Digital Marketing", "")
+        kolom.addView(jarakAtas(teks("Kategori baru", 14f, true), 16))
+        kolom.addView(kolomBaru)
+        kolom.addView(tombol("Tambah kategori", true) {
+            val nama = kolomBaru.text.toString()
+            if (desktopTerhubung) {
+                klien.kirimAksi(JSONObject()
+                    .put("aksi", "kategori-tambah")
+                    .put("name", nama.trim()))
+                statusTeks.text = "Permintaan tambah kategori dikirim ke desktop."
+                dialogKategori?.dismiss()
+            } else {
+                val data = dataLokal ?: return@tombol
+                val hasil = DataLokal.tambahKategori(data, nama)
+                if (hasil.ok) {
+                    simpanDataLokal()
+                    snapshot = dataLokal
+                    tampilkan()
+                }
+                dialogKelolaKategori(hasil.pesan)
+            }
+        })
+        dialogKategori = AlertDialog.Builder(this)
+            .setTitle("Atur kategori agent")
+            .setView(gulirDialog)
+            .setPositiveButton("Tutup", null)
+            .show()
+    }
 
     private fun proyekDaftar(): List<JSONObject> =
         daftarJson(snapshot?.optJSONArray("projects"))
@@ -816,6 +1350,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
 
     private fun skillDaftar(): List<JSONObject> =
         daftarJson(snapshot?.optJSONArray("skills"))
+
+    private fun pluginDaftar(): List<JSONObject> =
+        daftarJson(snapshot?.optJSONArray("plugins"))
 
     private fun menungguSnapshot(): Boolean {
         if (snapshot != null) return false
@@ -1029,23 +1566,23 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             if (desktopTerhubung) "Terhubung" else "Belum terhubung",
             if (desktopTerhubung) warnaHijau else warnaAmber
         ))
-        k.addView(teks(statusTeks.text.toString(), 13f, false, warnaRedup))
+        k.addView(jarakAtas(teks(statusTeks.text.toString(), 13f, false, warnaRedup), 14))
         if (desktopTerhubung) {
-            k.addView(teks(
+            k.addView(jarakAtas(teks(
                 "Data yang tampil sekarang dari desktop. Putuskan koneksi " +
                     "untuk kembali ke data lokal terakhir di HP ini.",
                 13f, false, warnaRedup
-            ))
+            ), 14))
             k.addView(tombol("Putuskan koneksi", true) { putuskanDesktop() })
         } else {
-            k.addView(teks(
+            k.addView(jarakAtas(teks(
                 "Tanpa desktop, aplikasi memakai data lokal di HP ini. " +
                     "Hubungkan desktop bila ingin data dan balasan agent dari sana. " +
                     "Buka KumpulMuse di desktop, masuk Pengaturan bagian Perangkat " +
                     "terhubung, lalu tampilkan QR pairing dan pindai dari sini. " +
                     "HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.",
                 13f, false, warnaRedup
-            ))
+            ), 14))
             k.addView(tombol("Pindai QR pairing", true) { mulaiPindai() })
             if (sudahPasang) {
                 k.addView(tombol("Sambungkan ulang") {
@@ -1058,14 +1595,14 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         if (!desktopTerhubung) {
             val manual = kartu()
             manual.addView(teks("Tidak bisa memindai", 15f, true))
-            manual.addView(teks(
+            manual.addView(jarakAtas(teks(
                 "Tempel isi QR pairing di kolom ini. Isi QR ada di desktop saat kode ditampilkan.",
                 13f, false, warnaRedup
-            ))
+            ), 12))
             val kolom = EditText(this)
             kolom.hint = "Tempel isi QR di sini"
             kolom.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            manual.addView(kolom)
+            manual.addView(rapikanKolomForm(kolom, 14))
             manual.addView(tombol("Hubungkan", true) {
                 val isi = kolom.text.toString().trim()
                 if (isi.isNotEmpty()) klien.pasangDariQr(isi)
@@ -1197,6 +1734,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     private fun layarAnggota() {
         judulBagian("Anggota", "anggota")
         if (menungguSnapshot()) return
+        daftarDiscordAndroid()
         val grup = kartu()
         grup.addView(teks("Chat grup", 16f, true))
         val grupDaftar = daftarJson(snapshot?.optJSONArray("groups"))
@@ -1212,13 +1750,23 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         konten.addView(grup)
         judulBagian("Agent")
         val anggotaDaftar = anggotaDaftar()
+        konten.addView(barisFilterKategori())
+        val anggotaTampil = agentTampilFilter(anggotaDaftar)
         konten.addView(teks(
-            anggotaDaftar.size.toString() + " dari " + DataLokal.MAKS_ANGGOTA + " agent" +
-                if (modeLokal) ". Agent lokal tersimpan di HP ini."
-                else ". Perubahan agent diteruskan ke desktop.",
+            if (filterKategoriId == null) {
+                anggotaDaftar.size.toString() + " dari " + DataLokal.MAKS_ANGGOTA + " agent" +
+                    if (modeLokal) ". Agent lokal tersimpan di HP ini."
+                    else ". Perubahan agent diteruskan ke desktop."
+            } else {
+                anggotaTampil.size.toString() + " tampil dari " + anggotaDaftar.size +
+                    " agent · " + (kategoriAktif()?.optString("name") ?: "Kategori")
+            },
             13f, false, warnaRedup
         ))
-        konten.addView(tombol("Tambah agent", true) { formAgent(null) })
+        konten.addView(barisTombol(
+            tombol("Tambah agent", true) { formAgent(null) },
+            tombol("Atur kategori") { dialogKelolaKategori() }
+        ))
         if (anggotaDaftar.size >= DataLokal.MAKS_ANGGOTA) {
             konten.addView(teks(DataLokal.pesanPenuh(), 13f, true, warnaOranye))
         }
@@ -1230,9 +1778,26 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             ), 10))
             return
         }
-        gridKartu(anggotaDaftar.map { m ->
+        if (anggotaTampil.isEmpty()) {
+            konten.addView(jarakAtas(teks(
+                "Tidak ada agent pada kategori " +
+                    (kategoriAktif()?.optString("name") ?: "") +
+                    ". Pilih Semua atau pasang kategori ini lewat Atur agent.",
+                14f, false, warnaRedup
+            ), 10))
+            return
+        }
+        gridKartu(anggotaTampil.map { m ->
             val k = kartu()
             k.addView(barisAgent(m, m.optString("name"), m.optString("role")))
+            val namaKategori = namaKategoriAgent(m)
+            if (namaKategori.isNotEmpty()) {
+                k.addView(jarakAtas(teks(
+                    namaKategori.joinToString(" · "), 12f, true, warnaTealAktif
+                ), 8))
+            }
+            barisStatusKerja(m)?.let { k.addView(it) }
+            k.addView(blokKuotaAndroid(m))
             k.addView(barisTombol(
                 tombol("Chat", true) {
                     chatMemberId = m.optInt("id")
@@ -1295,25 +1860,92 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             val e = EditText(this)
             e.hint = petunjuk
             e.setText(isi)
-            e.textSize = 15f
-            e.minHeight = dp(52)
-            e.setPadding(dp(14), dp(10), dp(14), dp(10))
-            val latar = GradientDrawable()
-            latar.setColor(warnaPermukaan)
-            latar.cornerRadius = dp(14).toFloat()
-            latar.setStroke(dp(1), if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB"))
-            e.background = latar
-            val params = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            params.topMargin = dp(10)
-            e.layoutParams = params
-            return e
+            return rapikanKolomForm(e, 12)
         }
         val kolomNama = kolomTeks("Nama tampil", existing?.optString("name") ?: "")
         val kolomPeran = kolomTeks("Peran", existing?.optString("role") ?: "")
         kolom.addView(kolomNama)
         kolom.addView(kolomPeran)
+
+        kolom.addView(jarakAtas(teks("Kategori agent", 13f, true), 14))
+        kolom.addView(jarakAtas(teks(
+            "Centang satu atau beberapa kategori. Kategori dipakai untuk " +
+                "menyaring daftar agent dan anggota Grup Tim yang tampil.",
+            12f, false, warnaRedup
+        ), 4))
+        val wadahKategori = LinearLayout(this)
+        wadahKategori.orientation = LinearLayout.VERTICAL
+        kolom.addView(wadahKategori)
+        val kotakKategori = mutableMapOf<Int, CheckBox>()
+        val kategoriBaruPilihan = mutableListOf<String>()
+        val kotakKategoriBaru = mutableMapOf<String, CheckBox>()
+        fun tambahKotakKategori(label: String, tercentang: Boolean): CheckBox {
+            val kotak = CheckBox(this)
+            kotak.text = label
+            kotak.textSize = 14f
+            kotak.isChecked = tercentang
+            kotak.minHeight = dp(48)
+            kotak.setTextColor(warnaTeks)
+            val latar = GradientDrawable()
+            latar.setColor(warnaPermukaan)
+            latar.cornerRadius = dp(12).toFloat()
+            latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
+            kotak.background = latar
+            kotak.setPadding(dp(14), dp(10), dp(14), dp(10))
+            val params = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            params.topMargin = dp(10)
+            kotak.layoutParams = params
+            wadahKategori.addView(kotak)
+            return kotak
+        }
+        val idsAwal = DataLokal.idsDariJson(existing?.optJSONArray("categoryIds")).toSet()
+        if (kategoriDaftar().isEmpty()) {
+            wadahKategori.addView(jarakAtas(teks(
+                "Belum ada kategori. Tulis kategori baru di bawah.",
+                12f, false, warnaRedup
+            ), 8))
+        }
+        kategoriDaftar().forEach { k ->
+            val id = k.optInt("id")
+            kotakKategori[id] = tambahKotakKategori(
+                k.optString("name"), idsAwal.contains(id)
+            )
+        }
+        val kolomKategoriBaru = kolomTeksDialog(
+            "Nama kategori baru, mis. Media", ""
+        )
+        kolom.addView(kolomKategoriBaru)
+        val statusKategori = teks("", 12f, false, warnaRedup)
+        kolom.addView(statusKategori)
+        kolom.addView(tombol("Tambah kategori") {
+            val nama = kolomKategoriBaru.text.toString().trim()
+            if (nama.isBlank()) {
+                statusKategori.text = "Tulis nama kategori dulu."
+                return@tombol
+            }
+            val kunci = nama.lowercase(Locale("id", "ID"))
+            val sudahAda = kategoriDaftar().any {
+                it.optString("name").lowercase(Locale("id", "ID")) == kunci
+            }
+            val sudahDitulis = kategoriBaruPilihan.any {
+                it.lowercase(Locale("id", "ID")) == kunci
+            }
+            if (sudahAda || sudahDitulis) {
+                statusKategori.text = "Kategori \"$nama\" sudah ada. Centang kategori itu di daftar."
+                return@tombol
+            }
+            if (kategoriDaftar().size + kategoriBaruPilihan.size >= DataLokal.KATEGORI_MAKS) {
+                statusKategori.text = "Kategori sudah penuh, " +
+                    DataLokal.KATEGORI_MAKS + " dari " + DataLokal.KATEGORI_MAKS + "."
+                return@tombol
+            }
+            kategoriBaruPilihan.add(nama)
+            kotakKategoriBaru[nama] = tambahKotakKategori(nama + " · baru", true)
+            kolomKategoriBaru.setText("")
+            statusKategori.text = "Kategori $nama siap disimpan bersama agent ini."
+        })
 
         val galat = teks("", 13f, true, warnaOranye)
         galat.visibility = View.GONE
@@ -1369,7 +2001,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                     latar.setStroke(
                         dp(if (idWajah == wajahPilih) 2 else 1),
                         if (idWajah == wajahPilih) warnaTeal
-                        else if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB")
+                        else if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB")
                     )
                     sel.background = latar
                     val ikon = AvatarRobotView(this, idWajah, warnaPilih)
@@ -1440,11 +2072,18 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val nama = kolomNama.text.toString()
                 val peran = kolomPeran.text.toString()
+                val categoryIds = kotakKategori
+                    .filterValues { it.isChecked }.keys.toList()
+                val kategoriBaru = kategoriBaruPilihan.filter {
+                    kotakKategoriBaru[it]?.isChecked == true
+                }
                 if (desktopTerhubung) {
                     val aksi = JSONObject()
                         .put("aksi", if (existing == null) "agent-tambah" else "agent-ubah")
                         .put("name", nama.trim())
                         .put("role", peran.trim())
+                        .put("categoryIds", JSONArray(categoryIds))
+                        .put("kategoriBaru", JSONArray(kategoriBaru))
                         .put(
                             "avatar", JSONObject()
                                 .put("wajah", wajahPilih)
@@ -1462,10 +2101,14 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                 }
                 val data = dataLokal ?: return@setOnClickListener
                 val hasil = if (existing == null) {
-                    DataLokal.tambahAgent(data, nama, peran, wajahPilih, warnaPilih)
+                    DataLokal.tambahAgent(
+                        data, nama, peran, wajahPilih, warnaPilih,
+                        categoryIds, kategoriBaru
+                    )
                 } else {
                     DataLokal.ubahAgent(
-                        data, existing.optInt("id"), nama, peran, wajahPilih, warnaPilih
+                        data, existing.optInt("id"), nama, peran, wajahPilih, warnaPilih,
+                        categoryIds, kategoriBaru
                     )
                 }
                 if (!hasil.ok) {
@@ -1536,6 +2179,11 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                 ),
                 kartuAngka("Menunggu persetujuan", menunggu.size.toString(), ikon = "sesi"),
                 kartuAngka("Laporan", laporan.size.toString(), ikon = "analitik"),
+                kartuAngka(
+                    "Tugas dikerjakan",
+                    tugasDaftar().count { it.optString("kolom") == "dikerjakan" }.toString(),
+                    ikon = "kanban"
+                ),
                 kartuAngka("Agent", anggotaDaftar().size.toString(), ikon = "anggota"),
                 kartuAngka(
                     "Sesi terdekat",
@@ -1564,7 +2212,25 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             gridKartu(kegiatan.map { kartuSesi(it) })
         }
 
-        judulBagian("Proyek butuh perhatian")
+        judulBagian("Butuh perhatian")
+        val tugasPerhatian = tugasDaftar().filter {
+            it.optString("kolom") == "terhambat" || it.optString("kolom") == "menunggu"
+        }
+        if (tugasPerhatian.isNotEmpty()) {
+            gridKartu(tugasPerhatian.map { kartuTugas(it) })
+        }
+        val usulanSesi = sesi.filter { it.optString("persetujuan") == "menunggu" }
+        if (usulanSesi.isNotEmpty()) {
+            gridKartu(usulanSesi.map { x ->
+                val k = kartuSesi(x)
+                k.addView(pilStatus("Usulan menunggu persetujuan", warnaOranye))
+                k.addView(barisTombol(
+                    tombol("Setujui", true) { putuskanUsulanSesiAndroid(x, false) },
+                    tombol("Tolak") { putuskanUsulanSesiAndroid(x, true) }
+                ))
+                k
+            })
+        }
         val perhatian = hambatan + menunggu
         if (perhatian.isEmpty()) {
             konten.addView(teks(
@@ -1602,12 +2268,473 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
     }
 
+
+    /* ---------- Kanban (1.0.66) ----------
+       Papan tugas lima kolom. Di HP kolom tampil berurutan ke
+       bawah, kartu dipindah lewat tombol Pindah kolom. Mode
+       lokal tersimpan di HP, saat terhubung aksi diteruskan
+       ke desktop dan snapshot berikutnya mencerminkan papan. */
+
+    private fun tugasDaftar(): List<JSONObject> =
+        daftarJson(snapshot?.optJSONArray("tasks"))
+
+    private fun warnaKolom(kolom: String): Int = when (kolom) {
+        "dikerjakan" -> warnaTeal
+        "menunggu" -> warnaOranye
+        "terhambat" -> warnaAmber
+        "selesai" -> warnaHijau
+        else -> warnaRedup
+    }
+
+    private fun layarKanban() {
+        judulBagian("Kanban", "kanban")
+        if (menungguSnapshot()) return
+        val tugas = tugasDaftar().filter {
+            !it.optBoolean("diarsipkan") && !it.optBoolean("perluDibersihkan")
+        }
+        konten.addView(teks(
+            if (modeLokal) "Papan tugas lokal di HP ini. Laporan agent dari desktop memindahkan kartu sesudah pairing."
+            else "Papan tugas dari desktop. Perubahan dari HP diteruskan ke desktop.",
+            13f, false, warnaRedup
+        ))
+        konten.addView(tombol("Tambah tugas", true) { formTugas(null) })
+        DataLokal.kolomKanban.forEach { (kolomId, label) ->
+            val isiKolom = tugas.filter { it.optString("kolom", "belum") == kolomId }
+            judulBagian(label + " · " + isiKolom.size)
+            if (isiKolom.isEmpty()) {
+                konten.addView(teks("Belum ada tugas di kolom ini.", 14f, false, warnaRedup))
+            } else {
+                gridKartu(isiKolom.map { kartuTugas(it) })
+            }
+        }
+    }
+
+    private fun kartuTugas(t: JSONObject): LinearLayout {
+        val k = kartu()
+        k.addView(teks(t.optString("judul").ifBlank { "Tugas tanpa judul" }, 16f, true))
+        val penanggung = anggotaRiwayat(t.optInt("memberId"))
+        if (penanggung != null) {
+            k.addView(jarakAtas(
+                barisAgent(penanggung, penanggung.optString("name"), penanggung.optString("role")), 10
+            ))
+        } else {
+            k.addView(jarakAtas(namaDanPeran("Belum ditunjuk", "Penanggung jawab"), 10))
+        }
+        val meta = mutableListOf<String>()
+        val tenggat = t.optString("tenggat")
+        if (tenggat.isNotBlank()) meta.add("Tenggat " + formatTanggalPendek(tenggat))
+        val kategori = kategoriDaftar().firstOrNull { it.optInt("id") == t.optInt("kategoriId") }
+        if (kategori != null) meta.add(kategori.optString("name"))
+        val proyek = proyekDaftar().firstOrNull { it.optInt("id") == t.optInt("projectId") }
+        if (proyek != null) meta.add(proyek.optString("nama"))
+        val rencanaJudul = t.optString("rencanaJudul")
+        if (rencanaJudul.isNotBlank()) meta.add(rencanaJudul)
+        if (t.optInt("antreanUrutan") > 0 && t.optString("kolom") == "belum") {
+            meta.add("Antre urutan " + t.optInt("antreanUrutan"))
+        }
+        if (t.optBoolean("dibatalkan")) meta.add("Dibatalkan Bos")
+        if (meta.isNotEmpty()) {
+            k.addView(jarakAtas(teks(meta.joinToString(" · "), 12.5f, true, warnaTealAktif), 8))
+        }
+        val kemajuan = t.optInt("kemajuan").coerceIn(0, 100)
+        k.addView(jarakAtas(teks("Kemajuan $kemajuan%", 13f, true), 10))
+        val rel = FrameLayout(this)
+        val latarRel = GradientDrawable()
+        latarRel.setColor(
+            Color.argb(36, Color.red(warnaRedup), Color.green(warnaRedup), Color.blue(warnaRedup))
+        )
+        latarRel.cornerRadius = dp(999).toFloat()
+        rel.background = latarRel
+        val paramsRel = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(8)
+        )
+        paramsRel.topMargin = dp(4)
+        rel.layoutParams = paramsRel
+        val isiBar = View(this)
+        val latarIsi = GradientDrawable()
+        latarIsi.setColor(warnaKolom(t.optString("kolom")))
+        latarIsi.cornerRadius = dp(999).toFloat()
+        isiBar.background = latarIsi
+        rel.addView(isiBar)
+        rel.post {
+            isiBar.layoutParams = FrameLayout.LayoutParams(
+                (rel.width * kemajuan.coerceIn(2, 100) / 100.0).toInt(), dp(8)
+            )
+        }
+        k.addView(rel)
+        val kemajuanTeks = t.optString("kemajuanTeks")
+        if (kemajuanTeks.isNotBlank()) {
+            k.addView(jarakAtas(teks(kemajuanTeks, 14f, false, warnaRedup), 8))
+        }
+        if (t.optString("kolom") == "terhambat" && t.optString("hambatan").isNotBlank()) {
+            k.addView(jarakAtas(
+                teks("Hambatan: " + t.optString("hambatan"), 14f, false, warnaAmber), 8
+            ))
+        }
+        k.addView(pilStatus(
+            DataLokal.labelKolom(t.optString("kolom", "belum")),
+            warnaKolom(t.optString("kolom"))
+        ))
+        if (t.optString("kolom") == "menunggu") {
+            k.addView(barisTombol(
+                tombol("Setujui", true) { putuskanTugasAndroid(t, false) },
+                tombol("Minta revisi") { putuskanTugasAndroid(t, true) }
+            ))
+        }
+        k.addView(barisTombol(
+            tombol("Pindah kolom", true) { dialogPindahKolom(t) },
+            tombol("Usulkan sesi") { formUsulanSesi(t) }
+        ))
+        k.addView(barisTombol(
+            tombol("Ubah") { formTugas(t) },
+            tombol("Hapus") { konfirmasiHapusTugas(t) }
+        ))
+        return k
+    }
+
+    private fun dialogPindahKolom(t: JSONObject) {
+        val label = DataLokal.kolomKanban.map { it.second }.toTypedArray()
+        val terpilih = DataLokal.kolomKanban.indexOfFirst {
+            it.first == t.optString("kolom", "belum")
+        }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Pindah kolom: " + t.optString("judul"))
+            .setSingleChoiceItems(label, terpilih) { dialog, pilihan ->
+                dialog.dismiss()
+                pindahTugasAndroid(t, DataLokal.kolomKanban[pilihan].first)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun pindahTugasAndroid(t: JSONObject, kolom: String) {
+        if (kolom == "terhambat" && t.optString("hambatan").isBlank()) {
+            formTugas(t, kolomPaksa = kolom)
+            return
+        }
+        if (desktopTerhubung) {
+            klien.kirimAksi(JSONObject()
+                .put("aksi", "tugas-pindah")
+                .put("taskId", t.optInt("id"))
+                .put("kolom", kolom)
+                .put("hambatan", t.optString("hambatan")))
+            statusTeks.text = "Permintaan pindah kolom dikirim ke desktop."
+        } else {
+            val data = dataLokal ?: return
+            val hasil = DataLokal.pindahTugas(data, t.optInt("id"), kolom, "")
+            if (hasil.ok) {
+                simpanDataLokal()
+                snapshot = dataLokal
+            }
+            statusTeks.text = hasil.pesan
+            tampilkan()
+        }
+    }
+
+    private fun putuskanTugasAndroid(t: JSONObject, revisi: Boolean) {
+        if (desktopTerhubung) {
+            klien.kirimAksi(JSONObject()
+                .put("aksi", "tugas-putuskan")
+                .put("taskId", t.optInt("id"))
+                .put("keputusan", if (revisi) "revisi" else "setujui"))
+            statusTeks.text = "Keputusan tugas dikirim ke desktop."
+        } else {
+            val data = dataLokal ?: return
+            val hasil = DataLokal.putuskanTugas(data, t.optInt("id"), revisi)
+            if (hasil.ok) {
+                simpanDataLokal()
+                snapshot = dataLokal
+            }
+            statusTeks.text = hasil.pesan
+            tampilkan()
+        }
+    }
+
+    private fun konfirmasiHapusTugas(t: JSONObject) {
+        AlertDialog.Builder(this)
+            .setTitle("Hapus tugas")
+            .setMessage("Tugas " + t.optString("judul") + " dihapus dari papan.")
+            .setPositiveButton("Hapus") { _, _ ->
+                if (desktopTerhubung) {
+                    klien.kirimAksi(JSONObject()
+                        .put("aksi", "tugas-hapus")
+                        .put("taskId", t.optInt("id")))
+                    statusTeks.text = "Permintaan hapus tugas dikirim ke desktop."
+                } else {
+                    val data = dataLokal ?: return@setPositiveButton
+                    val hasil = DataLokal.hapusTugas(data, t.optInt("id"))
+                    if (hasil.ok) {
+                        simpanDataLokal()
+                        snapshot = dataLokal
+                    }
+                    statusTeks.text = hasil.pesan
+                    tampilkan()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /* Form tambah dan ubah tugas. Penanggung jawab dan kolom
+       dipilih lewat tombol yang membuka daftar pilihan. */
+    private fun formTugas(existing: JSONObject?, kolomPaksa: String? = null) {
+        val anggotaDaftar = anggotaDaftar()
+        var memberPilih: Int? = existing?.optInt("memberId")?.takeIf { it > 0 }
+        var kolomPilih = kolomPaksa ?: existing?.optString("kolom", "belum") ?: "belum"
+        val gulirForm = ScrollView(this)
+        val kolom = LinearLayout(this)
+        kolom.orientation = LinearLayout.VERTICAL
+        kolom.setPadding(dp(20), dp(8), dp(20), dp(8))
+        gulirForm.addView(kolom)
+        val kolomJudul = kolomTeksDialog(
+            "Judul tugas", existing?.optString("judul") ?: ""
+        )
+        val kolomTenggat = kolomTeksDialog(
+            "Tenggat, contoh 2026-12-20", existing?.optString("tenggat") ?: ""
+        )
+        val kolomKemajuan = kolomTeksDialog(
+            "Kemajuan persen 0 sampai 100",
+            (existing?.optInt("kemajuan") ?: 0).toString()
+        )
+        kolomKemajuan.inputType = InputType.TYPE_CLASS_NUMBER
+        val kolomHambatan = kolomTeksDialog(
+            "Catatan hambatan, wajib bila Terhambat",
+            existing?.optString("hambatan") ?: ""
+        )
+        val tombolAgent = tombol("", true) {}
+        fun segarkanTombolAgent() {
+            val m = anggotaDaftar.firstOrNull { it.optInt("id") == memberPilih }
+            tombolAgent.text = "Penanggung jawab: " +
+                (m?.optString("name") ?: "Belum ditunjuk")
+        }
+        tombolAgent.setOnClickListener {
+            val nama = (listOf("Belum ditunjuk") +
+                anggotaDaftar.map { it.optString("name") }).toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Pilih penanggung jawab")
+                .setItems(nama) { _, pilihan ->
+                    memberPilih = if (pilihan == 0) null
+                        else anggotaDaftar[pilihan - 1].optInt("id")
+                    segarkanTombolAgent()
+                }
+                .show()
+        }
+        segarkanTombolAgent()
+        val tombolKolom = tombol("", true) {}
+        fun segarkanTombolKolom() {
+            tombolKolom.text = "Kolom: " + DataLokal.labelKolom(kolomPilih)
+        }
+        tombolKolom.setOnClickListener {
+            val label = DataLokal.kolomKanban.map { it.second }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Pilih kolom")
+                .setItems(label) { _, pilihan ->
+                    kolomPilih = DataLokal.kolomKanban[pilihan].first
+                    segarkanTombolKolom()
+                }
+                .show()
+        }
+        segarkanTombolKolom()
+        kolom.addView(kolomJudul)
+        kolom.addView(tombolAgent)
+        kolom.addView(tombolKolom)
+        kolom.addView(kolomTenggat)
+        kolom.addView(kolomKemajuan)
+        kolom.addView(kolomHambatan)
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Tambah tugas" else "Ubah tugas")
+            .setView(gulirForm)
+            .setPositiveButton(if (existing == null) "Tambah" else "Simpan") { _, _ ->
+                val judul = kolomJudul.text.toString()
+                val tenggat = kolomTenggat.text.toString().trim()
+                val kemajuan = kolomKemajuan.text.toString().toIntOrNull() ?: 0
+                val hambatan = kolomHambatan.text.toString()
+                if (desktopTerhubung) {
+                    klien.kirimAksi(JSONObject()
+                        .put("aksi", if (existing == null) "tugas-tambah" else "tugas-ubah")
+                        .put("taskId", existing?.optInt("id") ?: 0)
+                        .put("judul", judul)
+                        .put("memberId", memberPilih ?: JSONObject.NULL)
+                        .put("kolom", kolomPilih)
+                        .put("tenggat", tenggat)
+                        .put("kemajuan", kemajuan)
+                        .put("hambatan", hambatan))
+                    statusTeks.text = "Permintaan tugas dikirim ke desktop."
+                } else {
+                    val data = dataLokal ?: return@setPositiveButton
+                    val hasil = if (existing == null) {
+                        DataLokal.tambahTugas(
+                            data, judul, memberPilih, kolomPilih, tenggat, kemajuan, hambatan
+                        )
+                    } else {
+                        DataLokal.ubahTugas(
+                            data, existing.optInt("id"), judul, memberPilih,
+                            kolomPilih, tenggat, kemajuan, hambatan
+                        )
+                    }
+                    if (hasil.ok) {
+                        simpanDataLokal()
+                        snapshot = dataLokal
+                    }
+                    statusTeks.text = hasil.pesan
+                    tampilkan()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    /* Usulan sesi dari kartu tugas atau halaman Sesi. Usulan
+       masuk Menunggu persetujuan, disetujui di halaman Sesi. */
+    private fun formUsulanSesi(tugas: JSONObject?) {
+        val anggotaDaftar = anggotaDaftar()
+        var memberPilih: Int? = tugas?.optInt("memberId")?.takeIf { it > 0 }
+        val gulirForm = ScrollView(this)
+        val kolom = LinearLayout(this)
+        kolom.orientation = LinearLayout.VERTICAL
+        kolom.setPadding(dp(20), dp(8), dp(20), dp(8))
+        gulirForm.addView(kolom)
+        val kolomJudul = kolomTeksDialog(
+            "Judul sesi",
+            if (tugas != null) "Sesi: " + tugas.optString("judul") else ""
+        )
+        val kolomTanggal = kolomTeksDialog("Tanggal, contoh 2026-12-20", "")
+        val kolomJam = kolomTeksDialog("Jam, contoh 19:30", "")
+        val kolomCatatan = kolomTeksDialog("Catatan, boleh kosong", "")
+        val tombolAgent = tombol("", true) {}
+        fun segarkanTombolAgent() {
+            val m = anggotaDaftar.firstOrNull { it.optInt("id") == memberPilih }
+            tombolAgent.text = "Penanggung jawab: " +
+                (m?.optString("name") ?: "Belum ditunjuk")
+        }
+        tombolAgent.setOnClickListener {
+            val nama = (listOf("Belum ditunjuk") +
+                anggotaDaftar.map { it.optString("name") }).toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Pilih penanggung jawab")
+                .setItems(nama) { _, pilihan ->
+                    memberPilih = if (pilihan == 0) null
+                        else anggotaDaftar[pilihan - 1].optInt("id")
+                    segarkanTombolAgent()
+                }
+                .show()
+        }
+        segarkanTombolAgent()
+        kolom.addView(kolomJudul)
+        kolom.addView(kolomTanggal)
+        kolom.addView(kolomJam)
+        kolom.addView(tombolAgent)
+        kolom.addView(kolomCatatan)
+        AlertDialog.Builder(this)
+            .setTitle("Usulkan sesi")
+            .setView(gulirForm)
+            .setPositiveButton("Kirim usulan") { _, _ ->
+                val judul = kolomJudul.text.toString()
+                val tanggal = kolomTanggal.text.toString().trim()
+                val jam = kolomJam.text.toString().trim().replace(".", ":")
+                val catatan = kolomCatatan.text.toString()
+                if (desktopTerhubung) {
+                    klien.kirimAksi(JSONObject()
+                        .put("aksi", "sesi-usulan")
+                        .put("judul", judul)
+                        .put("tanggal", tanggal)
+                        .put("jam", jam)
+                        .put("memberId", memberPilih ?: JSONObject.NULL)
+                        .put("catatan", catatan)
+                        .put("tugasId", tugas?.optInt("id") ?: JSONObject.NULL))
+                    statusTeks.text = "Usulan sesi dikirim ke desktop."
+                } else {
+                    val data = dataLokal ?: return@setPositiveButton
+                    val hasil = DataLokal.usulkanSesi(
+                        data, judul, tanggal, jam, memberPilih, catatan,
+                        tugas?.optInt("id")
+                    )
+                    if (hasil.ok) {
+                        simpanDataLokal()
+                        snapshot = dataLokal
+                    }
+                    statusTeks.text = hasil.pesan
+                    tampilkan()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun putuskanUsulanSesiAndroid(s: JSONObject, tolak: Boolean) {
+        if (desktopTerhubung) {
+            klien.kirimAksi(JSONObject()
+                .put("aksi", "usulan-putuskan")
+                .put("sessionId", s.optInt("id"))
+                .put("keputusan", if (tolak) "tolak" else "setujui"))
+            statusTeks.text = "Keputusan usulan sesi dikirim ke desktop."
+        } else {
+            val data = dataLokal ?: return
+            val hasil = DataLokal.putuskanUsulanSesi(data, s.optInt("id"), tolak)
+            if (hasil.ok) {
+                simpanDataLokal()
+                snapshot = dataLokal
+            }
+            statusTeks.text = hasil.pesan
+            tampilkan()
+        }
+    }
+
     /* ---------- Sesi ---------- */
 
     private fun layarSesi() {
         judulBagian("Sesi", "sesi")
         if (menungguSnapshot()) return
-        val sesi = sesiDaftar()
+        konten.addView(tombol("Usulkan sesi", true) { formUsulanSesi(null) })
+        val usulan = sesiDaftar().filter { it.optString("persetujuan") == "menunggu" }
+        if (usulan.isNotEmpty()) {
+            judulBagian("Usulan sesi menunggu persetujuan · " + usulan.size)
+            gridKartu(usulan.map { x ->
+                val k = kartuSesi(x)
+                k.addView(pilStatus("Menunggu persetujuan", warnaOranye))
+                k.addView(barisTombol(
+                    tombol("Setujui", true) { putuskanUsulanSesiAndroid(x, false) },
+                    tombol("Tolak") { putuskanUsulanSesiAndroid(x, true) }
+                ))
+                k
+            })
+            judulBagian("Sesi terjadwal")
+        }
+        val sesi = sesiDaftar().filter {
+            it.optString("persetujuan") != "menunggu" &&
+                it.optString("persetujuan") != "ditolak"
+        }
+        /* Kalender mingguan ringkas (1.0.69): sesi minggu ini per
+           hari kerja, daftar lengkap tetap di bawahnya. */
+        val kalender = java.util.Calendar.getInstance()
+        val geserSenin = (kalender.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        kalender.add(java.util.Calendar.DAY_OF_YEAR, -geserSenin)
+        val formatKunci = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val namaHari = listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat")
+        judulBagian("Kalender minggu ini")
+        val kartuKalender = kartu()
+        for (i in 0 until 5) {
+            val hari = kalender.clone() as java.util.Calendar
+            hari.add(java.util.Calendar.DAY_OF_YEAR, i)
+            val kunci = formatKunci.format(hari.time)
+            val sesiHari = sesi.filter { it.optString("tanggal") == kunci }
+            kartuKalender.addView(teks(
+                namaHari[i] + " " + hari.get(java.util.Calendar.DAY_OF_MONTH) +
+                    if (sesiHari.isEmpty()) " · kosong" else "",
+                14f, true
+            ))
+            sesiHari.forEach { x ->
+                kartuKalender.addView(teks(
+                    x.optString("jam") +
+                        (if (x.optString("jamSelesai").isNotEmpty())
+                            " sampai " + x.optString("jamSelesai") else "") +
+                        " · " + x.optString("judul"),
+                    13f, false, warnaRedup
+                ))
+            }
+        }
+        konten.addView(kartuKalender)
+        judulBagian("Daftar sesi")
         if (sesi.isEmpty()) {
             val k = kartu()
             k.addView(teks("Belum ada sesi", 16f, true))
@@ -1670,6 +2797,113 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         })
     }
 
+    /* ---------- Plugin MCP ---------- */
+
+    private fun layarPlugin() {
+        judulBagian("Plugin", "plugin")
+        if (menungguSnapshot()) return
+        val plugin = pluginDaftar()
+        if (plugin.isEmpty()) {
+            val k = kartu()
+            k.addView(teks("Belum ada plugin", 16f, true))
+            k.addView(teks(
+                if (modeLokal) "Plugin MCP yang terdaftar di desktop akan tampil di sini beserta status, tool, dan agent pemakainya."
+                else "Plugin MCP di desktop akan tampil di sini beserta status, tool, dan agent pemakainya.",
+                14f, false, warnaRedup
+            ))
+            konten.addView(k)
+            return
+        }
+        gridKartu(plugin.map { pl ->
+            val k = kartu()
+            k.addView(teks(pl.optString("name").ifBlank { "Plugin tanpa nama" }, 16f, true))
+            val jenis = when (pl.optString("jenis")) {
+                "http" -> "Remote HTTP"
+                "berkas" -> "Berkas lokal contoh"
+                else -> "Lokal stdio"
+            }
+            k.addView(jarakAtas(teks(jenis, 14f, false, warnaRedup), 6))
+            val aktif = pl.optBoolean("enabled")
+            val status = when {
+                !aktif -> "Nonaktif"
+                pl.optString("status") == "terhubung" -> "Terhubung"
+                pl.optString("status") == "galat" -> "Gagal terhubung"
+                else -> "Mati"
+            }
+            k.addView(pilStatus(
+                status,
+                if (status == "Terhubung") warnaHijau else warnaRedup
+            ))
+            val tools = pl.optJSONArray("tools")
+            val namaTool = mutableListOf<String>()
+            if (tools != null) {
+                for (i in 0 until tools.length()) {
+                    val t = tools.optJSONObject(i) ?: continue
+                    namaTool.add(
+                        t.optString("name") +
+                            if (t.optBoolean("pengubah")) " (perlu persetujuan)" else " (membaca)"
+                    )
+                }
+            }
+            if (namaTool.isEmpty()) {
+                k.addView(teks(
+                    "Tool: daftar belum terbaca, hubungkan plugin di desktop.",
+                    13f, false, warnaRedup
+                ))
+            } else {
+                val pluginId = pl.optInt("id")
+                val terbuka = pluginToolTerbuka.contains(pluginId)
+                val ringkas = teks(
+                    (if (terbuka) "▾ " else "▸ ") + namaTool.size + " tool",
+                    13f, true, warnaRedup
+                )
+                ringkas.setOnClickListener {
+                    if (terbuka) pluginToolTerbuka.remove(pluginId)
+                    else pluginToolTerbuka.add(pluginId)
+                    tampilkanIsi()
+                }
+                k.addView(ringkas)
+                if (terbuka) {
+                    k.addView(teks(
+                        namaTool.joinToString(", "),
+                        13f, false, warnaRedup
+                    ))
+                }
+            }
+            val pemakaiId = pl.optJSONArray("memberIds")
+            val pemakai = mutableListOf<String>()
+            if (pemakaiId != null) {
+                for (i in 0 until pemakaiId.length()) {
+                    anggota(pemakaiId.optInt(i, -1))?.let { pemakai.add(it.optString("name")) }
+                }
+            }
+            k.addView(teks(
+                if (pemakai.isEmpty()) "Pemakai: belum ada agent terdaftar"
+                else "Pemakai: " + pemakai.joinToString(", "),
+                13f, false, warnaRedup
+            ))
+            k
+        })
+        val persetujuan = daftarJson(snapshot?.optJSONArray("pluginApprovals"))
+        if (persetujuan.isNotEmpty()) {
+            judulBagian("Menunggu persetujuan tool", "plugin")
+            gridKartu(persetujuan.map { x ->
+                val k = kartu()
+                val namaAgent = anggota(x.optInt("memberId", -1))?.optString("name") ?: "Agent"
+                k.addView(teks(
+                    namaAgent + " meminta " + x.optString("tool"),
+                    16f, true
+                ))
+                k.addView(jarakAtas(teks(
+                    "Plugin " + x.optString("pluginNama") +
+                        ". Setujui atau tolak dari kartu persetujuan di desktop.",
+                    14f, false, warnaRedup
+                ), 6))
+                k
+            })
+        }
+    }
+
     /* ---------- Analitik ---------- */
 
     private fun layarAnalitik() {
@@ -1718,7 +2952,11 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             .sortedByDescending { it.value }
             .map { it.key to it.value }
 
+        val tugasPerKolom = DataLokal.kolomKanban.map { (kolomId, label) ->
+            label to tugasDaftar().count { it.optString("kolom", "belum") == kolomId }
+        }
         gridKartu(listOf(
+            kartuBatang("Tugas per kolom kanban", tugasPerKolom),
             kartuBatang("Proyek per status", proyekPerStatus),
             kartuBatang("Sesi per status", sesiPerStatus, warnaAmber),
             kartuBatang("Laporan per agent", laporanPerAgent, warnaOranye)
@@ -1817,12 +3055,91 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
        dalam aplikasi, berkas lain disimpan lalu dibuka lewat
        aplikasi lain. Data blob datang sebagai data URL di
        snapshot sinkron. */
-    private fun tambahLampiran(kartuPesan: LinearLayout, att: JSONObject?) {
+    /* Poster kartu video dari desktop (1.0.55): pratinjau
+       gambar di kartu video Drive dan kartu perlu Drive. */
+    /* Pratinjau media berasio asli (1.0.56). Ukuran bitmap
+       menentukan lebar dan tinggi tampil dengan batas lebar
+       kartu dan tinggi 420dp. Poster vertikal tegak di tengah,
+       gambar mendatar lebar, gambar persegi tetap persegi.
+       Sisa ruang memakai latar netral. */
+    private fun tambahGambarPratinjau(
+        kartuPesan: LinearLayout,
+        bitmap: android.graphics.Bitmap,
+        att: JSONObject,
+        keterangan: String,
+        dariBos: Boolean = false
+    ) {
+        val lebarAsli = bitmap.width.takeIf { it > 0 } ?: att.optInt("lebar")
+        val tinggiAsli = bitmap.height.takeIf { it > 0 } ?: att.optInt("tinggi")
+        if (lebarAsli <= 0 || tinggiAsli <= 0) return
+        val rasio = lebarAsli.toFloat() / tinggiAsli.toFloat()
+        val lebarKartuAgent = resources.displayMetrics.widthPixels - dp(126)
+        val lebarKartuBos = ((resources.displayMetrics.widthPixels - dp(80)) * 0.78f).toInt() - dp(46)
+        val lebarMaks = minOf(dp(560), if (dariBos) lebarKartuBos else lebarKartuAgent)
+            .coerceAtLeast(dp(160))
+        val tinggiMaks = dp(420)
+        val lebarTampil = minOf(lebarMaks, (tinggiMaks * rasio).toInt())
+            .coerceAtLeast(dp(80))
+        val tinggiTampil = minOf(tinggiMaks, (lebarTampil / rasio).toInt())
+            .coerceAtLeast(dp(80))
+        val tinggiWadah = minOf(tinggiMaks, (lebarMaks / rasio).toInt())
+            .coerceAtLeast(tinggiTampil)
+
+        val wadah = FrameLayout(this)
+        val latar = GradientDrawable()
+        latar.setColor(if (gelap) Color.parseColor("#1A1A1A") else Color.parseColor("#F3ECDD"))
+        latar.cornerRadius = dp(10).toFloat()
+        wadah.background = latar
+        wadah.clipToOutline = true
+        val paramsWadah = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, tinggiWadah
+        )
+        paramsWadah.topMargin = dp(8)
+        wadah.layoutParams = paramsWadah
+
+        val gambar = ImageView(this)
+        gambar.setImageBitmap(bitmap)
+        gambar.scaleType = ImageView.ScaleType.FIT_CENTER
+        gambar.adjustViewBounds = false
+        gambar.contentDescription = keterangan
+        val paramsGambar = FrameLayout.LayoutParams(lebarTampil, tinggiTampil)
+        paramsGambar.gravity = Gravity.CENTER
+        gambar.layoutParams = paramsGambar
+        wadah.addView(gambar)
+        kartuPesan.addView(wadah)
+    }
+
+    private fun tambahPoster(kartuPesan: LinearLayout, att: JSONObject, nama: String, dariBos: Boolean = false) {
+        val poster = att.optString("poster")
+        if (!poster.startsWith("data:image/")) return
+        try {
+            val base64 = poster.substringAfter(";base64,", "")
+            val data = Base64.decode(base64, Base64.DEFAULT)
+            val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+            tambahGambarPratinjau(kartuPesan, bitmap, att, "Poster $nama", dariBos)
+        } catch (e: Throwable) {
+            // Poster gagal tampil, kartu video tetap jalan.
+        }
+    }
+
+    private fun tambahLampiran(kartuPesan: LinearLayout, att: JSONObject?, dariBos: Boolean = false) {
         if (att == null) return
         val nama = att.optString("name").ifBlank { "lampiran" }
         val mime = att.optString("mime")
         val dataUrl = att.optString("dataUrl")
         val url = att.optString("url")
+        if (att.optBoolean("perluDrive")) {
+            tambahPoster(kartuPesan, att, nama, dariBos)
+            val cuplikanPerlu = att.optString("cuplikan")
+            if (cuplikanPerlu.isNotBlank()) {
+                kartuPesan.addView(teks(cuplikanPerlu, 13f, false, warnaRedup))
+            }
+            kartuPesan.addView(teks(
+                "Berkas $nama ada di ruang akun agent. Tautkan Google Drive di Pengaturan desktop supaya berkas tersimpan sebagai tautan Drive.",
+                13f, false, warnaRedup
+            ))
+            return
+        }
         if (dataUrl.isBlank() && url.isBlank()) {
             kartuPesan.addView(teks(
                 "Lampiran $nama terlalu besar untuk dikirim ke HP. Buka di desktop untuk menyimpannya.",
@@ -1831,49 +3148,77 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             return
         }
         val jenis = UnduhanLogika.jenisPratinjau(mime, nama)
+        if (jenis == "video") tambahPoster(kartuPesan, att, nama, dariBos)
         if (jenis == "gambar" && dataUrl.isNotBlank()) {
             try {
                 val base64 = dataUrl.substringAfter(";base64,", "")
                 val data = Base64.decode(base64, Base64.DEFAULT)
                 val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
                 if (bitmap != null) {
-                    val gambar = ImageView(this)
-                    gambar.setImageBitmap(bitmap)
-                    gambar.adjustViewBounds = true
-                    gambar.contentDescription = nama
-                    val params = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                    params.topMargin = dp(8)
-                    gambar.layoutParams = params
-                    gambar.maxHeight = dp(320)
-                    kartuPesan.addView(gambar)
+                    tambahGambarPratinjau(kartuPesan, bitmap, att, nama, dariBos)
                 }
             } catch (e: Throwable) {
                 // Pratinjau gagal, tombol simpan tetap jalan.
             }
-        } else if (jenis == "teks" && dataUrl.isNotBlank()) {
-            try {
-                val base64 = dataUrl.substringAfter(";base64,", "")
-                val isi = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+        } else if (jenis == "teks") {
+            val cuplikan = att.optString("cuplikan").ifBlank { att.optString("isiTeks") }
+            if (cuplikan.isNotBlank()) {
                 kartuPesan.addView(teks(
-                    if (isi.length > 2000) isi.take(2000) + "\n…" else isi,
+                    if (cuplikan.length > 2000) cuplikan.take(2000) + "\n…" else cuplikan,
                     13f, false, warnaRedup
                 ))
-            } catch (e: Throwable) {
-                // Pratinjau gagal, tombol simpan tetap jalan.
+            } else if (dataUrl.isNotBlank()) {
+                try {
+                    val base64 = dataUrl.substringAfter(";base64,", "")
+                    val isi = String(Base64.decode(base64, Base64.DEFAULT), Charsets.UTF_8)
+                    kartuPesan.addView(teks(
+                        if (isi.length > 2000) isi.take(2000) + "\n…" else isi,
+                        13f, false, warnaRedup
+                    ))
+                } catch (e: Throwable) {
+                    // Pratinjau gagal, tombol simpan tetap jalan.
+                }
             }
+        } else if (jenis == "pdf") {
+            kartuPesan.addView(teks("Pratinjau PDF dibuka lewat tombol Buka.", 13f, false, warnaRedup))
+        } else if (nama.lowercase().endsWith(".zip")) {
+            kartuPesan.addView(teks("Arsip ZIP. Simpan atau buka untuk melihat isinya.", 13f, false, warnaRedup))
         }
         val ukuran = att.optLong("size")
+        val labelSumber = if (att.optString("sumber") == "drive") "Google Drive · " else ""
+        val ekst = nama.substringAfterLast('.', "").uppercase()
+        val labelJenis = when {
+            jenis == "gambar" -> "Gambar"
+            jenis == "video" -> "Video"
+            jenis == "pdf" -> "Dokumen PDF"
+            ekst == "ZIP" -> "Arsip ZIP"
+            ekst.isNotBlank() -> "Dokumen $ekst"
+            else -> "Berkas"
+        }
         kartuPesan.addView(teks(
-            nama + if (ukuran > 0) " (" + UnduhanLogika.formatUkuran(ukuran) + ")" else "",
+            labelSumber + labelJenis + ": " + nama +
+                if (ukuran > 0) " (" + UnduhanLogika.formatUkuran(ukuran) + ")" else "",
             13f, true, warnaTeal
         ))
-        kartuPesan.addView(barisTombol(
-            tombol("Simpan di HP", true) { simpanLampiran(att) },
-            tombol("Buka") { bukaLampiran(att) },
-            tombol("Bagikan") { bagikanLampiran(att) }
-        ))
+        if (url.startsWith("https://drive.google.com/")) {
+            kartuPesan.addView(barisTombol(
+                tombol("Simpan di HP", true) { simpanLampiran(att) },
+                tombol("Buka") { bukaLampiran(att) },
+                tombol("Buka di Google Drive") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (e: Throwable) {
+                        statusTeks.text = "Tautan Drive gagal dibuka."
+                    }
+                }
+            ))
+        } else {
+            kartuPesan.addView(barisTombol(
+                tombol("Simpan di HP", true) { simpanLampiran(att) },
+                tombol("Buka") { bukaLampiran(att) },
+                tombol("Bagikan") { bagikanLampiran(att) }
+            ))
+        }
     }
 
     private fun simpanLampiran(att: JSONObject, sesudah: ((File) -> Unit)? = null) {
@@ -1975,7 +3320,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     /* Kartu pesan papan diskusi: avatar robot di luar kartu,
        kartu lebar bergaris warna agent di kiri, nama tampil
        dengan peran tepat di bawahnya, waktu di kanan kepala
-       kartu. Isi tambahan, lampiran, reaksi, dan tombol
+       kartu. Pesan Bos rata kanan lebar maksimal sekitar 78
+       persen, avatar di sisi kanan kartu, garis warna di tepi
+       kanan. Isi tambahan, lampiran, reaksi, dan tombol
        persetujuan ditambahkan pemanggil ke kolom isi. */
     private fun kartuPesanDiskusi(
         pengirim: JSONObject?,
@@ -1983,7 +3330,8 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         peran: String,
         waktu: String,
         isi: String,
-        warnaHex: String?
+        warnaHex: String?,
+        dariBos: Boolean = false
     ): Pair<LinearLayout, LinearLayout> {
         val baris = LinearLayout(this)
         baris.orientation = LinearLayout.HORIZONTAL
@@ -1993,7 +3341,16 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         )
         paramsBaris.bottomMargin = dp(16)
         baris.layoutParams = paramsBaris
-        baris.addView(avatarDari(pengirim))
+        if (dariBos) {
+            // Ruang kosong kiri menahan kartu Bos di kanan.
+            val penahan = View(this)
+            penahan.layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 22f
+            )
+            baris.addView(penahan)
+        } else {
+            baris.addView(avatarDari(pengirim))
+        }
 
         val kartuLuar = LinearLayout(this)
         kartuLuar.orientation = LinearLayout.HORIZONTAL
@@ -2003,15 +3360,15 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         kartuLuar.background = latar
         kartuLuar.clipToOutline = true
         val paramsKartu = LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, if (dariBos) 78f else 1f
         )
-        paramsKartu.leftMargin = dp(10)
+        if (dariBos) paramsKartu.rightMargin = dp(10) else paramsKartu.leftMargin = dp(10)
         kartuLuar.layoutParams = paramsKartu
 
         val garis = View(this)
         garis.setBackgroundColor(warnaDariHex(warnaHex))
         garis.layoutParams = LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT)
-        kartuLuar.addView(garis)
+        if (!dariBos) kartuLuar.addView(garis)
 
         val isiKolom = LinearLayout(this)
         isiKolom.orientation = LinearLayout.VERTICAL
@@ -2046,7 +3403,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             isiKolom.addView(tIsi)
         }
         kartuLuar.addView(isiKolom)
+        if (dariBos) kartuLuar.addView(garis)
         baris.addView(kartuLuar)
+        if (dariBos) baris.addView(avatarDari(pengirim))
         return Pair(baris, isiKolom)
     }
 
@@ -2055,7 +3414,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         if (kutipan.isBlank()) return
         val t = teks(kutipan, 12.5f, false, warnaRedup)
         val latar = GradientDrawable()
-        latar.setColor(if (gelap) Color.parseColor("#383126") else Color.parseColor("#F3ECDD"))
+        latar.setColor(if (gelap) Color.parseColor("#1A1A1A") else Color.parseColor("#F3ECDD"))
         latar.cornerRadius = dp(8).toFloat()
         t.background = latar
         t.setPadding(dp(10), dp(7), dp(10), dp(7))
@@ -2086,7 +3445,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             val latar = GradientDrawable()
             latar.setColor(warnaPermukaan)
             latar.cornerRadius = dp(999).toFloat()
-            latar.setStroke(dp(1), if (gelap) Color.parseColor("#4A3F30") else Color.parseColor("#E7DDCB"))
+            latar.setStroke(dp(1), if (gelap) Color.parseColor("#2A2A2A") else Color.parseColor("#E7DDCB"))
             pil.background = latar
             pil.setPadding(dp(11), dp(4), dp(11), dp(4))
             val params = LinearLayout.LayoutParams(
@@ -2097,6 +3456,78 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             baris.addView(pil)
         }
         isiKolom.addView(baris)
+    }
+
+    /* Tombol pilihan opsi di bawah balasan agent (1.0.82),
+       kotak garis putus putus seperti desktop. Klik saat
+       terhubung diteruskan ke desktop sebagai aksi pilih-opsi,
+       mode lokal menandai pilihan dan mencatat pesan Bos
+       lokal. Terpilih ditandai, sisanya nonaktif. */
+    private fun tambahOpsiPesan(
+        isiKolom: LinearLayout, pesan: JSONObject, konteks: String, memberId: Int?
+    ) {
+        val daftar = pesan.optJSONArray("opsi") ?: return
+        if (daftar.length() < 2) return
+        val terpilih = pesan.optInt("opsiTerpilih", -1)
+        for (i in 0 until daftar.length()) {
+            val teksOpsi = daftar.optString(i)
+            if (teksOpsi.isBlank()) continue
+            val dipilih = terpilih == i
+            val tombolOpsi = teks(
+                (if (dipilih) "✓ " else "") + teksOpsi, 14f, dipilih, warnaTeks
+            )
+            tombolOpsi.gravity = Gravity.CENTER_VERTICAL
+            tombolOpsi.minimumHeight = dp(48)
+            tombolOpsi.setPadding(dp(16), dp(12), dp(16), dp(12))
+            val latar = GradientDrawable()
+            latar.cornerRadius = dp(14).toFloat()
+            if (dipilih) {
+                latar.setColor(if (gelap) Color.parseColor("#0D2B28") else Color.parseColor("#D9EFE9"))
+                latar.setStroke(dp(2), warnaTealAktif)
+            } else {
+                latar.setColor(Color.TRANSPARENT)
+                latar.setStroke(
+                    dp(2), if (gelap) Color.parseColor("#8F8F8F") else Color.parseColor("#7E8A7D"),
+                    dp(6).toFloat(), dp(4).toFloat()
+                )
+            }
+            tombolOpsi.background = latar
+            if (terpilih >= 0 && !dipilih) tombolOpsi.alpha = 0.45f
+            val params = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            params.topMargin = dp(8)
+            tombolOpsi.layoutParams = params
+            tombolOpsi.contentDescription = "Pilihan: " + teksOpsi
+            if (terpilih < 0) {
+                tombolOpsi.isClickable = true
+                tombolOpsi.isFocusable = true
+                tombolOpsi.setOnClickListener {
+                    if (desktopTerhubung) {
+                        val aksi = JSONObject()
+                            .put("aksi", "pilih-opsi")
+                            .put("konteks", konteks)
+                            .put("messageId", pesan.optInt("id"))
+                            .put("indeks", i)
+                        if (memberId != null) aksi.put("memberId", memberId)
+                        klien.kirimAksi(aksi)
+                    } else {
+                        pesan.put("opsiTerpilih", i)
+                        dataLokal?.let { data ->
+                            if (konteks == "grup") {
+                                DataLokal.tambahPesanGrup(data, grupId ?: 1, teksOpsi)
+                            } else if (memberId != null) {
+                                DataLokal.tambahPesanPribadi(data, memberId, teksOpsi)
+                            }
+                        }
+                        simpanDataLokal()
+                        snapshot = dataLokal
+                        tampilkan()
+                    }
+                }
+            }
+            isiKolom.addView(tombolOpsi)
+        }
     }
 
     /* Kartu permintaan persetujuan menyatu di feed chat.
@@ -2140,7 +3571,14 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         }
         val grup = grupDaftar.firstOrNull { it.optInt("id") == grupId } ?: grupDaftar[0]
         grupId = grup.optInt("id")
-        judulBagian(grup.optString("name"))
+        judulBagian("# " + grup.optString("name"))
+        konten.addView(barisTabChatAndroid())
+        konten.addView(tombol(
+            if (panelAnggotaAndroid) "Sembunyikan panel anggota" else "Tampilkan panel anggota"
+        ) {
+            panelAnggotaAndroid = !panelAnggotaAndroid
+            tampilkan()
+        })
         catatanModeLokal()
         // Pemilih grup hanya perlu bila grupnya lebih dari
         // satu. Satu grup cukup judul layar, tanpa tombol
@@ -2165,6 +3603,43 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             }
             konten.addView(pemilih)
         }
+        konten.addView(teks("Anggota tampil", 13f, true))
+        konten.addView(barisFilterKategori())
+        val anggotaGrup = DataLokal.idsDariJson(grup.optJSONArray("memberIds"))
+            .mapNotNull { anggota(it) }
+        val anggotaGrupTampil = agentTampilFilter(anggotaGrup)
+        konten.addView(teks(
+            if (filterKategoriId == null) {
+                anggotaGrup.size.toString() + " anggota"
+            } else {
+                anggotaGrupTampil.size.toString() + " dari " + anggotaGrup.size +
+                    " anggota tampil · " + (kategoriAktif()?.optString("name") ?: "Kategori")
+            },
+            12f, false, warnaRedup
+        ))
+        if (anggotaGrupTampil.isEmpty()) {
+            konten.addView(jarakAtas(teks(
+                "Tidak ada anggota grup pada kategori " +
+                    (kategoriAktif()?.optString("name") ?: "") + ".",
+                13f, false, warnaRedup
+            ), 8))
+        } else if (panelAnggotaAndroid) {
+            anggotaGrupTampil.forEach { m ->
+                val kartuAnggota = kartu()
+                kartuAnggota.addView(barisAgent(
+                    m, m.optString("name"), m.optString("role")
+                ))
+                val namaKategori = namaKategoriAgent(m)
+                if (namaKategori.isNotEmpty()) {
+                    kartuAnggota.addView(jarakAtas(teks(
+                        namaKategori.joinToString(" · "), 12f, true, warnaTealAktif
+                    ), 8))
+                }
+                barisStatusKerja(m)?.let { kartuAnggota.addView(it) }
+                kartuAnggota.addView(blokKuotaAndroid(m))
+                konten.addView(kartuAnggota)
+            }
+        }
         val pesanDaftar = daftarJson(
             snap.optJSONObject("pesanGrup")?.optJSONArray(grupId.toString())
         )
@@ -2182,13 +3657,19 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                 else pengirim?.optString("role") ?: "",
                 formatWaktu(pesan.optLong("ts")),
                 pesan.optString("body"),
-                pengirim?.optString("color")
+                pengirim?.optString("color"),
+                dariBos
             )
             tambahKutipan(isiKolom, pesan.optString("kutipan"))
-            tambahLampiran(isiKolom, pesan.optJSONObject("attachment"))
+            tambahLampiran(isiKolom, pesan.optJSONObject("attachment"), dariBos)
+            pesan.optJSONArray("attachments")?.let { daftar ->
+                for (i in 0 until daftar.length()) tambahLampiran(isiKolom, daftar.optJSONObject(i), dariBos)
+            }
             tambahReaksi(isiKolom, pesan.optJSONArray("reaksi"))
+            if (!dariBos) tambahOpsiPesan(isiKolom, pesan, "grup", null)
             konten.addView(baris)
         }
+        indikatorKerjaDaftar(groupId = grupId).forEach { gelembungIndikatorKerja(it) }
         tambahKartuPersetujuan(null)
         if (lampiranMenunggu != null) {
             konten.addView(teks(
@@ -2250,6 +3731,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         paramsKepalaChat.bottomMargin = dp(16)
         kepalaChat.layoutParams = paramsKepalaChat
         konten.addView(kepalaChat)
+        konten.addView(barisTabChatAndroid())
         catatanModeLokal()
         val pesanDaftar = daftarJson(
             snap.optJSONObject("privateChats")?.optJSONArray(memberId.toString())
@@ -2281,13 +3763,20 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                 },
                 formatWaktu(pesan.optLong("ts")),
                 pesan.optString("isi"),
-                pengirim?.optString("color")
+                pengirim?.optString("color"),
+                dari == "bos"
             )
             tambahKutipan(isiKolom, pesan.optString("kutipan"))
-            tambahLampiran(isiKolom, pesan.optJSONObject("attachment"))
+            tambahLampiran(isiKolom, pesan.optJSONObject("attachment"), dari == "bos")
+            pesan.optJSONArray("attachments")?.let { daftar ->
+                for (i in 0 until daftar.length()) tambahLampiran(isiKolom, daftar.optJSONObject(i), dari == "bos")
+            }
             tambahReaksi(isiKolom, pesan.optJSONArray("reaksi"))
+            if (dari == "agent") tambahOpsiPesan(isiKolom, pesan, "pribadi", memberId)
             konten.addView(baris)
         }
+        indikatorKerjaDaftar(konteks = "pribadi", memberId = memberId)
+            .forEach { gelembungIndikatorKerja(it) }
         tambahKartuPersetujuan(memberId)
         if (lampiranMenunggu != null) {
             konten.addView(teks(
@@ -2332,7 +3821,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         val paramsBaris = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        paramsBaris.bottomMargin = dp(14)
+        paramsBaris.bottomMargin = dp(18)
         baris.layoutParams = paramsBaris
         listOf("terang" to "Terang", "gelap" to "Gelap", "sistem" to "Sistem")
             .forEachIndexed { i, (mode, label) ->
@@ -2367,9 +3856,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         judulBagian("Pembaruan")
         val k = kartu()
         k.addView(teks("Versi terpasang " + versiTerpasang(), 15f, true))
-        k.addView(teks(statusPembaruan, 13f, false, warnaRedup))
+        k.addView(jarakAtas(teks(statusPembaruan, 13f, false, warnaRedup), 12))
         val tokenAda = penyimpanan.ambilTokenGithub().isNotBlank()
-        k.addView(teks(
+        k.addView(jarakAtas(teks(
             if (tokenAda) {
                 "Token GitHub tersimpan terenkripsi di HP ini."
             } else {
@@ -2378,11 +3867,11 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                     "tersimpan terenkripsi di HP dan tidak ditampilkan lagi."
             },
             13f, false, warnaRedup
-        ))
+        ), 14))
         val kolomToken = EditText(this)
         kolomToken.hint = if (tokenAda) "Token baru untuk mengganti" else "Token GitHub"
         kolomToken.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        k.addView(kolomToken)
+        k.addView(rapikanKolomForm(kolomToken, 16))
         k.addView(barisTombol(
             tombol("Simpan token", true) {
                 val token = kolomToken.text.toString().trim()
@@ -2409,14 +3898,14 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         bar.visibility = View.GONE
         progresBar = bar
         k.addView(bar)
-        val progres = teks("", 13f, false, warnaRedup)
+        val progres = jarakAtas(teks("", 13f, false, warnaRedup), 12)
         progresTeks = progres
         k.addView(progres)
         if (berkasApkSiap != null) {
-            k.addView(teks(
+            k.addView(jarakAtas(teks(
                 "APK siap dipasang: " + berkasApkSiap!!.name,
                 13f, true, warnaHijau
-            ))
+            ), 14))
             k.addView(tombol("Pasang", true) { pasangApkSiap() })
         }
         konten.addView(k)
@@ -2534,15 +4023,15 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
     private fun bagianUnduhan() {
         judulBagian("Unduhan")
         val k = kartu()
-        k.addView(teks(
+        k.addView(jarakAtas(teks(
             "Unduh berkas dari alamat https langsung di aplikasi. Hasilnya " +
                 "tersimpan di folder unduhan KumpulMuse di HP ini.",
             13f, false, warnaRedup
-        ))
+        ), 4))
         val kolomUrl = EditText(this)
         kolomUrl.hint = "Alamat https berkas"
         kolomUrl.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        k.addView(kolomUrl)
+        k.addView(rapikanKolomForm(kolomUrl, 16))
         k.addView(tombol("Unduh berkas", true) {
             val url = kolomUrl.text.toString().trim()
             if (!url.startsWith("https://")) {
@@ -2573,10 +4062,10 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
                 })
         })
         if (berkasTerakhir != null) {
-            k.addView(teks(
+            k.addView(jarakAtas(teks(
                 "Berkas terakhir: " + berkasTerakhir!!.name,
                 13f, true, warnaTeal
-            ))
+            ), 14))
             k.addView(barisTombol(
                 tombol("Buka berkas", true) {
                     try {
@@ -2619,10 +4108,9 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
             "KumpulMuse Android bisa dipakai dengan data lokal di HP ini. " +
                 "Menghubungkan desktop bersifat opsional. Sesudah terhubung, data " +
                 "dan balasan agent datang dari desktop, dan sesi login akun Muse " +
-                "tetap di desktop. Ikon menu memakai Uicons by Flaticon, " +
-                "https://www.flaticon.com/uicons",
+                "tetap di desktop.",
             13f, false, warnaRedup
-        ), 10))
+        ), 14))
         konten.addView(tentang)
     }
 
@@ -2645,7 +4133,7 @@ class MainActivity : AppCompatActivity(), SinkronKlien.Pendengar {
         runOnUiThread {
             // Data desktop menggantikan data lokal selama terhubung.
             desktopTerhubung = true
-            snapshot = snapshotBaru
+            snapshot = DataLokal.normalisasiKategori(snapshotBaru)
             tampilkan()
         }
     }
