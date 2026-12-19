@@ -4,7 +4,7 @@
 
 KumpulMuse mengumpulkan beberapa akun Muse dan model API dalam satu aplikasi Windows dan Linux, dengan aplikasi pendamping Android. Tiap akun Muse punya ruang dan sesi login sendiri. Model API masuk lewat gateway OpenAI-compatible. Satu pesan di grup diantar ke agent yang dituju, balasannya tampil kembali dalam satu feed.
 
-![Grup Tim tema gelap](docs/images/grup-gelap-hitam-165.png)
+![Grup Tim tema gelap](docs/images/grup-tim-gelap-186.png)
 
 ## Fitur utama
 
@@ -17,13 +17,13 @@ KumpulMuse mengumpulkan beberapa akun Muse dan model API dalam satu aplikasi Win
 - Skill Markdown yang dipasang per agent. Humanizer jadi skill bawaan semua agent.
 - Sesi terjadwal, analitik dari data lokal, pencarian Ctrl K, tema Terang, Gelap, dan Sistem.
 
-![Kanban KumpulMuse](docs/images/kanban-166.png)
+![Kanban KumpulMuse](docs/images/kanban-186.png)
 
-![Beranda KumpulMuse](docs/images/beranda.png)
+![Beranda KumpulMuse](docs/images/beranda-186.png)
 
 ## Pasang
 
-Windows: unduh berkas setup `.exe` dari halaman rilis lalu jalankan. Pemasangan per pengguna tanpa hak admin, shortcut dibuat di Desktop dan Start Menu. Paket `.zip` berjalan tanpa pemasangan. SmartScreen dapat memberi peringatan karena aplikasi belum ditandatangani. Pilih More info lalu Run anyway hanya bila berkasnya dari sumber yang kamu percaya.
+Windows: unduh berkas setup `.exe` dari halaman rilis lalu jalankan. Pemasangan per pengguna tanpa hak admin, shortcut dibuat di Desktop dan Start Menu, dan aplikasi bisa dihapus dari Settings, Apps, Installed apps. Paket `.zip` berjalan tanpa pemasangan dan tidak muncul di daftar aplikasi. SmartScreen dapat memberi peringatan karena aplikasi belum ditandatangani. Pilih More info lalu Run anyway hanya bila berkasnya dari sumber yang kamu percaya.
 
 Linux AppImage:
 
@@ -55,7 +55,7 @@ Menu Plugin berisi katalog aplikasi populer dan server MCP. Tekan Hubungkan, sel
 
 Tool membaca jalan langsung. Tool pengubah data menunggu persetujuan Bos lewat kartu di chat. Pemakaian tool tercatat di log menu Plugin.
 
-![Halaman Aplikasi dan plugin MCP](docs/images/aplikasi-gelap-175.png)
+![Halaman Aplikasi dan plugin MCP](docs/images/aplikasi-gelap-186.png)
 
 ## Relay dan Google Drive
 
