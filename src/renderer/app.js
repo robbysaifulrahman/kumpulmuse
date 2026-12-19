@@ -12,8 +12,163 @@ let currentView = 'monitor'; // 'monitor' | 'beranda' | 'sesi' | 'analitik' | 'a
 let currentMemberId = null;
 let currentGroupId = null;
 let currentPrivateId = null;
-let privateBusy = false;
-let relayBusy = false;
+let filterKategoriId = null;
+/* Pengiriman paralel per agent (1.0.64): tiap agent mesin
+ * sendiri, jadi agent yang sedang menjawab tidak mengunci
+ * composer agent lain, Grup Tim, atau mention agent lain.
+ * Antrean hanya untuk agent yang sama supaya urutan
+ * pesannya terjaga. Status menunggu tampil per agent pada
+ * kartunya di Beranda dan sidebar. */
+const antreanAgent = AntreanAgent.buatAntrean();
+const statusMenungguAgent = {}; // memberId -> teks status menunggu
+/* Indikator agent sedang bekerja (1.0.65): gelembung chat
+ * pribadi dan Grup Tim, teks kecil sidebar dan Beranda,
+ * titik berdenyut, urutan sesuai mulai bekerja. Keadaan
+ * mengikuti tahap relay dan indikator halaman muse.ai. */
+const indikatorKerja = IndikatorKerja.buatPengelola();
+function segarkanStatusAgentDom(m) {
+  const utama = indikatorKerja.utama(m.id);
+  const teks = utama ? utama.teks : statusMenungguAgent[m.id];
+  document.querySelectorAll('#member-list .side-item').forEach((el) => {
+    if (Number(el.dataset.memberId) !== m.id) return;
+    let sub = el.querySelector('.status-menunggu-sidebar');
+    if (teks && !sub) {
+      sub = document.createElement('span');
+      sub.className = 'sub status-menunggu-sidebar';
+      const grow = el.querySelector('.grow');
+      if (grow) grow.appendChild(sub);
+    }
+    if (sub) {
+      sub.innerHTML = teks
+        ? '<span class="titik-berdenyut" aria-hidden="true"></span>' + esc(teks)
+        : '';
+      sub.classList.toggle('hidden', !teks);
+    }
+    const titik = el.querySelector('.akun-dot');
+    if (titik) titik.classList.toggle('bekerja', !!(utama && utama.keadaan !== 'gagal'));
+  });
+  document.querySelectorAll('#member-cards .member-card').forEach((card) => {
+    if (Number(card.dataset.memberId) !== m.id) return;
+    const status = card.querySelector('.mc-status');
+    if (status) {
+      status.innerHTML = teks
+        ? '<span class="titik-berdenyut" aria-hidden="true"></span>' + esc(teks)
+        : esc(statusKartuTeks(m));
+    }
+    const titik = card.querySelector('.akun-dot');
+    if (titik) titik.classList.toggle('bekerja', !!(utama && utama.keadaan !== 'gagal'));
+  });
+}
+function tetapkanStatusMenunggu(m, teks, konteks, groupId) {
+  if (!m) return;
+  if (konteks) {
+    if (teks) {
+      indikatorKerja.tetapkan({
+        konteks, groupId: groupId == null ? null : groupId,
+        memberId: m.id, nama: m.name,
+        keadaan: IndikatorKerja.keadaanDariStatus(teks) || 'bekerja',
+        teks
+      });
+    } else {
+      const kini = indikatorKerja.daftar({ konteks, memberId: m.id })[0];
+      if (!kini || kini.keadaan !== 'gagal') indikatorKerja.hapus(konteks, m.id);
+    }
+  }
+  const utama = indikatorKerja.utama(m.id);
+  if (utama) statusMenungguAgent[m.id] = utama.teks;
+  else if (teks && !konteks) statusMenungguAgent[m.id] = teks;
+  else delete statusMenungguAgent[m.id];
+  segarkanStatusAgentDom(m);
+  if (konteks) jadwalKirimSnapshot();
+  segarkanTombolKirim();
+}
+/* Batas waktu habis: indikator berubah jadi pesan gagal
+ * yang jelas di chat yang sama, lalu dibersihkan sesudah
+ * 30 detik. Catatan sistem di riwayat tetap jadi rujukan. */
+function tandaiIndikatorGagal(m, konteks, groupId, pesan) {
+  if (!m) return;
+  indikatorKerja.gagal({
+    konteks, groupId: groupId == null ? null : groupId,
+    memberId: m.id, nama: m.name, teks: pesan
+  });
+  const utama = indikatorKerja.utama(m.id);
+  if (utama) statusMenungguAgent[m.id] = utama.teks;
+  segarkanStatusAgentDom(m);
+  if (konteks === 'pribadi' && currentPrivateId === m.id) renderPribadiFeed();
+  if (groupId != null && currentView === 'grup' && currentGroupId === groupId) renderGroupFeed();
+  jadwalKirimSnapshot();
+  setTimeout(() => {
+    const kini = indikatorKerja.daftar({ konteks, memberId: m.id })[0];
+    if (!kini || kini.keadaan !== 'gagal') return;
+    indikatorKerja.hapus(konteks, m.id);
+    const berikut = indikatorKerja.utama(m.id);
+    if (berikut) statusMenungguAgent[m.id] = berikut.teks;
+    else delete statusMenungguAgent[m.id];
+    segarkanStatusAgentDom(m);
+    if (konteks === 'pribadi' && currentPrivateId === m.id) renderPribadiFeed();
+    if (groupId != null && currentView === 'grup' && currentGroupId === groupId) renderGroupFeed();
+    jadwalKirimSnapshot();
+  }, 30000);
+}
+function indikatorKerjaHtml(m, entri) {
+  const gagal = entri.keadaan === 'gagal';
+  return '<div class="msg-card live indikator-kerja' + (gagal ? ' gagal' : '') +
+    '" data-indikator-agent="' + m.id + '" data-keadaan="' + esc(entri.keadaan) +
+    '" style="--warna-agent:' + warnaAgent(m) + '" role="status" aria-live="polite">' +
+    '<div class="msg-head"><span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+    '<span class="msg-who"><span class="msg-name">' + esc(m.name) + '</span>' +
+    '<span class="msg-role">' + esc(m.role) + '</span></span>' +
+    (gagal ? '<span class="indikator-gagal-tanda">Gagal</span>' : '<span class="live-dot">●</span>') +
+    '</div><div class="indikator-isi">' +
+    (gagal ? '' : '<span class="tiga-titik" aria-hidden="true"><i></i><i></i><i></i></span>') +
+    '<span class="live-text">' + esc(entri.teks) + '</span></div></div>';
+}
+/* Jalankan satu tugas kirim untuk satu agent lewat
+ * antreannya. Mengembalikan promise hasil, atau null bila
+ * pesan yang sama sedang antre atau berjalan untuk agent
+ * itu. Agent lain tidak terpengaruh sama sekali. */
+function jalanPerAgent(m, labelStatus, tugas, sidik) {
+  return antreanAgent.jalan(m.id, tugas, {
+    sidik: sidik || '',
+    onAntre: () => tetapkanStatusMenunggu(m, 'Menunggu giliran ' + m.name + '…'),
+    onMulai: () => tetapkanStatusMenunggu(m, labelStatus),
+    onSelesai: (sisa) => {
+      if (!sisa) {
+        indikatorKerja.hapusAgent(m.id, true);
+        tetapkanStatusMenunggu(m, null);
+        jadwalKirimSnapshot();
+      }
+    }
+  });
+}
+/* Tombol Kirim hanya mati bila kolom kosong tanpa lampiran,
+ * atau pesan yang sama persis sedang dikirim ke agent
+ * tujuan yang sama. Agent lain yang sedang menjawab tidak
+ * mematikan tombol ini. */
+function segarkanTombolKirim() {
+  if (!state) return;
+  const btnPribadi = document.getElementById('btn-pribadi-kirim');
+  const inputPribadi = document.getElementById('pribadi-input');
+  if (btnPribadi && inputPribadi) {
+    const teks = inputPribadi.value.trim();
+    btnPribadi.disabled = (!teks && !stagedPribadiAttachment) ||
+      (currentPrivateId != null && antreanAgent.sidikSama(currentPrivateId, 'pribadi:' + teks));
+  }
+  const btnGrup = document.getElementById('btn-kirim');
+  const inputGrup = document.getElementById('composer-input');
+  if (btnGrup && inputGrup && currentGroupId != null) {
+    const g = groupById(currentGroupId);
+    if (g && !hubModeAktif(g)) {
+      const teks = inputGrup.value.trim();
+      const sasaran = teks
+        ? parseMentionTargets(teks, g.memberIds.map(memberById).filter(Boolean))
+        : [];
+      btnGrup.disabled = (!teks && !stagedAttachment) ||
+        (sasaran.length > 0 && sasaran.every((m) =>
+          antreanAgent.sidikSama(m.id, 'grup:' + g.id + ':' + teks)));
+    }
+  }
+}
 const webviews = {}; // memberId -> elemen <webview>
 /* Hasil uji diri keterbacaan per anggota (1.0.8; 'satu' ditambah
  * 1.0.9): 'ok' | 'satu' | 'gagal' | 'cek'. */
@@ -27,6 +182,48 @@ const liveStatus = {};
 const webviewWraps = {}; // memberId -> pembungkus ubin webview + kartu status
 const antreMuatAkun = AkunMuat.buatAntreanMuat({ jeda: AkunMuat.JEDA_ANTAR_AKUN_MS });
 const timerMuatUlangAkun = {}; // memberId -> timer percobaan ulang jaringan
+/* Panel ruang akun (1.0.61): tersembunyi secara bawaan, area
+ * chat memakai lebar penuh. Panel terbuka hanya saat Bos
+ * menekan Buka ruang akun, satu akun dengan tombol Tutup.
+ * Webview tetap hidup di latar untuk relay walau panel
+ * tertutup. Pengaturan bisa memilih panel selalu tampil. */
+let panelAkunTerbukaId = null;
+function panelAkunSelalu() {
+  return !!(state && state.settings && state.settings.panelAkunSelalu === true);
+}
+function segarkanPanelAkun() {
+  if (!state) return;
+  const diChat = currentView === 'grup' || currentView === 'pribadi';
+  const tampil = diChat && (panelAkunSelalu() || panelAkunTerbukaId != null);
+  document.body.classList.toggle('panel-agen', tampil);
+  document.body.classList.toggle('panel-satu', tampil && !panelAkunSelalu() && panelAkunTerbukaId != null);
+  const kepala = document.getElementById('panel-akun-kepala');
+  if (kepala) {
+    const m = panelAkunTerbukaId != null ? memberById(panelAkunTerbukaId) : null;
+    kepala.classList.toggle('hidden', !(tampil && m));
+    const nama = document.getElementById('panel-akun-nama');
+    if (nama && m) nama.textContent = 'Ruang akun ' + m.name;
+  }
+  Object.entries(webviewWraps).forEach(([mid, wrap]) => {
+    wrap.classList.toggle('panel-aktif', Number(mid) === panelAkunTerbukaId);
+  });
+}
+function bukaPanelAkun(id) {
+  const m = memberById(id);
+  if (!m || isApiMember(m)) return;
+  panelAkunTerbukaId = m.id;
+  currentMemberId = m.id;
+  ensureWebview(m);
+  Object.entries(webviews).forEach(([mid, wv]) => {
+    wv.classList.toggle('active', Number(mid) === m.id);
+    if (webviewWraps[mid]) webviewWraps[mid].classList.toggle('active', Number(mid) === m.id);
+  });
+  segarkanPanelAkun();
+}
+function tutupPanelAkun() {
+  panelAkunTerbukaId = null;
+  segarkanPanelAkun();
+}
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -162,8 +359,61 @@ function isCalibrated(memberId) {
  * ruang akun dibuka otomatis dan errornya manusiawi menyebut
  * langkahnya.
  */
+/* Bangunkan panel akun (1.0.74): panel tersembunyi terparkir
+ * di luar layar dengan visibility hidden, halaman Muse di
+ * dalamnya bisa berhenti menggambar sehingga composer tidak
+ * pernah muncul dan kirim grup gagal serentak ke semua akun.
+ * Selama relay menyiapkan dan mengantar, panel dibuat terlihat
+ * nyaris transparan di tepi kanan supaya Chromium menggambar
+ * halamannya. Kelas dilepas sendiri sesudah dua menit. */
+const timerBangunPanel = {};
+function catatRelay(m, tahap, rincian) {
+  if (!window.api || !window.api.catatLogRelay) return;
+  const ls = m ? liveStatus[m.id] : null;
+  window.api.catatLogRelay(
+    'agent=' + (m ? m.name : '-') + ' tahap=' + tahap +
+    ' fase=' + ((ls && ls.fase) || '-') +
+    ' panel=' + (panelAkunTerbukaId != null ? 'terbuka' : 'tersembunyi') +
+    ' kalibrasi=' + (m && isCalibrated(m.id) ? 'ada' : 'belum') +
+    (rincian ? ' ' + String(rincian).slice(0, 240) : ''));
+}
+function bangunkanPanelAkun(m) {
+  const panel = document.getElementById('view-akun');
+  if (!panel) return;
+  panel.classList.add('relay-bangun');
+  clearTimeout(timerBangunPanel.panel);
+  timerBangunPanel.panel = setTimeout(() => {
+    panel.classList.remove('relay-bangun');
+  }, 120000);
+  const wrap = m ? webviewWraps[m.id] : null;
+  if (wrap) {
+    wrap.classList.add('relay-bangun-agent');
+    clearTimeout(timerBangunPanel[m.id]);
+    timerBangunPanel[m.id] = setTimeout(() => {
+      wrap.classList.remove('relay-bangun-agent');
+    }, 120000);
+  }
+}
+/* Giliran bangun (1.0.74): webview enam agent yang dibangunkan
+ * bersamaan berebut gambar dan composer sama sama tidak
+ * muncul. Tiap agent mengambil giliran bangun sebentar,
+ * sesudah itu pemanasan dan antar jalan paralel per agent
+ * lewat antrean agent yang sudah ada. */
+let rantaiBangun = Promise.resolve();
+function giliranBangun(m, wv) {
+  const tugas = rantaiBangun.catch(() => {}).then(async () => {
+    bangunkanPanelAkun(m);
+    catatRelay(m, 'bangun');
+    await Relay.bangunkan(wv);
+    await new Promise((r) => setTimeout(r, 450));
+  });
+  rantaiBangun = tugas.catch(() => {});
+  return tugas;
+}
 async function siapkanRelay(m, kabar) {
   const wv = ensureWebview(m);
+  catatRelay(m, 'siapkan-mulai');
+  await giliranBangun(m, wv);
   const beri = typeof kabar === 'function' ? kabar : () => {};
   const keadaanAwal = liveStatus[m.id];
   if (keadaanAwal && keadaanAwal.fase === 'gangguan') {
@@ -185,12 +435,12 @@ async function siapkanRelay(m, kabar) {
   let calib = calibOf(m.id);
   if (Relay.calibSiap(calib)) {
     beri('Menyiapkan sesi ' + m.name + '.');
-    if (await Relay.warmUp(wv, calib, { timeout: 12000, tanpaMuatUlang: !!(liveStatus[m.id] && liveStatus[m.id].fase === 'terhubung') })) return { wv, calib };
+    if (await Relay.warmUp(wv, calib, { timeout: 8000 })) { catatRelay(m, 'siapkan-siap', 'jalur=pemanasan'); return { wv, calib }; }
     beri('Kolom chat ' + m.name + ' belum ketemu, mencari ulang di halaman Muse.');
   } else {
     beri('Mencari kolom chat Muse ' + m.name + '.');
   }
-  const temu = await Relay.temukanKalibrasi(wv, { timeout: 20000 });
+  const temu = await Relay.temukanKalibrasi(wv, { timeout: 30000, onStatus: beri });
   if (temu) {
     if (calib && calib.fingerprint) {
       temu.fingerprint = calib.fingerprint;
@@ -198,12 +448,16 @@ async function siapkanRelay(m, kabar) {
     }
     state.calibrations[String(m.id)] = temu;
     calib = temu;
+    catatRelay(m, 'siapkan-siap', 'jalur=cari-composer');
     save();
     renderGroupComposerState();
     updateAkunStatus();
     renderSidebar();
     return { wv, calib };
   }
+  catatRelay(m, 'siapkan-gagal',
+    'login=' + !!(Relay._terakhirTemukan && Relay._terakhirTemukan.login) +
+    ' diMuse=' + !!(Relay._terakhirTemukan && Relay._terakhirTemukan.onMuse));
   openMember(m.id);
   if (Relay._terakhirTemukan && Relay._terakhirTemukan.login) {
     throw new Error(m.name + ' belum login di muse.ai. Ruang akunnya sudah kubuka, login dulu di sana sampai halaman chat Muse tampil, lalu kirim lagi.');
@@ -243,11 +497,25 @@ function statusRelayTeks(m) {
   if (lsLogin && (lsLogin.fase === 'antre' || lsLogin.fase === 'memuat')) return 'Memuat akun ' + m.name + ' secara berurutan.';
   if (lsLogin && lsLogin.fase === 'belum-login') return 'Belum login di muse.ai. Buka ruang akunnya dan login dulu.';
   if (lsLogin && lsLogin.fase === 'terhubung' && !isCalibrated(m.id)) return 'Terhubung. Kolom chat dicari otomatis saat pesan pertama dikirim.';
-  if (lsLogin && lsLogin.muat && !lsLogin.login) return 'Belum login di muse.ai. Buka ruang akunnya dan login dulu.';
+  if (lsLogin && lsLogin.muat && !lsLogin.login) return 'Memeriksa status akun ' + m.name + '.';
   if (!isCalibrated(m.id)) return 'Kolom chat dicari otomatis saat pesan pertama dikirim';
   const fp = sidikJariCalib(calibOf(m.id));
   if (fp) return 'Relay dikonfigurasi · Chat terkunci (sidik jari)';
   return 'Relay dikonfigurasi · sidik jari belum ada — tertangkap otomatis saat chat relay-nya terbuka di ruang akunnya (relay tetap mengantar)';
+}
+/* Status kartu Beranda satu baris (1.0.61). Teks panjang
+ * statusRelayTeks tetap tersedia sebagai title. */
+function statusKartuTeks(m) {
+  if (statusMenungguAgent[m.id]) return statusMenungguAgent[m.id];
+  if (isApiMember(m)) return statusRelayTeks(m);
+  const ls = liveStatus[m.id];
+  if (!ls) return 'Belum termuat';
+  if (ls.fase === 'gangguan') return 'Gangguan jaringan';
+  if (ls.fase === 'antre' || ls.fase === 'memuat') return 'Memuat akun';
+  if (ls.fase === 'memeriksa') return 'Memeriksa akun';
+  if (ls.fase === 'belum-login') return 'Belum login di muse.ai';
+  if (ls.fase === 'terhubung' || ls.terbuktiBalas) return 'Terhubung';
+  return 'Memeriksa akun';
 }
 function fmtTime(ts) {
   const d = new Date(ts);
@@ -257,20 +525,316 @@ function save() { window.api.saveData(state); jadwalKirimSnapshot(); }
 function esc(text) {
   return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
-function nextId(items) { return items.reduce((max, x) => Math.max(max, x.id || 0), 0) + 1; }
+function nextId(items) { return items.reduce((max, x) => Math.max(max, Number(x.id) || 0), 0) + 1; }
 function addMessageToState(msg) {
   const full = Object.assign({ verified: false, round: 1, ts: Date.now() }, msg, { id: nextId(state.messages) });
+  /* Pilihan opsi balasan agent (1.0.82): blok Pilihan diurai
+   * jadi tombol di bawah pesan, daftar mentahnya hilang dari
+   * teks. Berlaku akun Muse dan Provider API sama sama. */
+  if (full.senderType === 'member' && typeof OpsiPesan !== 'undefined' && full.body) {
+    const urai = OpsiPesan.urai(full.body);
+    if (urai.opsi.length) {
+      full.body = urai.teks;
+      full.opsi = urai.opsi;
+      delete full.opsiTerpilih;
+    }
+  }
+  /* Sidik jari pesan (1.0.65): balasan agent yang sama pada
+   * grup dan ronde yang sama hanya masuk satu kali. Salinan
+   * lama dikembalikan supaya pemanggil tetap aman. */
+  if (full.senderType === 'member' && typeof SidikPesan !== 'undefined') {
+    full.sidik = SidikPesan.sidik(full);
+    const dobel = SidikPesan.cariDobel(state.messages, full);
+    if (dobel) return Object.assign({}, dobel, { dobel: true });
+  }
   state.messages.push(full);
+  if (full.senderType === 'member' && typeof DiscordKumpul !== 'undefined' && typeof catatPesanMasukDiscord === 'function') {
+    const mDari = memberById(full.memberId);
+    catatPesanMasukDiscord(
+      DiscordKumpul.kunciChat('grup', full.groupId),
+      mDari ? mDari.name : 'Agent', full.body, full.id,
+      currentView === 'grup' && currentGroupId === full.groupId);
+  }
+  if (full.senderType === 'member' && full.memberId != null && full.body) {
+    prosesBalasanAgent(full.memberId, full.body, true, full.groupId);
+  }
   return full;
+}
+
+/* ================= Filter kategori agent (1.0.64) =================
+ * Kategori adalah label bebas yang bisa ditambah, diganti
+ * nama, dan dihapus. Satu agent bisa masuk beberapa kategori.
+ * Filter hanya mengatur daftar yang tampil di Beranda,
+ * sidebar, dan kepala Grup Tim. Anggota grup dan tujuan kirim
+ * pesan tidak berubah. */
+function kategoriDaftar() {
+  return state && Array.isArray(state.categories) ? state.categories : [];
+}
+function kategoriAktif() {
+  return filterKategoriId == null
+    ? null
+    : AgentKumpul.kategoriById(state, filterKategoriId);
+}
+function agentLolosFilter(m) {
+  return AgentKumpul.agentDalamKategori(m, filterKategoriId);
+}
+function agentTampilFilter(members) {
+  return AgentKumpul.saringAgentKategori(members || state.members, filterKategoriId);
+}
+function providerLolosFilter(p) {
+  if (filterKategoriId == null) return true;
+  const anggota = anggotaDariProvider(p);
+  return !!(anggota && agentLolosFilter(anggota));
+}
+function namaKategoriAgent(m) {
+  return AgentKumpul.kategoriAgent(state, m).map((k) => k.name);
+}
+function chipKategoriAgentHtml(m) {
+  const nama = namaKategoriAgent(m);
+  if (!nama.length) return '';
+  return '<span class="kategori-chip-row">' + nama.map((x) =>
+    '<span class="kategori-chip">' + esc(x) + '</span>').join('') + '</span>';
+}
+function renderFilterKategori() {
+  if (!state) return;
+  if (filterKategoriId != null && !kategoriAktif()) filterKategoriId = null;
+  const jumlah = AgentKumpul.jumlahAgentPerKategori(state);
+  const pil = document.getElementById('filter-kategori-pil');
+  if (pil) {
+    pil.innerHTML =
+      '<button type="button" class="filter-pil' + (filterKategoriId == null ? ' active' : '') +
+      '" data-filter-kategori="">Semua <span>' + state.members.length + '</span></button>' +
+      kategoriDaftar().map((k) =>
+        '<button type="button" class="filter-pil' + (filterKategoriId === k.id ? ' active' : '') +
+        '" data-filter-kategori="' + k.id + '">' + esc(k.name) +
+        ' <span>' + (jumlah[k.id] || 0) + '</span></button>').join('');
+    pil.querySelectorAll('[data-filter-kategori]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const nilai = el.dataset.filterKategori;
+        terapkanFilterKategori(nilai ? Number(nilai) : null);
+      });
+    });
+  }
+  const opsi = '<option value="">Semua kategori (' + state.members.length + ')</option>' +
+    kategoriDaftar().map((k) =>
+      '<option value="' + k.id + '">' + esc(k.name) + ' (' + (jumlah[k.id] || 0) + ')</option>').join('');
+  ['sidebar-filter-kategori', 'filter-grup-kategori'].forEach((id) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    select.innerHTML = opsi;
+    select.value = filterKategoriId == null ? '' : String(filterKategoriId);
+  });
+}
+function terapkanFilterKategori(id) {
+  filterKategoriId = id == null || id === '' ? null : Number(id);
+  if (filterKategoriId != null && !kategoriAktif()) filterKategoriId = null;
+  renderFilterKategori();
+  renderSidebar();
+  renderHome();
+  if (currentView === 'grup' && currentGroupId != null) {
+    segarkanAnggotaGrupTampil(groupById(currentGroupId));
+  }
+}
+function segarkanAnggotaGrupTampil(g) {
+  if (!g) return;
+  const semua = g.memberIds.map(memberById).filter(Boolean);
+  const tampil = agentTampilFilter(semua);
+  const kategori = kategoriAktif();
+  $('#grup-meta').textContent = kategori
+    ? tampil.length + ' dari ' + semua.length + ' anggota tampil · ' + kategori.name
+    : semua.length + ' anggota';
+  const stack = $('#grup-avatars');
+  stack.innerHTML = '';
+  tampil.forEach((m) => {
+    const a = document.createElement('span');
+    a.className = 'avatar';
+    setAvatarEl(a, m);
+    a.title = m.name + ': ' + m.role;
+    stack.appendChild(a);
+  });
+  const wadah = document.getElementById('grup-anggota-tampil');
+  if (wadah) {
+    const panelTampil = dState().panelAnggota && window.innerWidth > 1100;
+    wadah.classList.toggle('hidden', panelTampil);
+    wadah.innerHTML = panelTampil ? '' : tampil.length
+      ? tampil.map((m) =>
+        '<span class="grup-anggota-chip"><span class="avatar small" style="' + avatarStyle(m) + '">' +
+        avatarInner(m) + '</span><span><b>' + esc(m.name) + '</b><small>' + esc(m.role) +
+        (namaKategoriAgent(m).length ? ' · ' + esc(namaKategoriAgent(m).join(', ')) : '') +
+        '</small></span></span>').join('')
+      : '<span class="empty-note">Tidak ada anggota grup pada kategori ' +
+        esc(kategori ? kategori.name : '') + '.</span>';
+  }
+  renderFilterKategori();
+}
+
+/* Pemilih kategori pada form Tambah agent, Atur agent, dan
+ * Provider API. Kategori baru ditulis di kolom bawah lalu
+ * ditekan Tambah kategori. Nama baru ikut tersimpan saat form
+ * utama disimpan, jadi membatalkan form tidak meninggalkan
+ * kategori kosong. */
+function pemilihKategoriHtml(member, pilihanAwal) {
+  const awal = pilihanAwal || {};
+  const ids = new Set((awal.categoryIds || (member && member.categoryIds) || []).map(Number));
+  const namaBaru = Array.isArray(awal.kategoriBaru) ? awal.kategoriBaru : [];
+  const centang = kategoriDaftar().map((k) =>
+    '<label class="check kategori-check"><input type="checkbox" class="f-kategori-pilih" value="' +
+    k.id + '"' + (ids.has(k.id) ? ' checked' : '') + '> <span>' + esc(k.name) + '</span></label>').join('');
+  const centangBaru = namaBaru.map((nama) =>
+    '<label class="check kategori-check"><input type="checkbox" class="f-kategori-baru-pilih" value="' +
+    esc(nama) + '" checked> <span>' + esc(nama) + ' <small>baru</small></span></label>').join('');
+  return '<div class="kategori-picker" data-kategori-picker>' +
+    '<span class="kategori-picker-label">Kategori agent</span>' +
+    '<p>Centang satu atau beberapa kategori. Kategori dipakai untuk menyaring Beranda, sidebar, dan anggota Grup Tim yang tampil.</p>' +
+    '<div class="kategori-check-list" data-kategori-list>' +
+    (centang || centangBaru ? centang + centangBaru : '<span class="empty-note">Belum ada kategori.</span>') +
+    '</div>' +
+    '<div class="kategori-baru-row">' +
+    '<input type="text" data-kategori-baru-input maxlength="' + AgentKumpul.KATEGORI_NAMA_MAKS +
+    '" placeholder="Nama kategori baru, mis. Media">' +
+    '<button type="button" class="btn ghost small" data-kategori-baru-tambah>Tambah kategori</button></div>' +
+    '<p class="test-status" data-kategori-status></p></div>';
+}
+function ikatPemilihKategori() {
+  const picker = document.querySelector('#modal-fields [data-kategori-picker]');
+  if (!picker) return;
+  const input = picker.querySelector('[data-kategori-baru-input]');
+  const tombol = picker.querySelector('[data-kategori-baru-tambah]');
+  const daftar = picker.querySelector('[data-kategori-list]');
+  const status = picker.querySelector('[data-kategori-status]');
+  const tambah = () => {
+    const nama = input.value.trim();
+    if (!nama) {
+      status.textContent = 'Tulis nama kategori dulu.';
+      input.focus();
+      return;
+    }
+    const kunci = nama.toLocaleLowerCase('id-ID');
+    const sudahAda = kategoriDaftar().some(
+      (k) => k.name.toLocaleLowerCase('id-ID') === kunci);
+    const sudahDitulis = Array.from(picker.querySelectorAll('.f-kategori-baru-pilih'))
+      .some((el) => el.value.toLocaleLowerCase('id-ID') === kunci);
+    if (sudahAda || sudahDitulis) {
+      status.textContent = 'Kategori "' + nama + '" sudah ada. Centang kategori itu di daftar.';
+      return;
+    }
+    if (kategoriDaftar().length +
+        picker.querySelectorAll('.f-kategori-baru-pilih').length >= AgentKumpul.KATEGORI_MAKS) {
+      status.textContent = 'Kategori sudah penuh, ' + AgentKumpul.KATEGORI_MAKS +
+        ' dari ' + AgentKumpul.KATEGORI_MAKS + '.';
+      return;
+    }
+    const kosong = daftar.querySelector('.empty-note');
+    if (kosong) kosong.remove();
+    const label = document.createElement('label');
+    label.className = 'check kategori-check';
+    label.innerHTML = '<input type="checkbox" class="f-kategori-baru-pilih" checked> <span></span>';
+    const kotak = label.querySelector('input');
+    kotak.value = nama;
+    label.querySelector('span').innerHTML = esc(nama) + ' <small>baru</small>';
+    daftar.appendChild(label);
+    input.value = '';
+    status.textContent = 'Kategori ' + nama + ' siap disimpan bersama agent ini.';
+    input.focus();
+  };
+  tombol.addEventListener('click', tambah);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    tambah();
+  });
+}
+function ambilPilihanKategori() {
+  const picker = document.querySelector('#modal-fields [data-kategori-picker]');
+  if (!picker) return { categoryIds: [], kategoriBaru: [] };
+  return {
+    categoryIds: Array.from(picker.querySelectorAll('.f-kategori-pilih:checked'))
+      .map((el) => Number(el.value)),
+    kategoriBaru: Array.from(picker.querySelectorAll('.f-kategori-baru-pilih:checked'))
+      .map((el) => el.value)
+  };
+}
+function promptKelolaKategori(pesan) {
+  const jumlah = AgentKumpul.jumlahAgentPerKategori(state);
+  const baris = kategoriDaftar().map((k) =>
+    '<div class="kategori-kelola-baris" data-kategori-baris="' + k.id + '">' +
+    '<input type="text" data-kategori-nama value="' + esc(k.name) + '" maxlength="' +
+    AgentKumpul.KATEGORI_NAMA_MAKS + '" aria-label="Nama kategori ' + esc(k.name) + '">' +
+    '<span class="kategori-jumlah">' + (jumlah[k.id] || 0) + ' agent</span>' +
+    '<button type="button" class="btn ghost small" data-kategori-simpan>Simpan nama</button>' +
+    '<button type="button" class="btn ghost small kategori-hapus" data-kategori-hapus>Hapus</button></div>').join('');
+  openModal('Atur kategori agent',
+    (pesan ? '<p><b>' + esc(pesan) + '</b></p>' : '') +
+    '<p>Kategori bisa ditambah, diganti nama, dan dihapus. Menghapus kategori hanya melepas label dari agent, agentnya tetap ada.</p>' +
+    '<div class="kategori-kelola-list">' +
+    (baris || '<p class="empty-note">Belum ada kategori.</p>') + '</div>' +
+    '<div class="kategori-baru-row kategori-kelola-tambah">' +
+    '<input type="text" id="f-kategori-tambah-nama" maxlength="' + AgentKumpul.KATEGORI_NAMA_MAKS +
+    '" placeholder="Nama kategori baru, mis. Digital Marketing">' +
+    '<button type="button" class="btn primary small" id="f-kategori-tambah">Tambah kategori</button></div>',
+    'Tutup', () => {});
+  const segarkanSesudahUbah = (teks) => {
+    save();
+    renderFilterKategori();
+    renderSidebar();
+    renderHome();
+    if (currentView === 'grup' && currentGroupId != null) {
+      segarkanAnggotaGrupTampil(groupById(currentGroupId));
+    }
+    setTimeout(() => promptKelolaKategori(teks), 0);
+  };
+  document.querySelectorAll('#modal-fields [data-kategori-baris]').forEach((barisEl) => {
+    const id = Number(barisEl.dataset.kategoriBaris);
+    const input = barisEl.querySelector('[data-kategori-nama]');
+    barisEl.querySelector('[data-kategori-simpan]').addEventListener('click', () => {
+      const hasil = AgentKumpul.ubahKategori(state, id, input.value);
+      if (!hasil.ok) {
+        promptKelolaKategori(hasil.galat);
+        return;
+      }
+      segarkanSesudahUbah('Nama kategori menjadi ' + hasil.kategori.name + '.');
+    });
+    barisEl.querySelector('[data-kategori-hapus]').addEventListener('click', () => {
+      const kategori = AgentKumpul.kategoriById(state, id);
+      if (!kategori) return;
+      openModal('Hapus kategori',
+        '<p>Hapus kategori <b>' + esc(kategori.name) + '</b>? Label ini lepas dari ' +
+        (jumlah[id] || 0) + ' agent. Agent, grup, dan riwayatnya tetap ada.</p>',
+        'Hapus kategori', () => {
+          const hasil = AgentKumpul.hapusKategori(state, id);
+          if (!hasil.ok) {
+            setTimeout(() => promptKelolaKategori(hasil.galat), 0);
+            return;
+          }
+          if (filterKategoriId === id) filterKategoriId = null;
+          segarkanSesudahUbah('Kategori ' + kategori.name + ' dihapus. Agentnya tetap ada.');
+        });
+    });
+  });
+  const inputTambah = document.getElementById('f-kategori-tambah-nama');
+  const tambah = () => {
+    const hasil = AgentKumpul.tambahKategori(state, inputTambah.value);
+    if (!hasil.ok) {
+      promptKelolaKategori(hasil.galat);
+      return;
+    }
+    segarkanSesudahUbah('Kategori ' + hasil.kategori.name + ' ditambah.');
+  };
+  document.getElementById('f-kategori-tambah').addEventListener('click', tambah);
+  inputTambah.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    tambah();
+  });
 }
 
 /* ================= Navigasi ================= */
 function showView(name) {
   currentView = name;
-  const pribadiMember = name === 'pribadi' ? memberById(currentPrivateId) : null;
-  document.body.classList.toggle('panel-agen', name === 'grup' || !!(pribadiMember && !isApiMember(pribadiMember)));
+  segarkanPanelAkun();
   $('#view-monitor').classList.toggle('hidden', name !== 'monitor');
   $('#view-beranda').classList.toggle('hidden', name !== 'beranda');
+  $('#view-kanban').classList.toggle('hidden', name !== 'kanban');
   $('#view-sesi').classList.toggle('hidden', name !== 'sesi');
   $('#view-analitik').classList.toggle('hidden', name !== 'analitik');
   $('#view-akun').classList.toggle('hidden', name !== 'akun');
@@ -278,11 +842,11 @@ function showView(name) {
   $('#view-grup').classList.toggle('hidden', name !== 'grup');
   $('#view-provider').classList.toggle('hidden', name !== 'provider');
   $('#view-skill').classList.toggle('hidden', name !== 'skill');
+  $('#view-plugin').classList.toggle('hidden', name !== 'plugin');
   $('#view-pengaturan').classList.toggle('hidden', name !== 'pengaturan');
   document.querySelectorAll('[data-nav]').forEach((el) => {
     el.classList.toggle('active', el.dataset.nav === name);
   });
-  $('#btn-settings').classList.toggle('active', name === 'pengaturan');
   document.querySelectorAll('#member-list .side-item').forEach((el) => {
     el.classList.toggle('active', (name === 'akun' && Number(el.dataset.memberId) === currentMemberId) || (name === 'pribadi' && Number(el.dataset.memberId) === currentPrivateId));
   });
@@ -291,19 +855,275 @@ function showView(name) {
   });
 }
 
+/* ================= Kuota token per agent (1.0.61) =================
+ * Angka dibaca dari sesi muse.ai agent itu sendiri lewat
+ * Server Action fetchSubscriptionAction. Cadangannya halaman
+ * Settings, General, Usage di webview tersembunyi terpisah
+ * dengan partisi akun yang sama. Halaman chat relay tidak
+ * berpindah. Kuota tersimpan lokal per agent dengan waktu
+ * sync. Halaman tanpa kuota tidak mengarang angka. */
+const kuotaBerjalan = {};
+const kuotaTimer = {};
+const kuotaStatus = {}; // memberId -> { keadaan, pesan, syncAt }
+function kuotaAgent(m) {
+  if (!m || !state || !state.kuota) return null;
+  return KuotaToken.normalisasiKuota(state.kuota[String(m.id)]);
+}
+function barKuotaHtml(label, bagian, keterangan) {
+  if (!bagian) return '';
+  const persen = KuotaToken.formatPersenKuota(bagian.persen);
+  return '<span class="kuota-baris"><span class="kuota-label">' + esc(label) + '</span>' +
+    '<span class="kuota-persen">' + esc(persen) + ' used</span>' +
+    (keterangan ? '<span class="kuota-ket">' + esc(keterangan) + '</span>' : '') + '</span>' +
+    '<span class="kuota-rel"><span class="kuota-isi ' + KuotaToken.warnaBarKuota(bagian.persen) +
+    '" style="width:' + Math.max(2, Math.min(100, bagian.persen)) + '%"></span></span>';
+}
+function aksiKuotaHtml(m, status) {
+  const membaca = status && status.keadaan === 'membaca';
+  return '<span class="kuota-aksi">' +
+    '<span class="kuota-segar" data-kuota-segar="' + m.id + '">' +
+    (membaca ? 'Membaca kuota...' : 'Perbarui kuota') + '</span>' +
+    '<span class="kuota-segar" data-kuota-buka="' + m.id + '">Buka halaman kuota</span></span>';
+}
+function blokKuotaHtml(m) {
+  if (isApiMember(m)) {
+    return '<span class="kuota-blok"><span class="kuota-kepala">' +
+      '<span class="kuota-judul">Kuota Token</span>' +
+      '<span class="kuota-paket">Provider API</span></span>' +
+      '<span class="kuota-ket">Pemakaian mengikuti provider.</span></span>';
+  }
+  const kuota = kuotaAgent(m);
+  const status = kuotaStatus[m.id] || null;
+  const statusHtml = status && status.pesan
+    ? '<span class="kuota-ket kuota-status-' + esc(status.keadaan) + '">' + esc(status.pesan) + '</span>'
+    : '';
+  if (!kuota) {
+    return '<span class="kuota-blok"><span class="kuota-kepala">' +
+      '<span class="kuota-judul">Kuota Token</span></span>' +
+      '<span class="kuota-ket">Kuota belum terbaca.</span>' + statusHtml +
+      aksiKuotaHtml(m, status) + '</span>';
+  }
+  const sync = KuotaToken.formatSyncKuota(kuota.syncAt);
+  return '<span class="kuota-blok"><span class="kuota-kepala">' +
+    '<span class="kuota-judul">Kuota Token</span>' +
+    (kuota.paket ? '<span class="kuota-paket">' + esc(kuota.paket) + '</span>' : '') +
+    (sync ? '<span class="kuota-sync">Sync ' + esc(sync) + '</span>' : '') + '</span>' +
+    barKuotaHtml('Weekly', kuota.weekly,
+      kuota.weekly && kuota.weekly.reset ? 'Reset ' + kuota.weekly.reset : '') +
+    barKuotaHtml('Additional • Permanen', kuota.additional,
+      kuota.additional && kuota.additional.sisa ? 'sisa ' + kuota.additional.sisa : '') +
+    statusHtml + aksiKuotaHtml(m, status) + '</span>';
+}
+function catatLogKuota(m, hasil, tahap) {
+  try {
+    if (!window.api || !window.api.catatLogKuota) return;
+    const isi = [
+      'agent=' + String(m && m.name || '').slice(0, 60),
+      'tahap=' + tahap,
+      'sumber=' + String(hasil && hasil.sumber || ''),
+      'jalur=' + String(hasil && hasil.jalur || ''),
+      'status=' + String(hasil && hasil.status || 0),
+      'sebab=' + String(hasil && hasil.sebab || ''),
+      'langkah=' + (hasil && hasil.langkah ? hasil.langkah.join(', ') : ''),
+      'cuplikan:\n' + String(hasil && hasil.cuplikan || '')
+    ].join('\n');
+    window.api.catatLogKuota(isi);
+  } catch (e) { /* log gagal tidak mengganggu kartu kuota */ }
+}
+function asalMuse() {
+  try {
+    return new URL(state.settings.museUrl || 'https://muse.ai/').origin;
+  } catch (e) {
+    return 'https://muse.ai';
+  }
+}
+function tungguMuatWebviewKuota(wv, batasMs) {
+  return new Promise((resolve) => {
+    let selesai = false;
+    const beres = (ok) => {
+      if (selesai) return;
+      selesai = true;
+      clearTimeout(timer);
+      wv.removeEventListener('did-finish-load', muat);
+      wv.removeEventListener('did-fail-load', gagal);
+      resolve(ok);
+    };
+    const muat = () => beres(true);
+    const gagal = (e) => { if (!e || e.isMainFrame !== false) beres(false); };
+    const timer = setTimeout(() => beres(false), batasMs || 15000);
+    wv.addEventListener('did-finish-load', muat);
+    wv.addEventListener('did-fail-load', gagal);
+  });
+}
+/* Cadangan halaman tampil: webview tersembunyi terpisah,
+ * partisi persisten yang sama dengan ruang akun agent.
+ * Jalur Settings General Usage dicoba berurutan, skrip guest
+ * menekan menu Settings lalu General bila panelnya belum
+ * tampil. Webview dibuang sesudah selesai. */
+async function bacaKuotaHalamanTerpisah(m) {
+  const wv = document.createElement('webview');
+  wv.className = 'kuota-webview-tersembunyi';
+  wv.setAttribute('partition', AkunMuat.partisiAkun(m.id));
+  wv.setAttribute('webpreferences', 'backgroundThrottling=false');
+  document.body.appendChild(wv);
+  let hasilTerakhir = null;
+  try {
+    for (const jalur of KuotaToken.JALUR_HALAMAN_KUOTA) {
+      const alamat = asalMuse() + jalur;
+      const janjiMuat = tungguMuatWebviewKuota(wv, 8000);
+      try {
+        if (typeof wv.loadURL === 'function' && wv.dataset.kmPernahMuat === '1') wv.loadURL(alamat);
+        else wv.src = alamat;
+      } catch (e) {
+        wv.src = alamat;
+      }
+      wv.dataset.kmPernahMuat = '1';
+      await janjiMuat;
+      const hasil = await KuotaToken.bacaKuotaWebviewRinci(
+        wv, Date.now(), KuotaToken.skripBacaHalamanKuota());
+      hasil.jalur = hasil.jalur || jalur;
+      hasilTerakhir = hasil;
+      if (hasil.kuota) return hasil;
+      if (hasil.status === 401) return hasil;
+    }
+    return hasilTerakhir || {
+      kuota: null, sumber: 'halaman-kuota', jalur: '', status: 0,
+      sebab: 'Halaman kuota belum bisa dibuka.', langkah: [], cuplikan: ''
+    };
+  } finally {
+    wv.remove();
+  }
+}
+async function perbaruiKuotaAgent(m, paksa) {
+  if (!m || isApiMember(m) || kuotaBerjalan[m.id]) return;
+  if (!KuotaToken.perluSegarkanKuota(kuotaAgent(m), Date.now(), !!paksa)) return;
+  kuotaBerjalan[m.id] = true;
+  kuotaStatus[m.id] = { keadaan: 'membaca', pesan: 'Membaca kuota dari akun ' + m.name + ', batas 30 detik.' };
+  renderHome();
+  try {
+    /* Batas total 30 detik (1.0.61): kartu tidak menggantung
+     * di Membaca kuota. Hasil yang datang sesudah batas
+     * dibuang, status gagal menyebut sebabnya. */
+    const hasil = await KuotaToken.denganBatasWaktu((async () => {
+      let h = null;
+      const wv = webviews[m.id];
+      if (wv) {
+        h = await KuotaToken.bacaKuotaWebviewRinci(wv);
+        if (!h.kuota) catatLogKuota(m, h, 'server-action');
+      }
+      if (!h || !h.kuota) {
+        const cadangan = await bacaKuotaHalamanTerpisah(m);
+        if (cadangan.kuota) h = cadangan;
+        else {
+          catatLogKuota(m, cadangan, 'halaman-terpisah');
+          h = cadangan.sebab ? cadangan : h;
+        }
+      }
+      return h;
+    })(), KuotaToken.BATAS_BACA_KUOTA_MS,
+      'Membaca kuota melewati batas 30 detik. Halaman akun belum menjawab.');
+    if (hasil && hasil.kuota) {
+      if (!state.kuota) state.kuota = {};
+      state.kuota[String(m.id)] = hasil.kuota;
+      kuotaStatus[m.id] = {
+        keadaan: 'berhasil',
+        pesan: 'Kuota terbaca. Sync ' + KuotaToken.formatSyncKuota(hasil.kuota.syncAt) + '.',
+        syncAt: hasil.kuota.syncAt
+      };
+      save();
+      renderSidebar();
+    } else {
+      kuotaStatus[m.id] = {
+        keadaan: 'gagal',
+        pesan: 'Kuota belum terbaca. ' + String(hasil && hasil.sebab || 'Halaman akun belum memuat data kuota.') +
+          ' Catatan aman tersimpan di kuota.log folder data.'
+      };
+    }
+  } catch (e) {
+    kuotaStatus[m.id] = {
+      keadaan: 'gagal',
+      pesan: 'Kuota belum terbaca. ' + String(e && e.message || e).slice(0, 140)
+    };
+  } finally {
+    delete kuotaBerjalan[m.id];
+    renderHome();
+  }
+}
+function jadwalKuotaAgent(m, jeda) {
+  if (!m || isApiMember(m)) return;
+  if (kuotaTimer[m.id]) clearTimeout(kuotaTimer[m.id]);
+  kuotaTimer[m.id] = setTimeout(() => {
+    delete kuotaTimer[m.id];
+    const anggota = memberById(m.id);
+    if (anggota) perbaruiKuotaAgent(anggota, false);
+  }, jeda == null ? 3000 : jeda);
+}
+/* Tombol Buka halaman kuota: ruang akun agent dibuka dan
+ * diarahkan ke Settings General Usage supaya Robby bisa
+ * menunjukkan panelnya. Ini satu-satunya jalur yang
+ * memindahkan halaman ruang akun, atas tekanan tombol itu. */
+async function bukaHalamanKuotaAgent(m) {
+  if (!m || isApiMember(m)) return;
+  openPribadi(m.id);
+  bukaPanelAkun(m.id);
+  const wv = ensureWebview(m);
+  const alamat = asalMuse() + KuotaToken.JALUR_HALAMAN_KUOTA[0];
+  const janjiMuat = tungguMuatWebviewKuota(wv, 15000);
+  try {
+    if (typeof wv.loadURL === 'function') wv.loadURL(alamat);
+    else wv.src = alamat;
+  } catch (e) {
+    wv.src = alamat;
+  }
+  await janjiMuat;
+  const hasil = await KuotaToken.bacaKuotaWebviewRinci(
+    wv, Date.now(), KuotaToken.skripBacaHalamanKuota());
+  if (hasil.kuota) {
+    if (!state.kuota) state.kuota = {};
+    state.kuota[String(m.id)] = hasil.kuota;
+    kuotaStatus[m.id] = {
+      keadaan: 'berhasil',
+      pesan: 'Kuota terbaca. Sync ' + KuotaToken.formatSyncKuota(hasil.kuota.syncAt) + '.',
+      syncAt: hasil.kuota.syncAt
+    };
+    save();
+    renderSidebar();
+    renderHome();
+  } else {
+    catatLogKuota(m, hasil, 'buka-halaman-kuota');
+  }
+}
+
 /* ================= Render: sidebar ================= */
 function renderSidebar() {
+  renderFilterKategori();
   const ml = $('#member-list');
   ml.innerHTML = '';
-  state.members.forEach((m) => {
+  const anggotaTampil = agentTampilFilter(state.members);
+  anggotaTampil.forEach((m) => {
     const btn = document.createElement('button');
     btn.className = 'side-item';
     btn.dataset.memberId = m.id;
+    const kuota = kuotaAgent(m);
+    const labelStatus = isApiMember(m) ? '' : AkunMuat.labelStatusAkun(liveStatus[m.id]);
+    const statusPendek = {
+      'Gangguan jaringan': 'Gangguan', 'Memuat akun': 'Memuat',
+      'Memeriksa akun': 'Memeriksa', 'Belum termuat': 'Belum termuat'
+    }[labelStatus] || labelStatus;
+    const statusSidebar = statusMenungguAgent[m.id] || statusPendek;
+    const rincianSidebar = [m.role, statusSidebar].filter(Boolean).join(' · ');
+    btn.title = [m.name, rincianSidebar,
+      kuota && kuota.weekly ? 'Weekly ' + KuotaToken.formatPersenKuota(kuota.weekly.persen) + ' used' : '']
+      .filter(Boolean).join(' · ');
     btn.innerHTML =
       '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-      '<span class="grow">' + esc(m.name) + '<span class="sub">' + esc(m.role) + '</span>' +
-      (isApiMember(m) ? '' : '<span class="sub akun-status-teks">' + esc(AkunMuat.labelStatusAkun(liveStatus[m.id])) + '</span>') +
-      '</span>' + akunDotHtml(m);
+      '<span class="grow"><span class="side-nama-baris"><span class="side-nama">' + esc(m.name) + '</span>' +
+      (kuota && kuota.weekly
+        ? '<span class="kuota-sidebar">Weekly ' + esc(KuotaToken.formatPersenKuota(kuota.weekly.persen)) + '</span>'
+        : '') + '</span>' +
+      '<span class="sub">' + (statusMenungguAgent[m.id]
+        ? '<span class="titik-berdenyut" aria-hidden="true"></span>' : '') +
+      esc(rincianSidebar) + '</span></span>' + akunDotHtml(m);
     btn.addEventListener('click', () => openPribadi(m.id));
     const rm = document.createElement('span');
     rm.className = 'remove-btn';
@@ -316,6 +1136,10 @@ function renderSidebar() {
     const wvLabel = document.getElementById('wv-label-' + m.id);
     if (wvLabel) wvLabel.textContent = m.name;
   });
+  if (!anggotaTampil.length) {
+    ml.innerHTML = '<p class="side-desc">Tidak ada agent pada kategori ' +
+      esc(kategoriAktif() ? kategoriAktif().name : '') + '.</p>';
+  }
 
   const gl = $('#group-list');
   gl.innerHTML = '';
@@ -328,33 +1152,72 @@ function renderSidebar() {
     btn.addEventListener('click', () => openGroup(g.id));
     gl.appendChild(btn);
   });
+  const pilihRuang = document.getElementById('pilih-ruang-akun');
+  if (pilihRuang) {
+    const terpilih = pilihRuang.value;
+    pilihRuang.innerHTML = agentTampilFilter(state.members).filter((m) => !isApiMember(m))
+      .map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('');
+    if (terpilih) pilihRuang.value = terpilih;
+  }
   renderSlotKetersediaan();
   renderProviderSidebar();
   renderSkillSidebar();
+  renderPluginSidebar();
+  if (typeof renderDiscordDaftar === 'function') renderDiscordDaftar();
+  if (typeof renderPanelAnggota === 'function') renderPanelAnggota();
 }
 
 /* ================= Render: beranda ================= */
 function renderHome() {
   renderProyekBeranda();
-  $('#member-count').textContent = state.members.length + ' dari ' + AgentKumpul.MAKS_ANGGOTA + ' agent';
+  renderFilterKategori();
+  const anggotaTampil = agentTampilFilter(state.members);
+  $('#member-count').textContent = filterKategoriId == null
+    ? state.members.length + ' dari ' + AgentKumpul.MAKS_ANGGOTA + ' agent'
+    : anggotaTampil.length + ' tampil dari ' + state.members.length + ' agent';
   const wrap = $('#member-cards');
   wrap.innerHTML = '';
-  state.members.forEach((m) => {
+  anggotaTampil.forEach((m) => {
     const card = document.createElement('button');
     card.className = 'member-card';
+    card.dataset.memberId = m.id;
     card.style.background = m.color + '2e';
     card.style.borderColor = m.color + '88';
     card.innerHTML =
       '<span class="mc-top"><span class="avatar large" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
       '<span class="mc-who"><span class="mc-name">' + esc(m.name) + '</span>' +
       '<span class="mc-role">' + esc(m.role) + '</span></span></span>' +
-      '<span class="mc-foot"><span class="mc-status">' + statusRelayTeks(m) + '</span>' +
-      '<span class="mc-edit" title="Ganti nama, peran, dan avatar agent ini">Atur</span>' +
-      '<span class="mc-hapus" title="Hapus agent ini">Hapus</span></span>';
+      chipKategoriAgentHtml(m) +
+      blokKuotaHtml(m) +
+      '<span class="mc-status-baris" title="' + esc(statusRelayTeks(m)) + '">' +
+      akunDotHtml(m) + '<span class="mc-status">' +
+      (statusMenungguAgent[m.id]
+        ? '<span class="titik-berdenyut" aria-hidden="true"></span>' + esc(statusKartuTeks(m))
+        : esc(statusKartuTeks(m))) + '</span></span>' +
+      '<span class="mc-foot">' +
+      (isApiMember(m) ? '' : '<span class="mc-ruang" title="Buka panel ruang akun agent ini">Ruang akun</span>') +
+      '<span class="mc-aksi"><span class="mc-edit" title="Ganti nama, peran, dan avatar agent ini">Atur</span>' +
+      '<span class="mc-hapus" title="Hapus agent ini">Hapus</span></span></span>';
     card.addEventListener('click', () => openPribadi(m.id));
+    const ruangKartu = card.querySelector('.mc-ruang');
+    if (ruangKartu) ruangKartu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPribadi(m.id);
+      bukaPanelAkun(m.id);
+    });
     card.querySelector('.mc-edit').addEventListener('click', (e) => {
       e.stopPropagation();
       promptEditMember(m);
+    });
+    const segarKuota = card.querySelector('[data-kuota-segar]');
+    if (segarKuota) segarKuota.addEventListener('click', (e) => {
+      e.stopPropagation();
+      perbaruiKuotaAgent(m, true);
+    });
+    const bukaKuota = card.querySelector('[data-kuota-buka]');
+    if (bukaKuota) bukaKuota.addEventListener('click', (e) => {
+      e.stopPropagation();
+      bukaHalamanKuotaAgent(m);
     });
     card.querySelector('.mc-hapus').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -362,20 +1225,31 @@ function renderHome() {
     });
     wrap.appendChild(card);
   });
+  if (!anggotaTampil.length) {
+    wrap.innerHTML = '<p class="empty-note">Tidak ada agent pada kategori ' +
+      esc(kategoriAktif() ? kategoriAktif().name : '') +
+      '. Pilih Semua atau pasang kategori ini lewat Atur agent.</p>';
+  }
 
-  $('#provider-count').textContent = (state.providers || []).length + ' provider';
+  const providerTampil = (state.providers || []).filter(providerLolosFilter);
+  $('#provider-count').textContent = filterKategoriId == null
+    ? (state.providers || []).length + ' provider'
+    : providerTampil.length + ' tampil dari ' + (state.providers || []).length + ' provider';
   const pw = $('#provider-cards');
   pw.innerHTML = '';
-  (state.providers || []).forEach((p) => {
+  providerTampil.forEach((p) => {
     const card = document.createElement('button');
     card.className = 'group-card';
-    card.innerHTML = '<span class="group-icon fi fi-rr-api" aria-hidden="true"></span><span><span class="gc-name">' + esc(p.name) +
+    card.innerHTML = '<span class="group-icon nav-ikon-provider" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.8v5M15 2.8v5M6.5 7.8h11v3.4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.7v4.5"/></svg></span><span><span class="gc-name">' + esc(p.name) +
       '</span><span class="gc-meta" style="display:block">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
     card.addEventListener('click', () => { const a = anggotaDariProvider(p); if (a) openPribadi(a.id); else openProviderPage(); });
     pw.appendChild(card);
   });
   if (!(state.providers || []).length) {
     pw.innerHTML = '<p class="empty-note">Belum ada provider API. Klik + di sidebar untuk menambah provider API.</p>';
+  } else if (!providerTampil.length) {
+    pw.innerHTML = '<p class="empty-note">Tidak ada Provider API pada kategori ' +
+      esc(kategoriAktif() ? kategoriAktif().name : '') + '.</p>';
   }
   $('#skill-count').textContent = (state.skills || []).length + ' skill';
   const sw = $('#skill-cards');
@@ -408,6 +1282,7 @@ function renderHome() {
    * ikut disegarkan tiap Beranda dirender ulang sesudah data
    * berubah. */
   renderMonitor();
+  renderKanban();
   renderSesi();
   renderAnalitik();
 }
@@ -416,18 +1291,45 @@ function renderHome() {
 function tetapkanStatusAkun(m, patch) {
   if (!m || isApiMember(m)) return;
   const prev = liveStatus[m.id] || {};
-  const next = Object.assign({}, prev, patch || {});
+  const masuk = Object.assign({}, patch || {});
+  /* Bukti lapangan Windows 1.0.57: Mate dan Elsa sudah membalas
+   * terverifikasi, sidebar tetap kuning Memuat akun dan kartu
+   * Memuat akun menutup panelnya. Peristiwa muat halaman yang
+   * datang sesudah balasan menurunkan status Terhubung kembali
+   * ke antre atau memuat. Akun Terhubung hanya turun oleh
+   * gangguan, formulir login yang terbukti, atau muat ulang
+   * manual yang ditandai paksaMuat. */
+  /* Akun yang sudah membalas terbukti login. Pembacaan status
+   * berikutnya tidak menurunkannya ke Belum login, antre, atau
+   * memuat (1.0.61). Gangguan jaringan tetap boleh tampil. */
+  if (prev.terbuktiBalas && !masuk.paksaMuat &&
+      (masuk.fase === 'belum-login' || masuk.fase === 'antre' ||
+       masuk.fase === 'memuat' || masuk.fase === 'memeriksa')) {
+    renderKartuMuatAkun(m);
+    return;
+  }
+  if (prev.fase === 'terhubung' && !masuk.paksaMuat &&
+      (masuk.fase === 'antre' || masuk.fase === 'memuat' || masuk.fase === 'memeriksa')) {
+    renderKartuMuatAkun(m);
+    return;
+  }
+  delete masuk.paksaMuat;
+  const next = Object.assign({}, prev, masuk);
   liveStatus[m.id] = next;
   renderKartuMuatAkun(m);
   const tombolPribadi = document.getElementById('btn-pribadi-muat-ulang');
   if (tombolPribadi && currentPrivateId === m.id) {
     tombolPribadi.classList.toggle('hidden', next.fase !== 'gangguan');
   }
-  if (prev.fase !== next.fase || prev.login !== next.login || prev.muat !== next.muat) {
+  if (prev.fase !== next.fase || prev.login !== next.login || prev.muat !== next.muat ||
+      prev.terbuktiBalas !== next.terbuktiBalas) {
     renderSidebar();
     renderHome();
     updateAkunStatus();
   }
+  /* Kuota dibaca sesudah akun Terhubung, dengan jeda supaya
+   * halaman akun selesai tampil. Cache membatasi pengulangan. */
+  if (next.fase === 'terhubung' && prev.fase !== 'terhubung') jadwalKuotaAgent(m, 4000);
 }
 
 function renderKartuMuatAkun(m) {
@@ -495,9 +1397,16 @@ async function muatAkunSekarang(m, pilihan) {
   const opsi = pilihan || {};
   const anggota = memberById(m.id);
   if (!anggota || isApiMember(anggota)) return false;
+  /* Akun yang balasannya masuk selagi menunggu antrean sudah
+   * terbukti hidup. Giliran muatnya dilewati, halaman yang
+   * sedang dipakai relay tidak dimuat ulang. */
+  const lsAwal = liveStatus[m.id] || {};
+  if (!opsi.paksaMuat && lsAwal.fase === 'terhubung') return true;
   const wv = ensureWebview(anggota, { tunda: true });
   batalkanTimerMuatUlang(m.id);
-  tetapkanStatusAkun(anggota, { fase: 'memuat', muat: false, percobaanBerikut: false });
+  tetapkanStatusAkun(anggota, {
+    fase: 'memuat', muat: false, percobaanBerikut: false, paksaMuat: !!opsi.paksaMuat
+  });
   delete wv.dataset.mpReady;
   const hasil = await new Promise((resolve) => {
     let selesai = false;
@@ -538,12 +1447,29 @@ async function muatAkunSekarang(m, pilihan) {
   });
   if (!hasil) {
     const ls = liveStatus[m.id] || {};
+    /* Batas muat habis tetapi halaman sudah menampilkan
+     * composer atau percakapan: akun keluar dari antrean
+     * sebagai Terhubung, bukan gangguan. */
+    if (ls.fase === 'terhubung') return true;
+    try {
+      const cek = await Relay.cekLogin(wv);
+      if (cek && cek.login) {
+        tandaiAkunTerhubung(anggota);
+        return true;
+      }
+    } catch (e) { /* lanjut ke gangguan di bawah */ }
     if (ls.fase !== 'gangguan') {
       tandaiGangguanAkun(anggota, { pesan: 'Koneksi ke Muse terputus atau terlalu lama menjawab.' });
     }
     return false;
   }
-  await segarkanStatusHidup(anggota);
+  /* Pembacaan status dibatasi supaya satu akun tidak menahan
+   * antrean akun berikutnya. Status yang belum jelas dibaca
+   * ulang oleh peristiwa halaman berikutnya. */
+  await Promise.race([
+    segarkanStatusHidup(anggota),
+    new Promise((resolve) => setTimeout(resolve, 8000))
+  ]);
   return !(liveStatus[m.id] && liveStatus[m.id].fase === 'gangguan');
 }
 
@@ -551,7 +1477,7 @@ function mintaMuatAkun(m, prioritas, paksa) {
   if (!m || isApiMember(m)) return Promise.resolve(false);
   ensureWebview(m, { tunda: true });
   const ls = liveStatus[m.id] || {};
-  if (!paksa && (ls.fase === 'terhubung' || ls.fase === 'belum-login')) {
+  if (ls.fase === 'terhubung' || (!paksa && ls.fase === 'belum-login')) {
     return Promise.resolve(true);
   }
   if (!paksa && ls.fase === 'gangguan' && timerMuatUlangAkun[m.id]) {
@@ -564,10 +1490,13 @@ function mintaMuatAkun(m, prioritas, paksa) {
 function muatUlangAkunManual(m) {
   if (!m || isApiMember(m)) return Promise.resolve(false);
   batalkanTimerMuatUlang(m.id);
-  tetapkanStatusAkun(m, { fase: 'antre', muat: false, login: false, percobaan: 0, percobaanBerikut: false });
+  tetapkanStatusAkun(m, {
+    fase: 'antre', muat: false, login: false, percobaan: 0,
+    percobaanBerikut: false, paksaMuat: true
+  });
   return antreMuatAkun.tambah(
     'akun-' + m.id,
-    () => muatAkunSekarang(m, { pakaiUlangHalaman: true }),
+    () => muatAkunSekarang(m, { pakaiUlangHalaman: true, paksaMuat: true }),
     { prioritas: true }
   );
 }
@@ -616,7 +1545,9 @@ function ensureWebview(member, pilihan) {
   });
   wv.addEventListener('did-start-loading', () => {
     const ls = liveStatus[member.id] || {};
-    if (ls.fase !== 'gangguan') tetapkanStatusAkun(member, { fase: 'memuat', muat: false });
+    if (ls.fase !== 'gangguan' && ls.fase !== 'terhubung') {
+      tetapkanStatusAkun(member, { fase: 'memuat', muat: false });
+    }
   });
   wv.addEventListener('did-fail-load', (e) => {
     const galat = AkunMuat.klasifikasiGalatMuat(e);
@@ -719,41 +1650,95 @@ function titikStatusDariSinyal(s) {
 }
 /*mp-titik-helpers-end*/
 
+const segarStatusBerjalan = {};
+const segarStatusUlang = {};
+function tandaiAkunTerhubung(m) {
+  if (!m || isApiMember(m)) return;
+  batalkanTimerMuatUlang(m.id);
+  /* Balasan terverifikasi mengeluarkan akun dari antrean muat
+   * dan menghilangkan kartu Memuat akun dari panelnya. */
+  antreMuatAkun.hapus('akun-' + m.id);
+  tetapkanStatusAkun(m, {
+    fase: 'terhubung', muat: true, login: true, terbuktiBalas: true,
+    percobaan: 0, percobaanBerikut: false, galat: ''
+  });
+  /* Sesudah balasan masuk kuota ikut disegarkan, jeda wajar
+   * dan cache 60 detik menjaga halaman tidak dibebani. */
+  jadwalKuotaAgent(m, KuotaToken.JEDA_SESUDAH_BALAS_MS);
+}
 async function segarkanStatusHidup(m) {
   if (!m || isApiMember(m)) return;
   const wv = webviews[m.id];
   if (!wv || typeof Relay === 'undefined' || !Relay || typeof Relay.cekLogin !== 'function') return;
-  let teksHalaman = '';
+  if (segarStatusBerjalan[m.id]) return;
+  segarStatusBerjalan[m.id] = true;
   try {
-    teksHalaman = await wv.executeJavaScript(
-      "String((document.body && document.body.innerText) || '').slice(0, 500)"
-    );
-  } catch (e) { teksHalaman = ''; }
-  const galatTeks = AkunMuat.klasifikasiTeksHalaman(teksHalaman);
-  if (galatTeks) {
-    tandaiGangguanAkun(m, galatTeks);
-    return;
-  }
-  let login = false;
-  let halamanLogin = false;
-  try {
-    const cek = await Relay.cekLogin(wv);
-    login = !!(cek && cek.login);
-    halamanLogin = !!(cek && cek.halamanLogin);
-    if (!login && !halamanLogin && isCalibrated(m.id) && typeof Relay.waitForInput === 'function') {
-      login = !!(await Relay.waitForInput(wv, calibOf(m.id), { timeout: 2500, interval: 500 }));
+    let teksHalaman = '';
+    try {
+      teksHalaman = await wv.executeJavaScript(
+        "String((document.body && document.body.innerText) || '').slice(0, 500)"
+      );
+    } catch (e) { teksHalaman = ''; }
+    const galatTeks = AkunMuat.klasifikasiTeksHalaman(teksHalaman);
+    if (galatTeks) {
+      tandaiGangguanAkun(m, galatTeks);
+      return;
     }
-  } catch (e) { login = false; }
-  batalkanTimerMuatUlang(m.id);
-  tetapkanStatusAkun(m, {
-    fase: login ? 'terhubung' : 'belum-login',
-    muat: true,
-    login,
-    percobaan: 0,
-    percobaanBerikut: false,
-    galat: ''
-  });
-  if (login && isCalibrated(m.id) && readStatus[m.id] === undefined) cekDiriAnggota(m);
+    /* Halaman percakapan SPA sering selesai dimuat sebelum
+     * composer dan node pesannya terender (1.0.55). Membaca
+     * sekali lalu mengunci Belum login membuat akun yang
+     * jelas login dan membalas tetap merah. Baca berulang
+     * sebentar, berhenti begitu Terhubung atau formulir
+     * login yang terlihat terbukti. Keadaan belum jelas
+     * tidak menurunkan akun yang sudah Terhubung. */
+    let login = false;
+    let halamanLogin = false;
+    for (let coba = 0; coba < 7; coba++) {
+      /* Balasan masuk selagi status dibaca: akun sudah terbukti
+       * Terhubung, pembacaan ini tidak perlu lanjut. */
+      const lsKini = liveStatus[m.id];
+      if (lsKini && lsKini.fase === 'terhubung' && lsKini.terbuktiBalas) return;
+      try {
+        const cek = await Relay.cekLogin(wv);
+        login = !!(cek && cek.login);
+        halamanLogin = !!(cek && cek.halamanLogin);
+        if (!login && !halamanLogin && isCalibrated(m.id) && typeof Relay.waitForInput === 'function') {
+          login = !!(await Relay.waitForInput(wv, calibOf(m.id), { timeout: 1500, interval: 400 }));
+        }
+      } catch (e) { login = false; halamanLogin = false; }
+      if (login || halamanLogin) break;
+      if (coba < 6) await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    if (!login && !halamanLogin) {
+      /* Belum ada bukti login dan belum ada bukti formulir
+       * login (1.0.61). Statusnya memeriksa, bukan Belum
+       * login. Akun Terhubung atau yang sudah membalas tidak
+       * diturunkan. Baca ulang sebentar lagi, terbatas. */
+      const lsKini2 = liveStatus[m.id];
+      if (lsKini2 && (lsKini2.fase === 'terhubung' || lsKini2.terbuktiBalas)) return;
+      tetapkanStatusAkun(m, {
+        fase: 'memeriksa', muat: true, login: false,
+        percobaan: 0, percobaanBerikut: false, galat: ''
+      });
+      const ulang = (segarStatusUlang[m.id] || 0) + 1;
+      segarStatusUlang[m.id] = ulang;
+      if (ulang <= 3) setTimeout(() => segarkanStatusHidup(m), 10000);
+      return;
+    }
+    delete segarStatusUlang[m.id];
+    batalkanTimerMuatUlang(m.id);
+    tetapkanStatusAkun(m, {
+      fase: login ? 'terhubung' : 'belum-login',
+      muat: true,
+      login,
+      percobaan: 0,
+      percobaanBerikut: false,
+      galat: ''
+    });
+    if (login && isCalibrated(m.id) && readStatus[m.id] === undefined) cekDiriAnggota(m);
+  } finally {
+    delete segarStatusBerjalan[m.id];
+  }
 }
 
 function akunDotHtml(m) {
@@ -764,6 +1749,7 @@ function akunDotHtml(m) {
     muat: !!(ls && ls.muat),
     login: !!(ls && ls.login),
     terkunci: !!sidikJariCalib(calibOf(m.id)),
+    terbuktiBalas: !!(ls && ls.terbuktiBalas),
   });
   const cls = st === 'ok' ? 'ok' : st === 'warn' ? 'warn' : st === 'bad' ? 'bad'
     : st === 'gangguan' ? 'gangguan' : st === 'memuat' ? 'memuat' : '';
@@ -773,7 +1759,10 @@ function akunDotHtml(m) {
     : st === 'gangguan' ? AkunMuat.pesanGangguanJaringan(m.name)
     : st === 'memuat' ? 'Memuat akun ' + m.name + ' secara berurutan.'
     : 'Belum termuat. Akun ini menunggu giliran dimuat.';
-  return '<span class="akun-dot ' + cls + '" title="' + esc(title) + '"></span>';
+  const kerja = indikatorKerja.utama(m.id);
+  const kelasKerja = kerja && kerja.keadaan !== 'gagal' ? ' bekerja' : '';
+  const judulTitik = kerja ? kerja.teks : title;
+  return '<span class="akun-dot ' + cls + kelasKerja + '" title="' + esc(judulTitik) + '"></span>';
 }
 
 async function cekDiriAnggota(m) {
@@ -929,30 +1918,101 @@ async function kunciChatSekarang() {
   renderHome();
 }
 
+
+/* Composer chat (1.0.83): draf hanya teks yang belum
+ * dikirim. Mengosongkan composer sesudah kirim wajib ikut
+ * menghapus draf chat itu, karena perubahan nilai lewat
+ * kode tidak memicu peristiwa input. Membuka chat memuat
+ * draf chat tujuan persis, bukan sisa chat sebelumnya. */
+function fokusComposer(input) {
+  if (!input) return;
+  requestAnimationFrame(() => {
+    const modal = document.getElementById('modal-backdrop');
+    if (modal && !modal.classList.contains('hidden')) return;
+    if (input.offsetParent === null) return;
+    input.focus({ preventScroll: true });
+    const akhir = input.value.length;
+    try { input.setSelectionRange(akhir, akhir); } catch (e) { /* abaikan */ }
+  });
+}
+function simpanDrafComposer(jenis, id, input) {
+  if (id == null || !input || typeof DiscordKumpul === 'undefined') return;
+  DiscordKumpul.simpanDraf(dState(),
+    DiscordKumpul.kunciChat(jenis, id), input.value);
+}
+function muatDrafComposer(jenis, id, input, pesanTerakhirBos) {
+  if (!input) return;
+  let draf = '';
+  if (typeof DiscordKumpul !== 'undefined') {
+    const kunci = DiscordKumpul.kunciChat(jenis, id);
+    draf = dState().drafts[kunci] || '';
+    /* Draf lama dari versi sebelumnya bisa berisi pesan yang
+     * sudah terkirim. Bila isinya sama dengan pesan Bos
+     * terakhir di chat ini, draf itu dibersihkan. */
+    if (draf && pesanTerakhirBos &&
+        draf.trim() === String(pesanTerakhirBos).trim()) {
+      delete dState().drafts[kunci];
+      draf = '';
+    }
+  }
+  input.value = draf;
+}
+function kosongkanComposer(jenis, id, input) {
+  if (!input) return;
+  input.value = '';
+  if (id != null && typeof DiscordKumpul !== 'undefined') {
+    DiscordKumpul.simpanDraf(dState(),
+      DiscordKumpul.kunciChat(jenis, id), '');
+  }
+  save();
+  if (typeof renderDiscordDaftar === 'function') renderDiscordDaftar();
+  segarkanTombolKirim();
+  fokusComposer(input);
+}
+function ikatFokusAreaPesan(feedId, inputId) {
+  const feed = document.getElementById(feedId);
+  const input = document.getElementById(inputId);
+  if (!feed || !input || feed.dataset.fokusComposer) return;
+  feed.dataset.fokusComposer = '1';
+  feed.addEventListener('mouseup', () => {
+    const pilihan = window.getSelection
+      ? String(window.getSelection() || '') : '';
+    if (pilihan) return;
+    fokusComposer(input);
+  });
+}
+
 /* ================= Ruang grup ================= */
 function openGroup(id) {
-  currentGroupId = id;
   const g = groupById(id);
   if (!g) return;
+  if (currentView === 'grup' && currentGroupId != null && currentGroupId !== id) {
+    simpanDrafComposer('grup', currentGroupId, $('#composer-input'));
+  }
+  currentGroupId = id;
+  if (typeof DiscordKumpul !== 'undefined') {
+    DiscordKumpul.tandaiDibaca(dState(),
+      DiscordKumpul.kunciChat('grup', id));
+  }
+  const terakhirBos = state.messages
+    .filter((x) => x.groupId === id && x.senderType === 'owner')
+    .sort((a, b) => b.id - a.id)[0];
+  muatDrafComposer('grup', id, $('#composer-input'),
+    terakhirBos ? terakhirBos.body : '');
+  save();
   $('#grup-name').textContent = g.name;
   $('#composer-input').placeholder = 'Tulis pesan untuk ' + g.name;
-  $('#grup-meta').textContent = g.memberIds.length + ' anggota';
   $('#grup-topic').innerHTML = '<b>Topik:</b> ' + esc(g.topic || '—');
-  const stack = $('#grup-avatars');
-  stack.innerHTML = '';
-  g.memberIds.map(memberById).filter(Boolean).forEach((m) => {
-    const a = document.createElement('span');
-    a.className = 'avatar';
-    setAvatarEl(a, m);
-    a.title = m.name + ' — ' + m.role;
-    stack.appendChild(a);
-  });
+  segarkanAnggotaGrupTampil(g);
   renderGroupFeed();
   renderGroupComposerState();
   renderNotifToggle();
   renderRouterToggle();
   renderHubToggle();
   showView('grup');
+  if (typeof renderDiscordDaftar === 'function') renderDiscordDaftar();
+  if (typeof renderPanelAnggota === 'function') renderPanelAnggota();
+  fokusComposer($('#composer-input'));
   // MODE HUB (1.0.25): grup dibuka -> riwayat hub dimuat penuh
   // (sinkron pertama memakai since=0), sesudahnya polling
   // ±5 detik yang menjaga feed tetap segar selama grup terbuka.
@@ -962,6 +2022,80 @@ function openGroup(id) {
       if (currentView === 'grup' && currentGroupId === g.id) renderGroupFeed();
     });
   }
+}
+
+/* Tombol pilihan opsi di bawah balasan agent (1.0.82), gaya
+ * kotak garis putus putus seperti acuan Robby. Klik mengirim
+ * teks pilihan sebagai pesan Bos ke chat yang sama. Opsi
+ * terpilih ditandai, tombol lain nonaktif. */
+function opsiPesanHtml(pesan, konteks) {
+  if (typeof OpsiPesan === 'undefined') return '';
+  const tampil = OpsiPesan.untukPesan(pesan);
+  if (!tampil.opsi.length) return '';
+  return '<div class="opsi-pesan" role="group" aria-label="Pilihan jawaban">' +
+    tampil.opsi.map((teksOpsi, i) => {
+      const terpilih = tampil.terpilih === i;
+      const nonaktif = tampil.terpilih >= 0;
+      return '<button type="button" class="opsi-pesan-tombol' +
+        (terpilih ? ' terpilih' : '') + '"' +
+        ' data-opsi-konteks="' + konteks + '"' +
+        ' data-opsi-pesan="' + Number(pesan.id) + '"' +
+        ' data-opsi-indeks="' + i + '"' +
+        (nonaktif ? ' disabled' : '') +
+        ' aria-pressed="' + (terpilih ? 'true' : 'false') + '">' +
+        (terpilih ? '<span class="opsi-pesan-tanda" aria-hidden="true">✓</span>' : '') +
+        '<span>' + esc(teksOpsi) + '</span></button>';
+    }).join('') + '</div>';
+}
+function ikatOpsiPesan(wadah) {
+  if (!wadah) return;
+  wadah.querySelectorAll('[data-opsi-pesan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pilihOpsiPesan(btn.dataset.opsiKonteks, Number(btn.dataset.opsiPesan),
+        Number(btn.dataset.opsiIndeks));
+    });
+  });
+}
+/* Klik opsi desktop dan aksi dari HP melewati jalan yang
+ * sama. Di grup teks pilihan diarahkan ke agent pemberi opsi
+ * dengan @Nama supaya aturan jawab grup tetap berlaku dan
+ * agent lain diam. Teks yang sudah menyebut @ dibiarkan. */
+function pilihOpsiPesan(konteks, pesanId, indeks, memberIdTujuan) {
+  if (typeof OpsiPesan === 'undefined') return false;
+  if (konteks === 'grup') {
+    const msg = state.messages.find((x) => x.id === pesanId);
+    if (!msg || msg.senderType !== 'member') return false;
+    const tampil = OpsiPesan.untukPesan(msg);
+    if (tampil.terpilih >= 0 || !tampil.opsi[indeks]) return false;
+    msg.body = tampil.teks;
+    msg.opsi = tampil.opsi;
+    msg.opsiTerpilih = indeks;
+    save();
+    const m = memberById(msg.memberId);
+    const teksPilihan = tampil.opsi[indeks];
+    const teksKirim = /@[\p{L}\p{N}_.-]+/u.test(teksPilihan) || !m
+      ? teksPilihan
+      : '@' + m.name.split(/\s+/)[0] + ' ' + teksPilihan;
+    openGroup(msg.groupId);
+    kirimGrup(teksKirim, null);
+    return true;
+  }
+  if (konteks === 'pribadi') {
+    const memberId = memberIdTujuan != null ? memberIdTujuan : currentPrivateId;
+    const daftar = state.privateChats[String(memberId)] || [];
+    const msg = daftar.find((x) => x.id === pesanId);
+    if (!msg || msg.dari !== 'agent') return false;
+    const tampil = OpsiPesan.untukPesan(msg);
+    if (tampil.terpilih >= 0 || !tampil.opsi[indeks]) return false;
+    msg.isi = tampil.teks;
+    msg.opsi = tampil.opsi;
+    msg.opsiTerpilih = indeks;
+    save();
+    if (currentPrivateId === memberId) renderPribadiFeed();
+    kirimPribadi(tampil.opsi[indeks], false, null, memberId);
+    return true;
+  }
+  return false;
 }
 
 function renderGroupFeed() {
@@ -985,11 +2119,22 @@ function renderGroupFeed() {
       // waktu) — tidak hilang tertimpa status berikutnya seperti teks
       // status sesaat di atas composer.
       card.classList.add('system');
-      card.innerHTML = '<div>' + esc(msg.body) + '</div>';
+      if (msg.gagalRelay && msg.gagalRelay.memberId != null) {
+        card.classList.add('gagal-relay');
+        card.innerHTML = '<div>' + esc(msg.body) + '</div>' +
+          '<div class="gagal-relay-aksi">' +
+          '<button type="button" class="btn ghost small" data-buka-ruang-akun="' +
+          Number(msg.gagalRelay.memberId) + '">Buka ruang akun</button>' +
+          '<button type="button" class="btn primary small" data-coba-lagi-relay="' +
+          Number(msg.gagalRelay.memberId) + '" data-teks="' +
+          esc(msg.gagalRelay.teks || '') + '">Coba lagi</button></div>';
+      } else {
+        card.innerHTML = '<div>' + esc(msg.body) + '</div>';
+      }
     } else if (msg.senderType === 'owner') {
       card.classList.add('owner');
       card.style.setProperty('--warna-agent', warnaAgent(state.owner));
-      const media = msg.attachment ? lampiranHtml(msg.attachment) : '';
+      const media = lampiranSemuaHtml(msg);
       card.innerHTML =
         '<div class="msg-head"><span class="avatar" style="' + avatarStyle(state.owner) + '">' + avatarInner(state.owner) + '</span>' +
         '<span class="msg-who"><span class="msg-name">' + esc(state.owner.name) + '</span>' +
@@ -1007,7 +2152,9 @@ function renderGroupFeed() {
         (msg.verified ? '<span class="msg-verified">· balasan terverifikasi</span>' : '') +
         (msg.discussion ? '<span class="msg-verified">· tanggapan diskusi</span>' : '') +
         (msg.rantai ? '<span class="msg-verified">· balasan rantai</span>' : '') + '</div>' +
-         '<div class="msg-body">' + isiPesanHtml(msg.body) + '</div>' + (msg.attachment ? lampiranHtml(msg.attachment) : '');
+         '<div class="msg-body">' +
+         isiPesanHtml(typeof OpsiPesan !== 'undefined' ? OpsiPesan.untukPesan(msg).teks : msg.body) +
+         '</div>' + lampiranSemuaHtml(msg) + opsiPesanHtml(msg, 'grup');
     }
     feed.appendChild(card);
     // MENU PESAN (1.0.30): klik kanan pada balon pemilik /
@@ -1018,46 +2165,98 @@ function renderGroupFeed() {
   // Kartu status hidup per anggota selama ronde relay berjalan: muncul
   // sebagai balon anggota itu ("sedang menjawab…") dan hilang berganti
   // balasannya begitu balasan terpanen. Murni tampilan — tidak disimpan.
-  if (liveRound && liveRound.groupId === currentGroupId) {
-    liveRound.order.forEach((mid) => {
-      const text = liveRound.statuses[mid];
-      if (!text) return;
+  const indikatorGrup = indikatorKerja.daftar({ groupId: currentGroupId });
+  const sudahTampil = new Set();
+  indikatorGrup.forEach((entri) => {
+    const m = memberById(entri.memberId);
+    if (!m) return;
+    sudahTampil.add(m.id);
+    const wadah = document.createElement('div');
+    wadah.innerHTML = indikatorKerjaHtml(m, entri);
+    feed.appendChild(wadah.firstChild);
+  });
+  const rondeHidup = liveRounds[currentGroupId];
+  if (rondeHidup) {
+    rondeHidup.order.forEach((mid) => {
+      const text = rondeHidup.statuses[mid];
+      if (!text || sudahTampil.has(mid)) return;
       const m = memberById(mid);
       if (!m) return;
-      const card = document.createElement('div');
-      card.className = 'msg-card live';
-      card.style.setProperty('--warna-agent', warnaAgent(m));
-      card.innerHTML =
-        '<div class="msg-head"><span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
-        '<span class="msg-who"><span class="msg-name">' + esc(m.name) + '</span>' +
-        '<span class="msg-role">' + esc(m.role) + '</span></span>' +
-        '<span class="live-dot">●</span></div>' +
-        '<div class="live-text">' + esc(text) + '</div>';
-      feed.appendChild(card);
+      const wadah = document.createElement('div');
+      wadah.innerHTML = indikatorKerjaHtml(m, {
+        memberId: m.id, keadaan: IndikatorKerja.keadaanDariStatus(text) || 'bekerja', teks: text
+      });
+      feed.appendChild(wadah.firstChild);
     });
   }
+  /* Kartu coba lagi panen grup (1.0.58): pesan yang masih Still
+   * sending melewati batas kirim tidak dikirim ulang. Tombol
+   * ini hanya memanen balasan dari ruang akunnya. */
+  const pendingGrup = state.groupPending || {};
+  Object.keys(pendingGrup).forEach((mid) => {
+    const pending = pendingGrup[mid];
+    if (!pending || pending.groupId !== currentGroupId) return;
+    const m = memberById(Number(mid));
+    if (!m) return;
+    const kartu = document.createElement('div');
+    kartu.className = 'msg-card system';
+    kartu.innerHTML = '<div>Pesan ke ' + esc(m.name) + ' masih berstatus Still sending di ruang akunnya. ' +
+      'Pesan tidak dikirim ulang supaya tidak dobel. Tekan Coba lagi untuk mengambil balasannya begitu pengiriman selesai.</div>' +
+      '<div style="margin-top:10px"><button class="btn primary small" data-coba-lagi-grup="' + m.id + '">Coba lagi ambil balasan ' + esc(m.name) + '</button></div>';
+    feed.appendChild(kartu);
+  });
+  feed.querySelectorAll('[data-coba-lagi-grup]').forEach((btn) => {
+    btn.addEventListener('click', () => ambilBalasanGrup(Number(btn.dataset.cobaLagiGrup)));
+  });
+  feed.querySelectorAll('[data-coba-lagi-relay]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = memberById(Number(btn.dataset.cobaLagiRelay));
+      if (!m) return;
+      kirimGrup('@' + m.name.split(/\s+/)[0] + ' ' + (btn.dataset.teks || ''), null);
+    });
+  });
   const kartuSetuju = document.createElement('div');
-  kartuSetuju.innerHTML = kartuPersetujuanHtml(null);
+  kartuSetuju.innerHTML = kartuRencanaHtml() + kartuPersetujuanHtml(null) + kartuPersetujuanToolHtml(null);
   while (kartuSetuju.firstChild) feed.appendChild(kartuSetuju.firstChild);
   ikatKartuPersetujuan(feed);
+  ikatKartuPersetujuanTool(feed);
+  ikatKartuRencana(feed);
+  ikatOpsiPesan(feed);
   feed.scrollTop = feed.scrollHeight;
   renderKutipanBar();
 }
 
 /*
- * Status hidup relay yang sedang berjalan (satu ronde pada satu grup):
- * { groupId, order: [memberId...], statuses: { memberId: teksStatus } }.
- * Diisi di awal ronde untuk semua anggota sasaran, diperbarui tiap tahap,
- * dan dibersihkan per anggota begitu balasannya masuk (balasan aslinya
- * menggantikan kartu status di feed).
+ * Status hidup relay per grup (1.0.64): beberapa ronde bisa
+ * berjalan bersamaan karena pengiriman paralel per agent.
+ * { groupId: { order: [memberId...], statuses: { memberId: teks } } }
+ * Status yang sama tampil per agent pada kartunya di
+ * Beranda dan sidebar lewat statusMenungguAgent.
  */
-let liveRound = null;
+const liveRounds = {};
 
-function setLiveStatus(memberId, text) {
-  if (!liveRound) return;
-  if (text) liveRound.statuses[memberId] = text;
-  else delete liveRound.statuses[memberId];
-  if (currentView === 'grup' && currentGroupId === liveRound.groupId) renderGroupFeed();
+function buatLiveRound(g, members, statusAwal) {
+  if (!liveRounds[g.id]) liveRounds[g.id] = { order: [], statuses: {} };
+  const ronde = liveRounds[g.id];
+  members.forEach((m) => {
+    if (!ronde.order.includes(m.id)) ronde.order.push(m.id);
+    if (statusAwal) {
+      ronde.statuses[m.id] = statusAwal;
+      tetapkanStatusMenunggu(m, statusAwal, 'grup:' + g.id, g.id);
+    }
+  });
+  return ronde;
+}
+function setLiveStatus(groupId, memberId, text) {
+  const ronde = liveRounds[groupId];
+  if (ronde) {
+    if (!ronde.order.includes(memberId)) ronde.order.push(memberId);
+    if (text) ronde.statuses[memberId] = text;
+    else delete ronde.statuses[memberId];
+  }
+  const m = memberById(memberId);
+  if (m) tetapkanStatusMenunggu(m, text || null, 'grup:' + groupId, groupId);
+  if (currentView === 'grup' && currentGroupId === groupId) renderGroupFeed();
 }
 
 function renderGroupComposerState() {
@@ -1065,18 +2264,19 @@ function renderGroupComposerState() {
   const g = groupById(currentGroupId);
   if (!g) return;
   // MODE HUB (1.0.25): composer grup ini TIDAK tunduk pada
-  // kalibrasi/relayBusy — kirim adalah POST ke hub yang tidak
-  // pernah menunggu jawaban. Tombol hanya nonaktif bila
-  // alamat hub / token hub belum diisi di Pengaturan.
+  // kalibrasi atau antrean agent — kirim adalah POST ke hub
+  // yang tidak pernah menunggu jawaban. Tombol hanya
+  // nonaktif bila kolom kosong atau alamat hub / token hub
+  // belum diisi di Pengaturan.
   if (hubModeAktif(g)) {
     const btnH = $('#btn-kirim');
     const hintH = $('#composer-hint');
     if (!hubSiap()) {
       btnH.disabled = true;
-      hintH.textContent = 'Mode Hub menyala di grup ini, tapi alamat hub / token hub belum diisi. Buka "Pengaturan" di sidebar kiri bawah dan isi token hub sekali — sesudah itu grup ini membaca + menulis ke hub.';
+      hintH.textContent = 'Mode Hub belum siap. Isi alamat dan token hub di Pengaturan.';
     } else {
-      btnH.disabled = false;
-      hintH.textContent = 'Mode Hub: pesanmu terkirim langsung ke hub sebagai Bos dan TIDAK menunggu jawaban — kamu bisa langsung mengetik pesan berikutnya. Balasan anggota muncul sendiri di feed ini (sinkron tiap ±5 detik). Relay tidak jalan di grup ini.';
+      btnH.disabled = !$('#composer-input').value.trim() && !stagedAttachment;
+      hintH.textContent = 'Mode Hub aktif. Pesan terkirim langsung ke hub.';
     }
     return;
   }
@@ -1084,13 +2284,12 @@ function renderGroupComposerState() {
   const btn = $('#btn-kirim');
   const hint = $('#composer-hint');
   if (belum.length) {
-    btn.disabled = relayBusy;
-    hint.textContent = belum.map((m) => m.name).join(', ') + ' belum punya kalibrasi tersimpan. Kolom chatnya dicari otomatis saat pesan dikirim, pastikan akunnya sudah login di ruang akun.';
+    hint.textContent = 'Pastikan akun ' + belum.map((m) => m.name).join(', ') + ' sudah login di ruang akun.';
   } else {
-    btn.disabled = relayBusy;
-    hint.textContent = 'Ketik + Enter: aplikasi mengantar sendiri ke sesi Muse tiap anggota dan memanen semua balasannya ke sini — kamu cukup menunggu di grup ini. Tanpa @ = semua anggota ditanya; @Nama = hanya anggota itu.' +
-      (routerAktif(g) ? ' Router grup ini NYALA: pesanmu diantar berlabel pengirim dan balasan anggota yang men-@ anggota lain diteruskan berantai (maks 6 lompatan); ronde diskusi otomatis mati selama router menyala.' : '');
+    hint.textContent = 'Tanpa @ hanya Mate. @Nama hanya agent itu, dua @Nama keduanya menjawab. Tugas: judul @Nama.' +
+      (routerAktif(g) ? ' Router menyala.' : '');
   }
+  segarkanTombolKirim();
 }
 
 function setRelayStatus(text) {
@@ -1174,8 +2373,9 @@ const personalSeen = {};  // memberId -> teks balasan terakhir yang sudah diketa
 const personalCalon = {}; // memberId -> { text, count } kandidat balasan baru menunggu stabil
 
 async function pollRuangPersonal() {
-  if (!state || !state.members || relayBusy) return;
+  if (!state || !state.members) return;
   for (const m of state.members) {
+    if (antreanAgent.sibuk(m.id)) continue; // agent ini sedang menjawab, agent lain tetap diawasi
     const wv = webviews[m.id];
     if (!wv) continue; // webview belum pernah dibuat sesi ini: tidak bisa diawasi
     const calib = calibOf(m.id);
@@ -1203,51 +2403,154 @@ async function pollRuangPersonal() {
 }
 
 /*
- * Lampiran pesan grup (1.0.3): foto PNG/JPG/WebP atau video MP4, maks.
- * 15 MB. File disimpan LOKAL sebagai data URL menempel pada pesan pemilik
- * di file data aplikasi, dan tampil beneran di feed grup (gambar terlihat,
- * video bisa diputar).
+ * Lampiran pesan grup dan pribadi. Gambar dan dokumen masuk
+ * ke composer akun Muse lewat input berkas halamannya. Video
+ * dan dokumen besar naik ke Google Drive, tautannya masuk
+ * chat. Dokumen yang diterima: PDF, Markdown, teks, Word,
+ * Excel, PowerPoint, CSV, JSON, dan ZIP.
  *
- * KEJUJURAN RELAY: melampirkan file beneran ke UI web Muse TIDAK
- * diotomatiskan di build ini — elemen unggah situs Muse tidak termasuk
- * kalibrasi (yang terkalibrasi hanya kolom ketik, tombol kirim, balon
- * balasan) dan selector-nya tidak dikenal, jadi memaksakan otomasi unggah
- * berisiko merusak alur kirim tanpa bisa diuji di Mac. Fallback yang
- * diterapkan: relay menyampaikan ke tiap anggota KETERANGAN lampirannya
- * (jenis + nama file) di dalam teks pesan, ditulis apa adanya bahwa dari
- * sesi chat itu anggota hanya menerima keterangannya, bukan file aslinya.
+ * Batas yang tampil ke Bos: dokumen sampai 25 MB dicoba
+ * sebagai lampiran langsung ke muse.ai, berkas sampai
+ * 100 MB diterima untuk jalur Google Drive. Riwayat lokal
+ * dan snapshot Android menyimpan data berkas sampai sekitar
+ * 6 MB. Di atas itu berkas naik ke Drive supaya tetap bisa
+ * dibuka dari desktop dan HP.
  */
-let stagedAttachment = null; // { name, mime, dataUrl } | null
+let stagedAttachment = null;
+let stagedPribadiAttachment = null;
 const LAMPIRAN_MAKS = 15 * 1024 * 1024;
+const VIDEO_MAKS = 100 * 1024 * 1024;
+const DOKUMEN_MAKS = 100 * 1024 * 1024;
+const DOKUMEN_LANGSUNG_MAKS = 25 * 1024 * 1024;
+const LAMPIRAN_LOKAL_MAKS = 6 * 1024 * 1024;
+const EKSTENSI_DOKUMEN = ['md', 'zip', 'pdf', 'txt', 'docx', 'xlsx', 'pptx', 'csv', 'json'];
+const MIME_DOKUMEN = {
+  md: 'text/markdown', zip: 'application/zip', pdf: 'application/pdf',
+  txt: 'text/plain', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  csv: 'text/csv', json: 'application/json'
+};
+function ekstensiBerkas(nama) {
+  return (String(nama || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+}
+function apakahDokumen(att) {
+  return !!(att && (att.jenis === 'dokumen' || EKSTENSI_DOKUMEN.includes(ekstensiBerkas(att.name))));
+}
+function labelJenisLampiran(att) {
+  const ekst = ekstensiBerkas(att && att.name);
+  if (String((att && att.mime) || '').indexOf('video/') === 0) return 'Video';
+  if (String((att && att.mime) || '').indexOf('image/') === 0) return 'Gambar';
+  if (ekst === 'pdf') return 'Dokumen PDF';
+  if (ekst === 'zip') return 'Arsip ZIP';
+  if (ekst === 'md') return 'Dokumen Markdown';
+  if (ekst === 'txt') return 'Dokumen teks';
+  if (ekst === 'docx') return 'Dokumen Word';
+  if (ekst === 'xlsx') return 'Dokumen Excel';
+  if (ekst === 'pptx') return 'Dokumen PowerPoint';
+  if (ekst === 'csv') return 'Dokumen CSV';
+  if (ekst === 'json') return 'Dokumen JSON';
+  return 'Berkas';
+}
+function ikonJenisLampiran(att) {
+  const ekst = ekstensiBerkas(att && att.name);
+  if (String((att && att.mime) || '').indexOf('video/') === 0) return '🎬';
+  if (String((att && att.mime) || '').indexOf('image/') === 0) return '🖼';
+  if (ekst === 'zip') return '🗜';
+  if (ekst === 'pdf') return '📕';
+  return '📄';
+}
+function teksChipLampiran(att) {
+  const ukuran = att && att.size ? ' · ' + hubUkuranTampil(att.size) : '';
+  return ikonJenisLampiran(att) + ' ' + labelJenisLampiran(att) + ': ' +
+    ((att && att.name) || 'lampiran') + ukuran;
+}
 
 function renderLampiranChip() {
   const chip = $('#lampiran-chip');
   if (!stagedAttachment) {
     chip.classList.add('hidden');
+    segarkanTombolKirim();
     return;
   }
-  const jenis = stagedAttachment.mime.indexOf('video/') === 0
-    ? '🎬 Video'
-    : stagedAttachment.mime.indexOf('image/') === 0 ? '🖼 Foto' : '📎 File';
-  $('#lampiran-nama').textContent = jenis + ': ' + stagedAttachment.name;
+  $('#lampiran-nama').textContent = teksChipLampiran(stagedAttachment);
+  const pratinjau = $('#lampiran-pratinjau');
+  if (pratinjau) {
+    const gambar = stagedAttachment.mime.indexOf('image/') === 0;
+    pratinjau.classList.toggle('hidden', !gambar);
+    if (gambar) pratinjau.src = stagedAttachment.dataUrl;
+  }
   chip.classList.remove('hidden');
 }
 
-function prosesLampiran(file, done) {
+function renderLampiranPribadiChip() {
+  const chip = $('#pribadi-lampiran-chip');
+  if (!chip) return;
+  if (!stagedPribadiAttachment) { chip.classList.add('hidden'); segarkanTombolKirim(); return; }
+  $('#pribadi-lampiran-nama').textContent = teksChipLampiran(stagedPribadiAttachment);
+  const pratinjau = $('#pribadi-lampiran-pratinjau');
+  const gambar = stagedPribadiAttachment.mime.indexOf('image/') === 0;
+  pratinjau.classList.toggle('hidden', !gambar);
+  if (gambar) pratinjau.src = stagedPribadiAttachment.dataUrl;
+  chip.classList.remove('hidden');
+  segarkanTombolKirim();
+}
+
+function prosesLampiran(file, done, kabar) {
+  const beriKabar = kabar || setRelayStatus;
   if (!file) return;
+  const ekst = ekstensiBerkas(file.name);
   const isVideo = file.type.indexOf('video/') === 0;
   const isImage = file.type.indexOf('image/') === 0;
-  if (!isVideo && !isImage) {
-    setRelayStatus('Lampiran ditolak: hanya foto (PNG/JPG/WebP) atau video (MP4).');
+  const isDokumen = EKSTENSI_DOKUMEN.includes(ekst);
+  if (!isVideo && !isImage && !isDokumen) {
+    beriKabar('Lampiran ditolak: pilih gambar, video, atau dokumen PDF, MD, TXT, DOCX, XLSX, PPTX, CSV, JSON, ZIP.');
     return;
   }
-  if (file.size > LAMPIRAN_MAKS) {
-    setRelayStatus('Lampiran ditolak: ukuran ' + (file.size / 1048576).toFixed(1) + ' MB melebihi batas 15 MB.');
+  const batas = isVideo ? VIDEO_MAKS : isDokumen ? DOKUMEN_MAKS : LAMPIRAN_MAKS;
+  if (file.size > batas) {
+    beriKabar('Lampiran ditolak: ukuran ' + hubUkuranTampil(file.size) +
+      ' melebihi batas ' + Math.round(batas / 1048576) + ' MB.');
+    return;
+  }
+  if (isDokumen) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const att = {
+        name: file.name,
+        mime: file.type || MIME_DOKUMEN[ekst] || 'application/octet-stream',
+        size: file.size,
+        dataUrl: reader.result,
+        jenis: 'dokumen'
+      };
+      if (['md', 'txt', 'csv', 'json'].includes(ekst)) {
+        const isi = teksDariDataUrl(reader.result);
+        att.isiTeks = isi.slice(0, 120000);
+        att.cuplikan = isi.slice(0, 4000);
+      }
+      done(att);
+    };
+    reader.onerror = () => beriKabar('Dokumen gagal dibaca dari disk: ' + file.name);
+    reader.readAsDataURL(file);
     return;
   }
   if (isVideo) {
     const reader = new FileReader();
-    reader.onload = () => done({ name: file.name, mime: file.type, dataUrl: reader.result });
+    reader.onload = () => {
+      const selesai = (lebar, tinggi) => done({
+        name: file.name, mime: file.type, size: file.size, dataUrl: reader.result,
+        jenis: 'video', lebar: lebar || 0, tinggi: tinggi || 0
+      });
+      try {
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.onloadedmetadata = () => selesai(video.videoWidth, video.videoHeight);
+        video.onerror = () => selesai(0, 0);
+        video.src = reader.result;
+      } catch (err) {
+        selesai(0, 0);
+      }
+    };
     reader.readAsDataURL(file);
     return;
   }
@@ -1260,14 +2563,21 @@ function prosesLampiran(file, done) {
       const max = 1600;
       const scale = Math.min(1, max / Math.max(img.width, img.height));
       if (scale >= 1 && file.size <= 3 * 1024 * 1024) {
-        done({ name: file.name, mime: file.type, dataUrl: reader.result });
+        done({
+          name: file.name, mime: file.type, size: file.size, dataUrl: reader.result,
+          jenis: 'gambar',
+          lebar: img.naturalWidth || img.width, tinggi: img.naturalHeight || img.height
+        });
         return;
       }
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(img.width * scale));
       canvas.height = Math.max(1, Math.round(img.height * scale));
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      done({ name: file.name, mime: 'image/jpeg', dataUrl: canvas.toDataURL('image/jpeg', 0.88) });
+      done({
+        name: file.name, mime: 'image/jpeg', dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+        jenis: 'gambar', lebar: canvas.width, tinggi: canvas.height
+      });
     };
     img.src = reader.result;
   };
@@ -1995,7 +3305,59 @@ function teksDariDataUrl(dataUrl) {
   }
 }
 
+/* Rasio pratinjau media (1.0.56): ukuran asli dari elemen
+ * sumber atau berkas menentukan wadah. Poster vertikal
+ * tampil tegak di tengah, gambar mendatar tampil lebar, dan
+ * gambar persegi tetap persegi. Media lama tanpa metadata
+ * dikoreksi dari naturalWidth atau videoWidth sesudah dimuat. */
+function ukuranMediaLampiran(att) {
+  const lebar = Math.max(0, Math.min(20000, Math.round(Number(att && att.lebar) || 0)));
+  const tinggi = Math.max(0, Math.min(20000, Math.round(Number(att && att.tinggi) || 0)));
+  return lebar && tinggi ? { lebar, tinggi } : null;
+}
+function pratinjauMediaHtml(att, sumber, alt, jenis) {
+  const ukuran = ukuranMediaLampiran(att);
+  const rasio = ukuran ? (ukuran.lebar / ukuran.tinggi).toFixed(6) : '';
+  const gaya = rasio ? ' style="--rasio-media:' + rasio + '"' : '';
+  const atributUkuran = ukuran
+    ? ' width="' + ukuran.lebar + '" height="' + ukuran.tinggi + '"' : '';
+  const isi = jenis === 'video'
+    ? '<video class="msg-media" controls preload="metadata"' + atributUkuran +
+      ' src="' + hubEscTeks(sumber) + '"></video>'
+    : '<img class="msg-media" alt="' + hubEscTeks(alt) + '"' + atributUkuran +
+      ' src="' + hubEscTeks(sumber) + '">';
+  return '<div class="lampiran-media"' + gaya + '>' + isi + '</div>';
+}
+function betulkanRasioMedia(el) {
+  if (!el || !el.classList || !el.classList.contains('msg-media')) return;
+  const lebar = Number(el.naturalWidth || el.videoWidth || 0);
+  const tinggi = Number(el.naturalHeight || el.videoHeight || 0);
+  if (!lebar || !tinggi || !el.parentElement) return;
+  el.parentElement.style.setProperty('--rasio-media', String(lebar / tinggi));
+  el.setAttribute('width', String(lebar));
+  el.setAttribute('height', String(tinggi));
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('load', (e) => betulkanRasioMedia(e.target), true);
+  document.addEventListener('loadedmetadata', (e) => betulkanRasioMedia(e.target), true);
+}
+
 function lampiranHtml(att) {
+  if (att && att.perluDrive) {
+    const poster = att.poster
+      ? pratinjauMediaHtml(att, att.poster, 'Poster ' + (att.name || 'video'), 'gambar')
+      : '';
+    const namaPerlu = att.name || (apakahVideo(att) ? 'video' : 'dokumen');
+    const ukuranPerlu = att.size ? ' (' + hubUkuranTampil(att.size) + ')' : '';
+    const cuplikanPerlu = att.cuplikan
+      ? '<pre class="msg-media-teks">' + hubEscTeks(att.cuplikan) + '</pre>' : '';
+    return '<div class="lampiran-kotak lampiran-drive">' + poster + cuplikanPerlu +
+      '<span class="hub-file-chip">' + ikonJenisLampiran(att) + ' ' +
+      hubEscTeks(labelJenisLampiran(att) + ': ' + namaPerlu + ukuranPerlu) + '</span>' +
+      '<span>Berkas ini ada di ruang akun agent. Tautkan Google Drive di Pengaturan supaya berkas hasil kerja agent tersimpan sebagai tautan Drive di chat ini.</span>' +
+      '<span><button type="button" class="lampiran-tombol" data-buka-pengaturan-drive>Buka Pengaturan Google Drive</button> ' +
+      '<button type="button" class="lampiran-tombol" data-buka-ruang-akun>Buka ruang akun</button></span></div>';
+  }
   if (!att || (!att.dataUrl && !att.url)) return '';
   const sumber = att.dataUrl || att.url;
   const nama = att.name || 'lampiran';
@@ -2004,25 +3366,34 @@ function lampiranHtml(att) {
   lampiranTerdaftar.set(id, att);
   let pratinjau = '';
   if (jenis === 'gambar') {
-    pratinjau = '<img class="msg-media" alt="' + hubEscTeks(nama) + '" src="' + hubEscTeks(sumber) + '">';
+    pratinjau = pratinjauMediaHtml(att, sumber, nama, 'gambar');
+  } else if (jenis === 'video' && att.sumber === 'drive') {
+    pratinjau = att.poster
+      ? pratinjauMediaHtml(att, att.poster, 'Poster ' + nama, 'gambar')
+      : '';
   } else if (jenis === 'video') {
-    pratinjau = '<video class="msg-media" controls preload="metadata" src="' + hubEscTeks(sumber) + '"></video>';
+    pratinjau = pratinjauMediaHtml(att, sumber, nama, 'video');
   } else if (jenis === 'audio') {
     pratinjau = '<audio class="msg-media-audio" controls preload="metadata" src="' + hubEscTeks(sumber) + '"></audio>';
   } else if (jenis === 'pdf') {
     pratinjau = '<iframe class="msg-media-pdf" title="' + hubEscTeks(nama) + '" src="' + hubEscTeks(sumber) + '"></iframe>';
-  } else if (jenis === 'teks' && att.dataUrl) {
-    const isi = teksDariDataUrl(att.dataUrl);
+  } else if (jenis === 'teks' && (att.dataUrl || att.cuplikan || att.isiTeks)) {
+    const isi = att.cuplikan || att.isiTeks || teksDariDataUrl(att.dataUrl);
     if (isi) {
       pratinjau = '<pre class="msg-media-teks">' +
         hubEscTeks(isi.length > 4000 ? isi.slice(0, 4000) + '\n…' : isi) + '</pre>';
     }
   }
   const ukuran = att.size ? ' (' + hubUkuranTampil(att.size) + ')' : '';
+  const labelSumber = att.sumber === 'drive' ? 'Google Drive · ' : '';
+  const tombolSalin = att.url
+    ? '<button type="button" class="lampiran-tombol" data-lampiran-aksi="salin" data-lampiran-id="' + id + '">Salin tautan</button>' : '';
   return '<div class="lampiran-kotak">' + pratinjau +
-    '<div class="lampiran-baris"><span class="hub-file-chip">' + hubEscTeks(nama) + ukuran + '</span>' +
+    '<div class="lampiran-baris"><span class="hub-file-chip">' + ikonJenisLampiran(att) + ' ' +
+    hubEscTeks(labelSumber + labelJenisLampiran(att) + ': ' + nama + ukuran) + '</span>' +
     '<button type="button" class="lampiran-tombol" data-lampiran-aksi="simpan" data-lampiran-id="' + id + '">Simpan</button>' +
     '<button type="button" class="lampiran-tombol" data-lampiran-aksi="buka" data-lampiran-id="' + id + '">Buka</button>' +
+    tombolSalin +
     '</div></div>';
 }
 
@@ -2030,6 +3401,111 @@ function lampiranHtml(att) {
  * dengan feed relay. */
 function hubLampiranHtml(att) {
   return lampiranHtml(att);
+}
+function lampiranSemuaHtml(msg) {
+  if (!msg) return '';
+  return lampiranHtml(msg.attachment) +
+    (Array.isArray(msg.attachments) ? msg.attachments.map(lampiranHtml).join('') : '');
+}
+function apakahVideo(att) {
+  return !!(att && (att.jenis === 'video' || String(att.mime || '').indexOf('video/') === 0));
+}
+function unggahDriveBerkas(att, namaAgent) {
+  const unggah = window.api && (window.api.driveUnggahBerkas || window.api.driveUnggahVideo);
+  if (!unggah) {
+    throw new Error('Berkas besar butuh Google Drive. Tautkan akun Google di Pengaturan bagian Google Drive dulu.');
+  }
+  return unggah({
+    name: att.name, mime: att.mime, dataUrl: att.dataUrl,
+    jenis: att.jenis || (apakahVideo(att) ? 'video' : apakahDokumen(att) ? 'dokumen' : ''),
+    folderAgent: namaAgent || ''
+  });
+}
+function gabungHasilDrive(att, terunggah) {
+  return Object.assign({}, terunggah, {
+    jenis: att.jenis || terunggah.jenis || '',
+    poster: att.poster || '', lebar: att.lebar || 0, tinggi: att.tinggi || 0,
+    cuplikan: att.cuplikan || '', isiTeks: att.isiTeks || '',
+    dataUrlKirim: att.dataUrl && (att.size || 0) <= DOKUMEN_LANGSUNG_MAKS
+      ? att.dataUrl : ''
+  });
+}
+/* Lampiran kiriman Bos. Video selalu naik ke Drive.
+ * Dokumen di atas batas lokal sekitar 6 MB naik ke Drive.
+ * Dokumen sampai 25 MB tetap dicoba langsung ke composer
+ * akun Muse lewat dataUrlKirim sementara, riwayat chat
+ * menyimpan tautan Drive-nya. Di atas 25 MB agent menerima
+ * tautan Drive di teks pesan. */
+async function siapkanLampiranKirim(att, namaAgent) {
+  if (!att) return null;
+  if (apakahVideo(att)) {
+    const terunggah = await unggahDriveBerkas(att, namaAgent || 'Bos');
+    return gabungHasilDrive(att, terunggah);
+  }
+  if (apakahDokumen(att) && att.dataUrl && (att.size || 0) > LAMPIRAN_LOKAL_MAKS) {
+    const terunggah = await unggahDriveBerkas(att, namaAgent || 'Bos');
+    return gabungHasilDrive(att, terunggah);
+  }
+  return att;
+}
+/* Lampiran balasan agent. Gambar dan dokumen kecil lokal.
+ * Video dan dokumen di atas batas lokal naik ke Drive
+ * subfolder agent. Akun belum tertaut: kartu ajakan,
+ * berkas tetap bisa dibuka di ruang akun. */
+async function olahLampiranBalasan(att, anggota) {
+  if (!att) return null;
+  const namaAgent = anggota && anggota.name ? anggota.name : '';
+  const perluDrive = apakahVideo(att) ||
+    (apakahDokumen(att) && (att.size || 0) > LAMPIRAN_LOKAL_MAKS);
+  if (!perluDrive) return att;
+  const kartuPerluDrive = () => ({
+    name: att.name, mime: att.mime || (apakahVideo(att) ? 'video/mp4' : 'application/octet-stream'),
+    size: att.size || 0,
+    jenis: att.jenis || (apakahVideo(att) ? 'video' : 'dokumen'),
+    perluDrive: true, poster: att.poster || '',
+    lebar: att.lebar || 0, tinggi: att.tinggi || 0,
+    cuplikan: att.cuplikan || '', isiTeks: att.isiTeks || ''
+  });
+  if (att.sumber === 'drive' && att.url) return att;
+  if (att.dataUrl && window.api && (window.api.driveUnggahBerkas || window.api.driveUnggahVideo)) {
+    try {
+      const terunggah = await unggahDriveBerkas(att, namaAgent);
+      const hasil = gabungHasilDrive(att, terunggah);
+      delete hasil.dataUrlKirim;
+      return hasil;
+    } catch (err) {
+      return kartuPerluDrive();
+    }
+  }
+  if (att.url && !att.perluDrive) return att;
+  return kartuPerluDrive();
+}
+function lampiranUntukRelay(att) {
+  if (!att || apakahVideo(att)) return null;
+  const dataUrl = att.dataUrl || att.dataUrlKirim || '';
+  if (!dataUrl) return null;
+  return Object.assign({}, att, { dataUrl });
+}
+function teksLampiranRelay(text, att) {
+  let hasil = text || (att && apakahVideo(att) ? 'Lihat video ini.'
+    : att && apakahDokumen(att) ? 'Lihat dokumen terlampir ini.' : 'Lihat gambar ini.');
+  if (att && att.url && att.sumber === 'drive') {
+    hasil += '\n\n' + labelJenisLampiran(att) + ' terlampir di Google Drive: ' + att.url;
+  } else if (att) {
+    hasil += '\n\n[' + labelJenisLampiran(att) + ' terlampir: "' + att.name + '"]';
+  }
+  return hasil;
+}
+async function olahHasilBalasan(hasil, anggota) {
+  if (!hasil) return null;
+  const daftar = [];
+  const utama = await olahLampiranBalasan(hasil.attachment, anggota);
+  if (utama) daftar.push(utama);
+  for (const att of hasil.attachments || []) {
+    const olahan = await olahLampiranBalasan(att, anggota);
+    if (olahan) daftar.push(olahan);
+  }
+  return { text: hasil.text || hasil.balasan || '', attachment: daftar[0] || null, attachments: daftar.slice(1), kunciHalaman: hasil.key || hasil.nodeKey || '', waktuHalaman: hasil.waktuHalaman || '' };
 }
 
 async function simpanLampiran(att) {
@@ -2060,12 +3536,24 @@ async function simpanLampiran(att) {
 }
 
 if (typeof document !== 'undefined') document.addEventListener('click', async (e) => {
+  const tombolDrive = e.target.closest ? e.target.closest('[data-buka-pengaturan-drive]') : null;
+  if (tombolDrive) { showView('pengaturan'); return; }
+  const tombolRuang = e.target.closest ? e.target.closest('[data-buka-ruang-akun]') : null;
+  if (tombolRuang) {
+    const idRuang = Number(tombolRuang.dataset.bukaRuangAkun) || currentPrivateId || currentMemberId;
+    if (idRuang != null && memberById(idRuang)) bukaPanelAkun(idRuang);
+    else showView('beranda');
+    return;
+  }
   const tombol = e.target.closest ? e.target.closest('[data-lampiran-aksi]') : null;
   if (!tombol) return;
   const att = lampiranTerdaftar.get(tombol.dataset.lampiranId);
   if (!att) return;
   try {
-    if (tombol.dataset.lampiranAksi === 'simpan') {
+    if (tombol.dataset.lampiranAksi === 'salin' && att.url) {
+      await navigator.clipboard.writeText(att.url);
+      tampilStatusUnduhan({ nama: att.name || 'tautan', keadaan: 'selesai', pesan: 'Tautan tersalin.' });
+    } else if (tombol.dataset.lampiranAksi === 'simpan') {
       await simpanLampiran(att);
     } else if (att.url && window.api && window.api.bukaBerkas) {
       await window.api.bukaBerkas(att.url);
@@ -2560,7 +4048,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.51');
+    lines.push('DIAGNOSTIK PANEN GAGAL: KumpulMuse v1.0.85');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -2640,13 +4128,93 @@ async function tulisDiagPanen(m, info) {
  * di feed ("X belum menjawab") dan ronde lanjut ke anggota berikutnya.
  * Satu-satunya langkah manual yang tersisa: kalibrasi satu kali per akun.
  */
-async function kirimGrup() {
-  if (relayBusy) return;
+/* Coba lagi panen grup (1.0.58): hanya memanen balasan pesan
+ * yang masih Still sending melewati batas kirim. Pesan tidak
+ * pernah dikirim ulang dari sini. */
+async function ambilBalasanGrup(memberId) {
+  const m = memberById(memberId);
+  const pending = m && state.groupPending && state.groupPending[String(m.id)];
+  if (!m || !pending) return;
+  return jalanPerAgent(m, 'Menunggu balasan ' + m.name + '…', async () => {
+  try {
+    setRelayStatus('Mengirim ke ' + m.name + '… menunggu pengiriman selesai.');
+    const siap = await siapkanRelay(m, (teks) => setRelayStatus(teks));
+    const keadaan = await Relay.keadaanKirim(siap.wv, siap.calib, '');
+    if (keadaan.masihMengirim) {
+      setRelayStatus('Pesan ke ' + m.name + ' masih Still sending. Tunggu sebentar, lalu tekan Coba lagi.');
+      return;
+    }
+    setRelayStatus('Menunggu balasan ' + m.name + '…');
+    const hasil = await Relay.waitReplyDetail(siap.wv, siap.calib, {
+      baseline: pending.baseline || '', baselineNodeKey: pending.baselineNodeKey || '',
+      timeout: 90000, sentText: pending.sentText || '',
+      beforeRows: Array.isArray(pending.beforeRows) ? pending.beforeRows : null,
+      beforeMeta: pending.beforeMeta || null,
+      fingerprint: pending.fingerprint || null
+    });
+    const olah = hasil ? await olahHasilBalasan(hasil, m) : null;
+    if (!olah || (!olah.text && !olah.attachment)) {
+      setRelayStatus('Balasan ' + m.name + ' belum terpanen. Tekan Coba lagi untuk mengambilnya tanpa mengirim ulang.');
+      return;
+    }
+    delete state.groupPending[String(m.id)];
+    addMessageToState({
+      groupId: pending.groupId, senderType: 'member', memberId: m.id,
+      body: olah.text, round: pending.round || 1, verified: true,
+      attachment: olah.attachment || undefined, attachments: olah.attachments
+    });
+    tandaiAkunTerhubung(m);
+    bunyiNotif();
+    setRelayStatus('Balasan ' + m.name + ' masuk ✓');
+  } catch (err) {
+    setRelayStatus('Coba lagi gagal: ' + err.message);
+  } finally {
+    save();
+    renderGroupFeed();
+    renderGroupComposerState();
+  }
+  }, 'ambil-grup:' + m.id);
+}
+
+function aturanGrupSetting() {
+  return typeof AturanGrup !== 'undefined'
+    ? AturanGrup.normalisasi(state.settings && state.settings.aturanGrup)
+    : { tanpaMention: 'koordinator', diskusi: 'manual', konteks: 'ringkas', peranKetat: true };
+}
+function promptDiskusi(topikAwal) {
+  const g = groupById(currentGroupId);
+  if (!g) return;
+  const anggota = g.memberIds.map(memberById).filter(Boolean);
+  openModal('Mulai diskusi',
+    '<label>Topik diskusi<textarea id="f-diskusi-topik" rows="2" ' +
+    'placeholder="Contoh: produk mana yang dikunci untuk konten TikTok">' +
+    esc(topikAwal || '') + '</textarea></label>' +
+    '<p class="hint">Pilih peserta diskusi. Hanya peserta terpilih yang menerima relay dan menjawab.</p>' +
+    '<div class="check-list">' + anggota.map((m) =>
+      '<label class="check"><input type="checkbox" class="f-diskusi-peserta" value="' +
+      esc(m.name) + '"> <span><b>' + esc(m.name) + '</b> (' + esc(m.role || '') +
+      ')</span></label>').join('') + '</div>',
+    'Mulai diskusi', () => {
+      const topik = fieldValue('f-diskusi-topik');
+      const peserta = Array.from(document.querySelectorAll('.f-diskusi-peserta:checked'))
+        .map((el) => '@' + el.value);
+      if (!topik) { alert('Topik diskusi perlu diisi.'); return; }
+      if (peserta.length < 2) { alert('Pilih minimal dua peserta diskusi.'); return; }
+      kirimGrup('Diskusi: ' + topik + ' ' + peserta.join(' '), null);
+    });
+}
+
+async function kirimGrup(teksProgram, lampiranProgram) {
   const g = groupById(currentGroupId);
   if (!g) return;
   const input = $('#composer-input');
-  const text = input.value.trim();
-  const att = stagedAttachment;
+  const dariProgram = teksProgram != null;
+  const text = String(dariProgram ? teksProgram : input.value).trim();
+  const att = dariProgram ? lampiranProgram : stagedAttachment;
+  const bersihkanComposer = () => {
+    if (dariProgram) fokusComposer(input);
+    else kosongkanComposer('grup', g.id, input);
+  };
   if (!text && !att) return;
 
   // MODE HUB (1.0.25): grup ini tersambung ke hub — kirim =
@@ -2660,7 +4228,7 @@ async function kirimGrup() {
       setRelayStatus('Mode Hub menyala tapi alamat hub / token hub belum diisi — buka Pengaturan di sidebar. Pesanmu belum terkirim dan masih ada di kolom ketik.');
       return;
     }
-    kirimGrupHub(g, text, att, kutipanComposer);
+    kirimGrupHub(g, text, att, dariProgram ? null : kutipanComposer, dariProgram);
     return;
   }
 
@@ -2671,34 +4239,55 @@ async function kirimGrup() {
   // menghentikan rantai dan teksnya sendiri tidak diteruskan
   // (itu perintah, bukan pesan). Catatan penutup sebabnya
   // ditulis mesin rantai saat ia membuka gulungannya. Selama
-  // ronde + rantai berjalan composer memang terkunci relayBusy
-  // (persis seperti ronde diskusi 1.0.22), jadi kendali hidup
+  // ronde + rantai berjalan composer tetap bebas untuk agent lain, kendali hidup
   // di tengah rantai adalah tombol ⏹ Hentikan rantai; penjaga
   // ini menutup setiap jalan kirim yang terbuka selagi rantai
   // masih tercatat aktif.
-  if (routerAktif(g) && rantaiAktif && rantaiAktif.groupId === g.id) {
+  if (routerAktif(g) && rantaiAktifPerGrup[g.id]) {
     const stopPolos = !att && text.trim().toUpperCase() === 'STOP';
-    batalkanRantaiAktif(stopPolos ? 'stop' : 'bos');
+    batalkanRantaiAktif(stopPolos ? 'stop' : 'bos', g.id);
     if (stopPolos) {
-      input.value = '';
+      bersihkanComposer();
       closeMentionPopup();
       return;
     }
   }
 
   const allMembers = g.memberIds.map(memberById).filter(Boolean);
-  const members = parseMentionTargets(text, allMembers);
+  /* Aturan jawab grup (1.0.78): @Nama hanya agent itu, tanpa
+   * @ hanya koordinator, diskusi manual peserta pilihan Bos. */
+  const aturanGrup = aturanGrupSetting();
+  const sasaran = typeof AturanGrup !== 'undefined'
+    ? AturanGrup.sasaranJawab(text, allMembers, aturanGrup)
+    : { jenis: 'semua', members: parseMentionTargets(text, allMembers) };
+  if (sasaran.jenis === 'diskusi' && sasaran.members.length < 2) {
+    promptDiskusi(sasaran.topik);
+    return;
+  }
+  const diskusiManual = sasaran.jenis === 'diskusi';
+  const sasaranAwal = sasaran.members;
+  const members = sasaranAwal.filter((m) =>
+    !antreanAgent.sidikSama(m.id, 'grup:' + g.id + ':' + text));
+  if (!members.length) {
+    setRelayStatus('Pesan yang sama sedang dikirim ke agent tujuan yang sama.');
+    return;
+  }
   const round = state.messages.filter((x) => x.groupId === g.id).reduce((mx, x) => Math.max(mx, x.round || 1), 1) + 1;
+  members.forEach((m) => { putaranToolAgent[m.id] = 0; });
 
   // Teks yang diteruskan relay: pesan pemilik + (bila ada lampiran)
   // keterangan lampiran yang jujur — anggota menerima jenis + nama file,
   // bukan file aslinya (lihat catatan KEJUJURAN RELAY di prosesLampiran).
-  let relayText = text;
+  let lampiranKirim = null;
   if (att) {
-    const jenis = att.mime.indexOf('video/') === 0 ? 'video' : 'foto';
-    relayText = (text ? text + '\n\n' : '') +
-      '[Lampiran ' + jenis + ': "' + att.name + '" — file ini tampil di feed grup KumpulMuse di aplikasi. Dari sesi chat ini kamu hanya menerima keterangan lampirannya, bukan file aslinya; tanggapi berdasarkan konteks pesan Bos.]';
+    try {
+      lampiranKirim = await siapkanLampiranKirim(att, 'Bos');
+    } catch (err) {
+      setRelayStatus(err.message + ' Lampiran tetap terpasang, pesan belum terkirim.');
+      return;
+    }
   }
+  const relayText = teksLampiranRelay(text, lampiranKirim);
 
   // LABEL PENGIRIM ROUTER (1.0.24): hanya bila router grup ini
   // menyala, pesan pemilik diantar berlabel "[<nama grup> — dari
@@ -2708,24 +4297,80 @@ async function kirimGrup() {
   // akun. Router mati: antarText === relayText persis, perilaku
   // 1.0.22 utuh sampai ke byte terakhir yang terkirim.
   const antarText = routerAktif(g) ? routerLabelPesan(g.name, 'Bos', relayText) : relayText;
+  /* Konteks hemat kuota: tiap agent menerima instruksi
+   * perannya dan ringkasan relevan saja. */
+  const pesanBosSebelumnya = state.messages
+    .filter((x) => x.groupId === g.id && x.senderType === 'owner')
+    .sort((x, y) => y.id - x.id)[0];
+  const teksUntukSasaran = (m) => {
+    if (typeof AturanGrup === 'undefined') return antarText;
+    const tugasAktif = tugasDaftar().find((t) =>
+      t.memberId === m.id && t.kolom === 'dikerjakan' && !t.dibatalkan);
+    return AturanGrup.teksUntukAgent(antarText, m, aturanGrup, {
+      topik: g.topic || '',
+      pesanBosTerakhir: pesanBosSebelumnya ? pesanBosSebelumnya.body : '',
+      tugasAktif: tugasAktif ? tugasAktif.judul : ''
+    });
+  };
 
   const ownerMsg = { groupId: g.id, senderType: 'owner', memberId: null, body: text, round, verified: false };
-  if (att) ownerMsg.attachment = att;
+  if (lampiranKirim) {
+    ownerMsg.attachment = Object.assign({}, lampiranKirim);
+    delete ownerMsg.attachment.dataUrlKirim;
+  }
   addMessageToState(ownerMsg);
-  save();
-  input.value = '';
+  bersihkanComposer();
   closeMentionPopup();
-  stagedAttachment = null;
-  renderLampiranChip();
+  if (!dariProgram) {
+    stagedAttachment = null;
+    renderLampiranChip();
+  }
 
-  relayBusy = true;
-  liveRound = { groupId: g.id, order: members.map((m) => m.id), statuses: {} };
-  members.forEach((m) => { liveRound.statuses[m.id] = 'Menunggu giliran…'; });
+  /* Tugas Bos di grup (1.0.76): bentuk Tugas: judul @Agent,
+   * Tugas untuk Agent: judul, atau @Agent kerjakan judul
+   * langsung menjadi kartu kanban dan perintah kerja. Ronde
+   * diskusi grup tidak jalan untuk pesan tugas ini. */
+  const tugasBos = typeof EksekusiTugas !== 'undefined'
+    ? EksekusiTugas.parseTugasBos(text, allMembers) : [];
+  if (tugasBos.length) {
+    const dibuat = tugasBos.map((tb) => {
+      const t = Kanban.normalisasiTugas({
+        id: Kanban.idBerikut(tugasDaftar()),
+        judul: tb.judul, deskripsi: tb.deskripsi,
+        memberId: tb.memberId, kolom: 'belum',
+        sumber: 'tugas bos grup', groupId: g.id,
+        dibuatAt: Date.now(), diubahAt: Date.now()
+      }, state.members, kategoriDaftar(), state.projects);
+      state.tasks.push(t);
+      return t;
+    });
+    addMessageToState({
+      groupId: g.id, senderType: 'system', memberId: null, round,
+      verified: false,
+      body: 'Tugas diterima dan langsung dikerjakan: ' +
+        dibuat.map((t) => {
+          const mm = memberById(t.memberId);
+          return (mm ? mm.name : 'Agent') + ' mengerjakan "' + t.judul + '"';
+        }).join(', ') + '. Kemajuan dan berkas hasil masuk grup ini dan kartu kanban.'
+    });
+    save(); renderGroupFeed(); renderKanban(); renderHome();
+    dibuat.forEach((t) => {
+      jalankanEksekusiTugas(t.id, {
+        groupId: g.id,
+        lampiran: lampiranKirim || null
+      });
+    });
+    return;
+  }
+
+  buatLiveRound(g, members, 'Menunggu giliran…');
+  members.forEach((m) => tetapkanStatusMenunggu(m, 'Menunggu giliran ' + m.name + '…'));
   renderGroupFeed();
   renderGroupComposerState();
 
   let terjawab = 0;
   const repliesByMember = {}; // memberId -> teks balasan ronde utama
+  const repliesLampiranByMember = {};
   try {
     /*
      * RONDE PARALEL (1.0.7) — syarat pemilik: "ketika aku test di
@@ -2751,26 +4396,29 @@ async function kirimGrup() {
      * (semua anggota terpanen atau timeout), memakai balasan yang
      * berhasil terpanen, dengan aturan tepat-satu-kali yang sama.
      */
-    const lanes = await Promise.all(members.map(async (m) => {
-      const lane = { m, wv: null, calib: null, ok: false, baseline: '', baselineNodeKey: '', diag: {}, beforeRows: null, beforeMeta: null, fingerprint: null, sentText: antarText };
+    const lanes = await Promise.all(members.map((m) => jalanPerAgent(
+      m, 'Menunggu balasan ' + m.name + '…', async () => {
+      const lane = { m, wv: null, calib: null, ok: false, baseline: '', baselineNodeKey: '', diag: {}, beforeRows: null, beforeMeta: null, fingerprint: null, sentText: teksUntukSasaran(m) };
       try {
         if (isApiMember(m)) {
-          setLiveStatus(m.id, m.name + ' sedang menjawab lewat API…');
+          setLiveStatus(g.id, m.id, m.name + ' sedang menjawab lewat API…');
           setRelayStatus('Menunggu balasan API ' + m.name + '…');
-          const replyApi = await tanyaAnggotaApi(m, g, antarText);
+          const hasilApi = await tanyaAnggotaApi(m, g, teksUntukSasaran(m), lampiranKirim);
           terjawab += 1;
-          repliesByMember[m.id] = replyApi;
-          setLiveStatus(m.id, null);
-          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: replyApi, round, verified: true });
+          repliesByMember[m.id] = hasilApi.text;
+          if (hasilApi.attachment) repliesLampiranByMember[m.id] = hasilApi;
+          setLiveStatus(g.id, m.id, null);
+          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: hasilApi.text, round, verified: true, attachment: hasilApi.attachment || undefined, attachments: hasilApi.attachments });
           bunyiNotif();
           save();
           renderGroupFeed();
-          setRelayStatus('Balasan ' + m.name + ' masuk ✓');
+          tandaiAkunTerhubung(m);
+        setRelayStatus('Balasan ' + m.name + ' masuk ✓');
           return lane;
         }
-        setLiveStatus(m.id, 'Menyiapkan ' + m.name + '…');
+        setLiveStatus(g.id, m.id, 'Menyiapkan ' + m.name + '…');
         setRelayStatus('Menyiapkan sesi ' + m.name + '…');
-        const siapRelay = await siapkanRelay(m, (teks) => setLiveStatus(m.id, teks));
+        const siapRelay = await siapkanRelay(m, (teks) => setLiveStatus(g.id, m.id, teks));
         const wv = siapRelay.wv;
         const calib = siapRelay.calib;
         lane.wv = wv;
@@ -2813,19 +4461,19 @@ async function kirimGrup() {
             updateAkunStatus();
           }
         }
-        setLiveStatus(m.id, 'Menghubungi sesi Muse ' + m.name + '…');
+        setLiveStatus(g.id, m.id, 'Menghubungi sesi Muse ' + m.name + '…');
         if (!m.personaSent) {
-          setLiveStatus(m.id, 'Mengirim perkenalan persona ke ' + m.name + '…');
+          setLiveStatus(g.id, m.id, 'Mengirim perkenalan persona ke ' + m.name + '…');
           setRelayStatus('Mengirim perkenalan persona ke ' + m.name + '…');
           const basePersona = await Relay.readBaseline(wv, calib);
           const snapPersona = await Relay.snapshotRows(wv, calib);
           await Relay.sendWithRetry(wv, calib, m.persona, { nama: m.name });
-          setLiveStatus(m.id, 'Mencari balasan ' + m.name + '…');
+          setLiveStatus(g.id, m.id, 'Mencari balasan ' + m.name + '…');
           await Relay.waitReply(wv, calib, { baseline: basePersona.text, baselineNodeKey: basePersona.nodeKey, timeout: 90000, sentText: m.persona, beforeRows: snapPersona.rows, beforeMeta: snapPersona.meta, fingerprint: lane.fingerprint || null });
           m.personaSent = true;
           save();
         }
-        setLiveStatus(m.id, 'Mengirim pesan ke sesi Muse ' + m.name + '…');
+        setLiveStatus(g.id, m.id, 'Mengirim ke ' + m.name + '…');
         const base = await Relay.readBaseline(wv, calib);
         lane.baseline = base.text;
         lane.baselineNodeKey = base.nodeKey;
@@ -2836,39 +4484,54 @@ async function kirimGrup() {
         const snapLane = await Relay.snapshotRows(wv, calib);
         lane.beforeRows = snapLane.rows;
         lane.beforeMeta = snapLane.meta;
-        const kiriman = teksDenganKonteksSkill(m, antarText);
+        const kiriman = teksDenganKonteksSkill(m, teksUntukSasaran(m));
         lane.sentText = kiriman.teks;
-        await Relay.sendWithRetry(wv, calib, kiriman.teks, { nama: m.name });
+        if (lampiranKirim) setLiveStatus(g.id, m.id, m.name + ' sedang memeriksa berkas…');
+        await Relay.sendWithRetry(wv, calib, kiriman.teks, { nama: m.name, attachment: lampiranUntukRelay(lampiranKirim), onStatus: (teks) => setLiveStatus(g.id, m.id, teks) });
         tandaiKonteksSkillTerkirim(m, kiriman.hash);
         lane.ok = true;
-        setLiveStatus(m.id, m.name + ' sedang menjawab…');
+        catatRelay(m, 'antar-terkirim', 'grup=' + g.name);
+        setLiveStatus(g.id, m.id, 'Menunggu balasan ' + m.name + '…');
         setRelayStatus('Menunggu balasan ' + m.name + '… (balasan dipanen otomatis)');
       } catch (err) {
-        setLiveStatus(m.id, null);
+        catatRelay(m, 'antar-gagal', 'sebab=' + String(err && err.message || err).slice(0, 200));
+        setLiveStatus(g.id, m.id, null);
+        tandaiIndikatorGagal(m, 'grup:' + g.id, g.id,
+          m.name + ' gagal menjawab. Rincian kegagalannya ada di catatan grup ini.');
+        if (err && err.masihMengirim && !isApiMember(m)) {
+          if (!state.groupPending || typeof state.groupPending !== 'object') state.groupPending = {};
+          state.groupPending[String(m.id)] = {
+            groupId: g.id, round, sentText: lane.sentText || antarText,
+            baseline: lane.baseline || '', baselineNodeKey: lane.baselineNodeKey || '',
+            beforeRows: lane.beforeRows || null, beforeMeta: lane.beforeMeta || null,
+            fingerprint: lane.fingerprint || null, ts: Date.now()
+          };
+        }
         addMessageToState({
           groupId: g.id, senderType: 'system', memberId: m.id, round, verified: false,
+          gagalRelay: isApiMember(m) || (err && err.masihMengirim)
+            ? undefined : { memberId: m.id, teks: text },
           body: isApiMember(m)
-            ? 'Provider API ' + m.name + ' gagal menjawab: ' + err.message
-            : 'Pesan gagal diantar ke ' + m.name + ': ' + err.message + ' Cek ruang akunnya (login + kalibrasi).'
+            ? 'Provider API ' + m.name + ' gagal menjawab: ' + Gateway.pesanGalatBersih(err, providerUntukAnggota(m))
+            : err && err.masihMengirim
+              ? err.message
+              : 'Pesan gagal diantar ke ' + m.name + '. ' + err.message
         });
         save();
         renderGroupFeed();
         setRelayStatus('Gagal meneruskan ke ' + m.name + ' — anggota lain tetap berjalan.');
       }
-      return lane;
-    }));
-
-    // FASE PANEN PARALEL (1.0.7): semua jalur yang antarnya berhasil
-    // dipanen bersamaan; balasan dipasang ke feed begitu mendarat.
-    await Promise.all(lanes.filter((l) => l.ok).map(async (lane) => {
-      const m = lane.m;
+      if (lane.ok) {
       const wv = lane.wv;
       const calib = lane.calib;
-      const reply = await Relay.waitReply(wv, calib, { baseline: lane.baseline, baselineNodeKey: lane.baselineNodeKey, timeout: 150000, sentText: lane.sentText || antarText, diag: lane.diag, beforeRows: lane.beforeRows, beforeMeta: lane.beforeMeta, fingerprint: lane.fingerprint || null });
-      if (reply) {
+      const hasilPanen = await Relay.waitReplyDetail(wv, calib, { baseline: lane.baseline, baselineNodeKey: lane.baselineNodeKey, timeout: 150000, sentText: lane.sentText || antarText, diag: lane.diag, beforeRows: lane.beforeRows, beforeMeta: lane.beforeMeta, fingerprint: lane.fingerprint || null,
+        onStatus: (kode) => setLiveStatus(g.id, m.id, teksStatusPanen(m, kode)) });
+      const hasilOlah = hasilPanen ? await olahHasilBalasan(hasilPanen, m) : null;
+      const reply = hasilOlah ? hasilOlah.text : null;
+      if (reply || (hasilOlah && hasilOlah.attachment)) {
         terjawab += 1;
         repliesByMember[m.id] = reply;
-        setLiveStatus(m.id, null); // kartu status digantikan balasan asli
+        setLiveStatus(g.id, m.id, null); // kartu status digantikan balasan asli
         // Panen jalur B (1.0.20): balasan dari pratinjau daftar
         // obrolan yang terindikasi kepotong di sumbernya tetap
         // diposting apa adanya, dengan catatan jujur di bawahnya —
@@ -2877,14 +4540,18 @@ async function kirimGrup() {
         const bodyReply = lane.diag && lane.diag.pratinjauKepotong
           ? reply + '\n(pratinjau kepotong — balasan ini dibaca dari pratinjau daftar obrolan; teks lengkapnya ada di ruang akun ' + m.name + ')'
           : reply;
-        addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: bodyReply, round, verified: true });
+        if (hasilOlah.attachment) repliesLampiranByMember[m.id] = hasilOlah;
+        addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: bodyReply, round, verified: true, attachment: hasilOlah.attachment || undefined, attachments: hasilOlah.attachments, kunciHalaman: hasilOlah.kunciHalaman || '', waktuHalaman: hasilOlah.waktuHalaman || '' });
         personalSeen[m.id] = reply; // sinkronkan baseline pengawas personal: jangan dibunyikan dua kali
         bunyiNotif(); // (1.0.5) balasan masuk feed grup -> bunyi notifikasi
         save();
         renderGroupFeed();
+        tandaiAkunTerhubung(m);
         setRelayStatus('Balasan ' + m.name + ' masuk ✓');
       } else {
-        setLiveStatus(m.id, null);
+        setLiveStatus(g.id, m.id, null);
+        tandaiIndikatorGagal(m, 'grup:' + g.id, g.id,
+          m.name + ' gagal menjawab sampai batas waktu. Balasannya belum terpanen ke grup ini.');
         // DETEKSI VOICE NOTE (1.0.5): tidak ada balasan teks yang
         // terpanen belum tentu anggota diam — akun yang menjawab
         // pakai voice note (suara) memang tidak meninggalkan teks
@@ -2949,7 +4616,10 @@ async function kirimGrup() {
           setRelayStatus(m.name + ' belum menjawab sampai batas waktu — lanjut ke anggota berikutnya.');
         }
       }
-    }));
+          }
+      return lane;
+    }, 'grup:' + g.id + ':' + text) || Promise.resolve(null)));
+
     setRelayStatus('Selesai: ' + terjawab + ' dari ' + members.length + ' anggota menjawab. Semua balasan yang masuk sudah ada di feed grup.');
     // RONDE DISKUSI (1.0.3): hanya untuk broadcast (bukan @Nama satu
     // target) dan hanya bila minimal 2 balasan terkumpul. Tepat SATU
@@ -2962,15 +4632,21 @@ async function kirimGrup() {
     // dua mekanisme antar otomatis yang hidup bersamaan akan saling
     // menumpuk pesan di akun anggota. Grup tanpa router memakai
     // cabang diskusi persis 1.0.22 di bawah ini.
-    if (routerAktif(g)) {
-      await jalankanRantaiRouter(g, allMembers, repliesByMember, round, text);
-    } else if (members.length > 1 && terjawab >= 2) {
+    if (routerAktif(g) && !diskusiManual) {
+      await jalankanRantaiRouter(g, allMembers, repliesByMember, round, text, repliesLampiranByMember);
+    } else if (members.length > 1 && terjawab >= 2 &&
+        (diskusiManual || aturanGrup.diskusi === 'otomatis')) {
       await jalankanRondeDiskusi(g, members, repliesByMember, round);
+    } else if (!diskusiManual) {
+      /* Panggilan koordinator (1.0.80): balasan Mate yang
+       * menyebut @Nama meneruskan panggilan ke agent itu,
+       * walau router grup mati. Batas dua agent yang
+       * dipanggil, agent lain tetap diam. */
+      await jalankanPanggilanKoordinator(g, allMembers, members,
+        repliesByMember, round, text, aturanGrup);
     }
 
   } finally {
-    liveRound = null;
-    relayBusy = false;
     renderGroupFeed();
     renderGroupComposerState();
   }
@@ -2989,8 +4665,7 @@ async function kirimGrup() {
  * tidak ada pemicu dari balasan anggota.
  */
 async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
-  liveRound = { groupId: g.id, order: members.map((m) => m.id), statuses: {} };
-  members.forEach((m) => { liveRound.statuses[m.id] = 'Menunggu giliran diskusi…'; });
+  buatLiveRound(g, members, 'Menunggu giliran diskusi…');
   addMessageToState({
     groupId: g.id, senderType: 'system', memberId: null, round, verified: false,
     body: '💬 Ronde diskusi — tiap anggota menerima rangkuman balasan anggota lain dan diminta menanggapi (setuju / tidak setuju / tambahan / koreksi). Satu ronde saja, tidak berlanjut otomatis.'
@@ -3001,35 +4676,39 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
 
   const ringkas = (t) => (t.length > 500 ? t.slice(0, 500) + '…' : t);
 
-  for (const m of members) {
+  await Promise.all(members.map((m) => jalanPerAgent(
+    m, m.name + ' sedang menanggapi diskusi…', async () => {
     const others = members.filter((x) => x.id !== m.id && repliesByMember[x.id]);
-    if (!others.length) { setLiveStatus(m.id, null); continue; }
+    if (!others.length) { setLiveStatus(g.id, m.id, null); return; }
     const prompt =
       'Ronde diskusi grup (satu kali saja, tidak berlanjut): Bos baru saja bertanya di grup kami dan ini balasan teman-temanmu:\n\n' +
       others.map((x) => '- ' + x.name + ': ' + ringkas(repliesByMember[x.id])).join('\n') +
       '\n\nTanggapi singkat dari sudut pandang peranmu: setuju, tidak setuju, tambahan, atau koreksi — sebutkan nama teman yang kamu tanggapi. Kalau kamu tidak punya tanggapan, balas PERSIS: TANPA TANGGAPAN';
     try {
-      setLiveStatus(m.id, 'Membaca balasan teman-temannya…');
+      setLiveStatus(g.id, m.id, 'Membaca balasan teman-temannya…');
       setRelayStatus('Ronde diskusi: menunggu tanggapan ' + m.name + '…');
       if (isApiMember(m)) {
-        const replyApi = await tanyaAnggotaApi(m, g, prompt);
-        setLiveStatus(m.id, null);
-        if (replyApi && !/^\s*TANPA TANGGAPAN/i.test(replyApi)) {
-          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: replyApi, round, verified: true, discussion: true });
+        const hasilApi = await tanyaAnggotaApi(m, g, prompt);
+        const replyApi = hasilApi.text;
+        setLiveStatus(g.id, m.id, null);
+        if (((replyApi && !/^\s*TANPA TANGGAPAN/i.test(replyApi)) || hasilApi.attachment) &&
+            !(replyApi && typeof SidikPesan !== 'undefined' && SidikPesan.teksSama({ body: replyApi }, { body: repliesByMember[m.id] || '' }))) {
+          addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: replyApi, round, verified: true, discussion: true, attachment: hasilApi.attachment || undefined, attachments: hasilApi.attachments });
           bunyiNotif();
           save();
           renderGroupFeed();
-          setRelayStatus('Tanggapan diskusi ' + m.name + ' masuk ✓');
+          tandaiAkunTerhubung(m);
+        setRelayStatus('Tanggapan diskusi ' + m.name + ' masuk ✓');
         }
-        continue;
+        return;
       }
-      const siapDiskusi = await siapkanRelay(m, (teks) => setLiveStatus(m.id, teks));
+      const siapDiskusi = await siapkanRelay(m, (teks) => setLiveStatus(g.id, m.id, teks));
       const wv = siapDiskusi.wv;
       const calib = siapDiskusi.calib;
       // Pemanasan + antar-ulang yang sama seperti ronde utama (1.0.4);
       // diskusi bersifat best-effort: webview yang tetap tidak siap
       // sesudah pemanasan dilewati tanpa catatan memaksa.
-      setLiveStatus(m.id, 'Menyiapkan ' + m.name + '…');
+      setLiveStatus(g.id, m.id, 'Menyiapkan ' + m.name + '…');
       // Penyiapan sidik jari untuk panen diskusi (1.0.15):
       // sama seperti ronde utama — BUKAN gerbang. Gerbang
       // 1.0.14 di sini dulu melewati anggota yang sidik
@@ -3048,29 +4727,35 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
       const kirimanDiskusi = teksDenganKonteksSkill(m, prompt);
       await Relay.sendWithRetry(wv, calib, kirimanDiskusi.teks, { nama: m.name });
       tandaiKonteksSkillTerkirim(m, kirimanDiskusi.hash);
-      setLiveStatus(m.id, m.name + ' sedang menanggapi diskusi…');
+      setLiveStatus(g.id, m.id, m.name + ' sedang menanggapi diskusi…');
       const diagDiskusi = {};
-      const reply = await Relay.waitReply(wv, calib, { baseline: baseDiskusi.text, baselineNodeKey: baseDiskusi.nodeKey, timeout: 90000, sentText: kirimanDiskusi.teks, beforeRows: snapDiskusi.rows, beforeMeta: snapDiskusi.meta, diag: diagDiskusi, fingerprint: sjD.fingerprint || null });
+      const hasilDiskusi = await Relay.waitReplyDetail(wv, calib, { baseline: baseDiskusi.text, baselineNodeKey: baseDiskusi.nodeKey, timeout: 90000, sentText: kirimanDiskusi.teks, beforeRows: snapDiskusi.rows, beforeMeta: snapDiskusi.meta, diag: diagDiskusi, fingerprint: sjD.fingerprint || null,
+        onStatus: (kode) => setLiveStatus(g.id, m.id, teksStatusPanen(m, kode)) });
+      const olahDiskusi = hasilDiskusi ? await olahHasilBalasan(hasilDiskusi, m) : null;
+      const reply = olahDiskusi ? olahDiskusi.text : null;
       if (!reply) {
         // Diskusi tetap tanpa catatan memaksa di feed (aturan
         // 1.0.3), tapi timeout-nya kini meninggalkan berkas
         // diagnostik seperti ronde utama (kamera 1.0.8).
         await tulisDiagPanen(m, { grup: g.name, sentText: prompt, beforeRows: snapDiskusi.rows, beforeMeta: snapDiskusi.meta, diag: diagDiskusi });
       }
-      setLiveStatus(m.id, null);
-      if (reply && !/^\s*TANPA TANGGAPAN/i.test(reply)) {
-        addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: reply, round, verified: true, discussion: true });
+      setLiveStatus(g.id, m.id, null);
+      if (((reply && !/^\s*TANPA TANGGAPAN/i.test(reply)) || (olahDiskusi && olahDiskusi.attachment)) &&
+          !(reply && typeof SidikPesan !== 'undefined' && SidikPesan.teksSama({ body: reply }, { body: repliesByMember[m.id] || '' }))) {
+        addMessageToState({ groupId: g.id, senderType: 'member', memberId: m.id, body: reply, round, verified: true, discussion: true, attachment: olahDiskusi.attachment || undefined, attachments: olahDiskusi.attachments, kunciHalaman: olahDiskusi.kunciHalaman || '', waktuHalaman: olahDiskusi.waktuHalaman || '' });
         personalSeen[m.id] = reply; // sinkronkan baseline pengawas personal
         bunyiNotif(); // (1.0.5) tanggapan diskusi masuk feed -> bunyi notifikasi
         save();
         renderGroupFeed();
+        tandaiAkunTerhubung(m);
         setRelayStatus('Tanggapan diskusi ' + m.name + ' masuk ✓');
       }
     } catch (err) {
-      setLiveStatus(m.id, null); // diskusi: lewati tanpa memaksa
+      setLiveStatus(g.id, m.id, null); // diskusi: lewati tanpa memaksa
+      tandaiIndikatorGagal(m, 'grup:' + g.id, g.id,
+        m.name + ' gagal menanggapi diskusi sampai batas waktu.');
     }
-  }
-  liveRound = null;
+    }, 'diskusi:' + g.id + ':' + round + ':' + m.id) || Promise.resolve(null)));
   renderGroupFeed();
   setRelayStatus('Ronde diskusi selesai. Lanjut menunggu pesan Bos berikutnya.');
 }
@@ -3088,8 +4773,7 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
  *
  * Satu rantai lahir dari satu pesan pemicu Bos: semua balasan
  * ronde utama yang men-@ anggota lain jadi benihnya. Rantai
- * berjalan di dalam ronde yang sama (relayBusy tetap terkunci,
- * persis ronde diskusi) dan diproses antrean melebar (BFS):
+ * berjalan lewat antrean per agent tujuan (1.0.64) dan diproses antrean melebar (BFS):
  * satu antar menunggu panennya selesai sebelum antar
  * berikutnya ke akun mana pun — aturan keras desain 5 (satu
  * antar belum terpanen = tidak ada antar kedua ke akun yang
@@ -3101,7 +4785,7 @@ async function jalankanRondeDiskusi(g, members, repliesByMember, round) {
  * persis; yang istimewa hanya perannya (Leader), dan itu hidup
  * di isi pesan, bukan di kode ini.
  */
-let rantaiAktif = null; // { groupId, chain } | null
+const rantaiAktifPerGrup = {}; // groupId -> { groupId, chain }
 
 function routerAktif(g) {
   return !!(g && g.routerOn === true);
@@ -3117,10 +4801,12 @@ function catatSistemGrup(g, round, body) {
   if (currentView === 'grup' && currentGroupId === g.id) renderGroupFeed();
 }
 
-function batalkanRantaiAktif(sebab) {
-  if (!rantaiAktif) return false;
-  routerBatalkan(rantaiAktif.chain, sebab);
-  if (rantaiAktif.chain._picuBatal) rantaiAktif.chain._picuBatal();
+function batalkanRantaiAktif(sebab, groupId) {
+  const aktif = groupId != null ? rantaiAktifPerGrup[groupId]
+    : Object.values(rantaiAktifPerGrup)[0];
+  if (!aktif) return false;
+  routerBatalkan(aktif.chain, sebab);
+  if (aktif.chain._picuBatal) aktif.chain._picuBatal();
   return true;
 }
 
@@ -3132,7 +4818,7 @@ function renderRouterToggle() {
   }
   const stop = $('#btn-stop-rantai');
   if (stop) {
-    stop.classList.toggle('hidden', !(rantaiAktif && currentGroupId != null && rantaiAktif.groupId === currentGroupId));
+    stop.classList.toggle('hidden', !(currentGroupId != null && rantaiAktifPerGrup[currentGroupId]));
   }
 }
 
@@ -3145,18 +4831,18 @@ function renderRouterToggle() {
  * hasilnya dibuang (rantai sudah ditutup; balasan yang tetap
  * tiba sesudahnya tidak dirouting).
  */
-async function antarRantaiKeAnggota(g, m, teksAntar, chain) {
+async function antarRantaiKeAnggota(g, m, teksAntar, chain, lampiranAsal) {
   if (isApiMember(m)) {
-    setLiveStatus(m.id, m.name + ' sedang menjawab lewat API (rantai)…');
-    const balasanApi = await Promise.race([
-      tanyaAnggotaApi(m, g, teksAntar),
+    setLiveStatus(g.id, m.id, m.name + ' sedang menjawab lewat API (rantai)…');
+    const hasilApi = await Promise.race([
+      tanyaAnggotaApi(m, g, teksAntar, lampiranAsal && lampiranAsal.attachment),
       chain._janjiBatal
     ]);
-    setLiveStatus(m.id, null);
-    return balasanApi || null;
+    setLiveStatus(g.id, m.id, null);
+    return hasilApi || null;
   }
-  setLiveStatus(m.id, 'Menyiapkan ' + m.name + '…');
-  const siapRantai = await siapkanRelay(m, (teks) => setLiveStatus(m.id, teks));
+  setLiveStatus(g.id, m.id, 'Menyiapkan ' + m.name + '…');
+  const siapRantai = await siapkanRelay(m, (teks) => setLiveStatus(g.id, m.id, teks));
   const wv = siapRantai.wv;
   const calib = siapRantai.calib;
   const sj = await Relay.sidikJariUntukPanen(wv, calib);
@@ -3168,21 +4854,27 @@ async function antarRantaiKeAnggota(g, m, teksAntar, chain) {
   }
   const base = await Relay.readBaseline(wv, calib);
   const snap = await Relay.snapshotRows(wv, calib);
-  const kirimanRantai = teksDenganKonteksSkill(m, teksAntar);
-  await Relay.sendWithRetry(wv, calib, kirimanRantai.teks, { nama: m.name });
+  const attRantai = lampiranAsal && lampiranAsal.attachment;
+  const teksRantai = attRantai && attRantai.url && attRantai.sumber === 'drive'
+    ? teksAntar + '\n\n' + labelJenisLampiran(attRantai) +
+      ' terlampir di Google Drive: ' + attRantai.url : teksAntar;
+  const kirimanRantai = teksDenganKonteksSkill(m, teksRantai);
+  await Relay.sendWithRetry(wv, calib, kirimanRantai.teks, { nama: m.name, attachment: lampiranUntukRelay(lampiranAsal && lampiranAsal.attachment) });
   tandaiKonteksSkillTerkirim(m, kirimanRantai.hash);
-  setLiveStatus(m.id, m.name + ' sedang menjawab (rantai)…');
+  setLiveStatus(g.id, m.id, m.name + ' sedang menjawab (rantai)…');
   const diagR = {};
-  const balasan = await Promise.race([
-    Relay.waitReply(wv, calib, { baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 90000, sentText: kirimanRantai.teks, beforeRows: snap.rows, beforeMeta: snap.meta, diag: diagR, fingerprint: sj.fingerprint || null }),
+  const hasilRantai = await Promise.race([
+    Relay.waitReplyDetail(wv, calib, { baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 90000, sentText: kirimanRantai.teks, beforeRows: snap.rows, beforeMeta: snap.meta, diag: diagR, fingerprint: sj.fingerprint || null,
+      onStatus: (kode) => setLiveStatus(g.id, m.id, teksStatusPanen(m, kode)) }),
     chain._janjiBatal
   ]);
-  setLiveStatus(m.id, null);
-  if (balasan) personalSeen[m.id] = balasan; // sinkronkan pengawas personal, sama seperti ronde utama/diskusi
-  return balasan || null;
+  setLiveStatus(g.id, m.id, null);
+  const balasan = hasilRantai ? await olahHasilBalasan(hasilRantai, m) : null;
+  if (balasan && balasan.text) personalSeen[m.id] = balasan.text;
+  return balasan;
 }
 
-async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teksPemicu) {
+async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teksPemicu, repliesLampiranByMember) {
   // Benih: balasan ronde utama yang men-@ anggota LAIN. Balasan
   // tanpa @ = pesan lantai terbuka (desain 1.2): cukup tampil di
   // feed, tidak melahirkan rantai. Pindai berjalan melawan
@@ -3203,9 +4895,9 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
   const judul = String(teksPemicu || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'diskusi grup';
   const chain = routerBuatRantai(judul, Date.now());
   chain._janjiBatal = new Promise((resolve) => { chain._picuBatal = () => resolve(null); });
-  rantaiAktif = { groupId: g.id, chain };
+  rantaiAktifPerGrup[g.id] = { groupId: g.id, chain };
   renderRouterToggle();
-  liveRound = { groupId: g.id, order: grupMembers.map((m) => m.id), statuses: {} };
+  buatLiveRound(g, grupMembers, null);
   // Jejak awal untuk deteksi pengulangan: pesan pemicu + balasan
   // benih adalah pesan-pesan rantai pertama.
   routerNilaiBalasan(chain, null, String(teksPemicu || ''));
@@ -3248,25 +4940,30 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
         const pingpong = routerCatatAntar(chain, item.dari.id, target.id, Date.now());
         let balasan = null;
         try {
-          balasan = await antarRantaiKeAnggota(g, target, teksAntar, chain);
+          balasan = await jalanPerAgent(target, target.name + ' sedang menjawab (rantai)…',
+            () => antarRantaiKeAnggota(g, target, teksAntar, chain, item.lampiran || (repliesLampiranByMember && repliesLampiranByMember[item.dari.id])),
+            'rantai:' + g.id + ':' + round + ':' + target.id + ':' + chain.antarTotal);
         } catch (err) {
-          setLiveStatus(target.id, null);
+          setLiveStatus(g.id, target.id, null);
+          tandaiIndikatorGagal(target, 'grup:' + g.id, g.id,
+            target.name + ' gagal menjawab rantai sampai batas waktu.');
           balasan = null; // antar/panen cabang ini gagal: cabang selesai tanpa memaksa (best-effort, seperti diskusi)
         }
         if (chain.batal) { tutupPaksa = chain.sebabBatal === 'bos' ? 'bos' : 'stop'; break; }
         if (pingpong) { tutupPaksa = 'ping-pong'; break; }
-        if (!balasan) continue; // tidak terpanen / voice note (desain 10: voice note tidak dirouting) -> cabang ini selesai
-        addMessageToState({ groupId: g.id, senderType: 'member', memberId: target.id, body: balasan, round, verified: true, rantai: true });
+        if (!balasan || (!balasan.text && !balasan.attachment)) continue;
+        const teksBalasan = balasan.text || '';
+        addMessageToState({ groupId: g.id, senderType: 'member', memberId: target.id, body: teksBalasan, round, verified: true, rantai: true, attachment: balasan.attachment || undefined, attachments: balasan.attachments });
         bunyiNotif(); // balasan rantai masuk feed -> bunyi notifikasi, sama seperti balasan lain
         save();
         renderGroupFeed();
         setRelayStatus('Balasan rantai ' + target.name + ' masuk ✓');
-        if (routerNilaiBalasan(chain, target.id, balasan)) { tutupPaksa = 'pengulangan'; break; }
-        if (routerSudahDiroute(chain, target.id, balasan)) continue; // idempoten (desain 1.4): pesan yang sama tidak pernah diantar dua kali
-        routerTandaiDiroute(chain, target.id, balasan);
-        const targetsLanjut = routerScanMentions(balasan, grupMembers, target.id);
+        if (routerNilaiBalasan(chain, target.id, teksBalasan)) { tutupPaksa = 'pengulangan'; break; }
+        if (routerSudahDiroute(chain, target.id, teksBalasan)) continue; // idempoten (desain 1.4): pesan yang sama tidak pernah diantar dua kali
+        routerTandaiDiroute(chain, target.id, teksBalasan);
+        const targetsLanjut = routerScanMentions(teksBalasan, grupMembers, target.id);
         if (targetsLanjut.length) {
-          antrean.push({ dari: target, teks: balasan, targets: targetsLanjut, kedalaman: item.kedalaman + 1 });
+          antrean.push({ dari: target, teks: teksBalasan, lampiran: balasan, targets: targetsLanjut, kedalaman: item.kedalaman + 1 });
         }
       }
       if (tutupPaksa) { sebabTutup = tutupPaksa; break; }
@@ -3275,8 +4972,7 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
       if (rencana.kuota < item.targets.length) { sebabTutup = 'antar-total'; break; }
     }
   } finally {
-    rantaiAktif = null;
-    liveRound = null;
+    delete rantaiAktifPerGrup[g.id];
     renderRouterToggle();
     renderGroupFeed();
   }
@@ -3284,6 +4980,85 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
   // feed (desain 2) — tidak ada rantai yang berhenti diam-diam.
   catatSistemGrup(g, round, routerCatatanTutup(sebabTutup, chain));
   setRelayStatus('Rantai router selesai. Lanjut menunggu pesan Bos berikutnya.');
+}
+
+/*
+ * PANGGILAN KOORDINATOR (1.0.80). Bos menulis "@mate, panggil
+ * agent elsa", Mate menjawab "@Elsa, dipanggil Bos", lalu Elsa
+ * harus benar-benar menerima relay dan menjawab di grup.
+ * Sebelumnya mention dalam balasan agent hanya teks, tidak
+ * memicu apa pun selama router grup mati.
+ *
+ * Aturannya sempit supaya kuota tetap hemat: rantai hanya
+ * lahir dari balasan koordinator, agent yang dipanggil boleh
+ * memanggil satu agent berikutnya, batas dua agent yang
+ * dipanggil dalam satu pesan Bos, agent yang sudah terlibat
+ * tidak dipanggil lagi, agent lain diam total. Antar dan
+ * panen memakai antarRantaiKeAnggota yang sama dengan router.
+ */
+async function jalankanPanggilanKoordinator(g, grupMembers, sasaranAwal,
+    repliesByMember, round, teksBos, aturanGrup) {
+  if (typeof AturanGrup === 'undefined') return;
+  const koordinator = AturanGrup.koordinatorDari(grupMembers);
+  if (!koordinator || !repliesByMember[koordinator.id]) return;
+  const terlibatIds = (sasaranAwal || []).map((m) => m.id);
+  const antrean = [{
+    dari: koordinator, teks: repliesByMember[koordinator.id], awal: true
+  }];
+  let jumlahDipanggil = 0;
+  const chain = routerBuatRantai('panggilan koordinator', Date.now());
+  chain._janjiBatal = new Promise(() => {});
+  buatLiveRound(g, grupMembers, null);
+  while (antrean.length && jumlahDipanggil < AturanGrup.PANGGILAN_MAKS) {
+    const item = antrean.shift();
+    const targets = AturanGrup.rencanaPanggilan({
+      pengirim: item.dari, teks: item.teks, members: grupMembers,
+      terlibatIds, jumlahDipanggil, awal: item.awal
+    });
+    for (const target of targets) {
+      jumlahDipanggil += 1;
+      terlibatIds.push(target.id);
+      setRelayStatus(item.dari.name + ' memanggil ' + target.name + '…');
+      const isi = AturanGrup.teksPanggilan({
+        pesanBos: teksBos, pengirim: item.dari, teksBalasan: item.teks
+      });
+      const tugasAktif = tugasDaftar().find((t) =>
+        t.memberId === target.id && t.kolom === 'dikerjakan' && !t.dibatalkan);
+      const teksAntar = AturanGrup.teksUntukAgent(isi, target, aturanGrup, {
+        topik: g.topic || '',
+        tugasAktif: tugasAktif ? tugasAktif.judul : ''
+      });
+      let balasan = null;
+      try {
+        balasan = await jalanPerAgent(target,
+          target.name + ' sedang menjawab panggilan…',
+          () => antarRantaiKeAnggota(g, target, teksAntar, chain, null),
+          'panggilan:' + g.id + ':' + round + ':' + target.id);
+      } catch (err) {
+        setLiveStatus(g.id, target.id, null);
+        tandaiIndikatorGagal(target, 'grup:' + g.id, g.id,
+          target.name + ' gagal menjawab panggilan ' + item.dari.name + '.');
+        catatSistemGrup(g, round, 'Panggilan ke ' + target.name +
+          ' gagal diantar. Buka ruang akun ' + target.name +
+          ', pastikan sudah login, lalu panggil lagi.');
+      }
+      if (!balasan || (!balasan.text && !balasan.attachment)) continue;
+      addMessageToState({
+        groupId: g.id, senderType: 'member', memberId: target.id,
+        body: balasan.text || '', round, verified: true, rantai: true,
+        attachment: balasan.attachment || undefined,
+        attachments: balasan.attachments
+      });
+      bunyiNotif();
+      save();
+      renderGroupFeed();
+      setRelayStatus('Balasan panggilan ' + target.name + ' masuk ✓');
+      if (balasan.text) {
+        antrean.push({ dari: target, teks: balasan.text, awal: false });
+      }
+    }
+  }
+  renderGroupFeed();
 }
 
 /*
@@ -3304,7 +5079,7 @@ async function jalankanRantaiRouter(g, grupMembers, repliesByMember, round, teks
  * - KIRIM = POST /messages sebagai bos, NON-BLOCKING:
  *   composer dibersihkan seketika, pesan tampil optimistis,
  *   konfirmasi server menggantikannya; composer TIDAK PERNAH
- *   terkunci menunggu jawaban (relayBusy tidak disentuh).
+ *   terkunci menunggu jawaban (antrean agent tidak disentuh).
  * - RELAY MATI di grup ini: antar/panen/ronde diskusi/router
  *   tidak berjalan — kirimGrup bercabang ke sini sebelum
  *   menyentuh mesin relay, dan renderGroupFeed bercabang ke
@@ -3469,7 +5244,7 @@ async function hubPollTick() {
     if (currentView === 'grup' && currentGroupId === g.id) renderGroupFeed();
   }
   // BEL OTOMATIS (1.0.26): antrean bel yang tertahan
-  // relayBusy dicoba lagi pada putaran polling ini.
+  // antrean agent tujuan dicoba lagi pada putaran polling ini.
   hubBelPompa().catch(() => { /* pompa tidak pernah melempar keluar */ });
 }
 
@@ -3478,11 +5253,11 @@ async function hubPollTick() {
  * membersihkan composer dan memasang pesan optimistis LALU
  * melepaskan POST-nya; tidak ada await yang menahan composer
  * (pemanggil kirimGrup tidak meng-await fungsi ini), tidak ada
- * relayBusy, tidak ada menunggu balasan siapa pun. POST gagal
+ * antrean agent, tidak ada menunggu balasan siapa pun. POST gagal
  * -> pesan optimistis ditandai GAGAL di feed (tidak hilang
  * diam-diam) dan status di atas composer menyebut sebabnya.
  */
-function kirimGrupHub(g, text, att, balas) {
+function kirimGrupHub(g, text, att, balas, dariProgram) {
   const input = $('#composer-input');
   // BERBAGI FILE (1.0.29): lampiran di atas 30 MB ditolak di
   // sini juga (penjaga kedua sesudah staging) — composer
@@ -3493,10 +5268,13 @@ function kirimGrupHub(g, text, att, balas) {
     return;
   }
   if (!text && !att) return;
-  input.value = '';
+  if (dariProgram) fokusComposer(input);
+  else kosongkanComposer('grup', g.id, input);
   closeMentionPopup();
-  stagedAttachment = null;
-  renderLampiranChip();
+  if (!dariProgram) {
+    stagedAttachment = null;
+    renderLampiranChip();
+  }
   // BALAS-KUTIP (1.0.30): kutipan yang sedang terpasang ikut
   // terkirim sebagai reply_to; bar kutipan dibersihkan di
   // sini (titik yang sama dengan lampiran) — penolakan
@@ -3588,19 +5366,20 @@ function kirimGrupHub(g, text, att, balas) {
  * - Anggota yang relay-nya belum dikonfigurasi atau chat-nya
  *   belum terkunci (tidak ada sidik jari tersimpan) DILEWATI
  *   diam-diam — feed hub tetap jalan untuknya.
- * - Selagi ronde relay grup lain berjalan (relayBusy),
- *   antar-bangun ditahan: webview anggota tidak boleh direbut
- *   di tengah ronde.
+ * - Antar-bangun masuk antrean agent tujuan (1.0.64):
+ *   agent yang sedang menjawab mengantrekan antar ini,
+ *   agent lain tetap dibangunkan bersamaan.
  */
-async function hubAntarBangun(m, teksBangun) {
-  const wv = ensureWebview(m);
-  const calib = calibOf(m.id);
-  await Relay.sidikJariUntukPanen(wv, calib);
-  await Relay.sendWithRetry(wv, calib, teksBangun, { nama: m.name });
+function hubAntarBangun(m, teksBangun) {
+  return jalanPerAgent(m, 'Mengirim ke ' + m.name + '…', async () => {
+    const wv = ensureWebview(m);
+    const calib = calibOf(m.id);
+    await Relay.sidikJariUntukPanen(wv, calib);
+    await Relay.sendWithRetry(wv, calib, teksBangun, { nama: m.name });
+  }, 'hub-bangun:' + m.id + ':' + teksBangun);
 }
 
 function hubBangunkan(g, isiPesanTerkirim, penulisAsal) {
-  if (relayBusy) return;
   const anggotaGrup = g.memberIds.map(memberById).filter(Boolean);
   // Konfirmasi kosong (1.0.27): kiriman pemilik yang isinya
   // hanya "Siap @luna" dkk. juga tidak membangunkan siapa
@@ -3613,7 +5392,8 @@ function hubBangunkan(g, isiPesanTerkirim, penulisAsal) {
   hubSasaranBangun(isiPesanTerkirim, anggotaGrup, penulisAsal || null).forEach((m) => {
     if (!isCalibrated(m.id)) return; // relay belum dikonfigurasi: lewati diam-diam
     if (!sidikJariCalib(calibOf(m.id))) return; // chat belum terkunci: lewati diam-diam
-    hubAntarBangun(m, teks).catch(() => { /* best-effort: kegagalan satu anggota tidak berbunyi */ });
+    const antar = hubAntarBangun(m, teks);
+    if (antar) antar.catch(() => { /* best-effort: kegagalan satu anggota tidak berbunyi */ });
   });
 }
 
@@ -3651,10 +5431,9 @@ function hubBangunkan(g, isiPesanTerkirim, penulisAsal) {
  * - ANTRE + JEDA: bel masuk antrean dan diantar satu-satu
  *   oleh hubBelPompa dengan jeda global 1,5 dtk + jeda per
  *   akun 4 dtk (angka jeda antar rantai yang sudah
- *   terbukti). Selagi relayBusy (ronde relay grup lain
- *   berjalan) pompa BERHENTI dan antrean menunggu — dicoba
- *   lagi pada putaran polling berikutnya; tidak ada
- *   webview yang direbut di tengah ronde.
+ *   terbukti). Bel masuk antrean agent tujuan (1.0.64), jadi agent
+ *   yang sedang menjawab tidak menahan bel agent lain
+ *   dan webview yang sama tidak direbut di tengah ronde.
  * - Anggota belum terkalibrasi / chat belum terkunci
  *   dilewati diam-diam, persis antar-bangun 1.0.25.
  */
@@ -3667,7 +5446,6 @@ async function hubBelPompa() {
   hubBelJalan = true;
   try {
     while (hubBelAntrean.length) {
-      if (relayBusy) break; // antre: putaran polling berikutnya mencoba lagi
       const item = hubBelAntrean[0];
       const jeda = Math.max(
         HUB_BEL_JEDA_GLOBAL_MS - (Date.now() - hubBelAntarTerakhir.global),
@@ -3675,11 +5453,11 @@ async function hubBelPompa() {
         0
       );
       if (jeda > 0) await tungguMs(jeda);
-      if (relayBusy) break;
       hubBelAntrean.shift();
       hubBelAntarTerakhir.global = Date.now();
       hubBelAntarTerakhir.perAkun[item.m.id] = Date.now();
-      await hubAntarBangun(item.m, item.teks).catch(() => { /* best-effort: kegagalan satu anggota tidak berbunyi */ });
+      const antarBel = hubAntarBangun(item.m, item.teks);
+      if (antarBel) antarBel.catch(() => { /* best-effort: kegagalan satu anggota tidak berbunyi */ });
     }
   } finally {
     hubBelJalan = false;
@@ -3819,9 +5597,10 @@ function renderHubFeed(g) {
     if (typeof msg.id === 'number' && msg.id > 0) ikatMenuPesanHub(card, g, msg);
   });
   const kartuSetujuHub = document.createElement('div');
-  kartuSetujuHub.innerHTML = kartuPersetujuanHtml(null);
+  kartuSetujuHub.innerHTML = kartuPersetujuanHtml(null) + kartuPersetujuanToolHtml(null);
   while (kartuSetujuHub.firstChild) feedEl.appendChild(kartuSetujuHub.firstChild);
   ikatKartuPersetujuan(feedEl);
+  ikatKartuPersetujuanTool(feedEl);
   // SCROLL (1.0.26): terapkan keputusan — 'bawah' melompat
   // ke pesan terbaru + pil hilang; 'tahan'/'tetap'
   // mengembalikan posisi persis ('tahan' + pil tampil).
@@ -4035,6 +5814,30 @@ function bukaMenuPesanRelay(x, y, msg) {
   }
   tambahItemMenu(menu, '📋 Salin', () => { tutupMenuPesan(); salinKeClipboard(msg.body || ''); });
   tambahItemMenu(menu, '🔗 Bagikan', () => { tutupMenuPesan(); salinKeClipboard(msg.body || ''); });
+  if (typeof DiscordKumpul !== 'undefined') {
+    const kunci = DiscordKumpul.kunciChat('grup', msg.groupId);
+    const sudah = DiscordKumpul.pesanTersimpan(dState(), kunci, msg.id);
+    tambahItemMenu(menu, sudah ? '⚑ Lepas dari tersimpan' : '⚑ Simpan pesan', () => {
+      tutupMenuPesan();
+      const mDari = memberById(msg.memberId);
+      DiscordKumpul.toggleSimpanPesan(dState(), {
+        kunci, pesanId: msg.id,
+        dari: msg.senderType === 'owner' ? state.owner.name : (mDari ? mDari.name : 'Agent'),
+        isi: msg.body || '', ts: msg.ts
+      });
+      save(); renderDiscordDaftar();
+    });
+    tambahItemMenu(menu, '📌 Pin atau lepas pin chat', () => {
+      tutupMenuPesan();
+      DiscordKumpul.togglePin(dState(), kunci);
+      save(); renderDiscordDaftar();
+    });
+    tambahItemMenu(menu, '● Tandai belum dibaca', () => {
+      tutupMenuPesan();
+      DiscordKumpul.tandaiBelumDibaca(dState(), kunci, 1);
+      save(); renderDiscordDaftar();
+    });
+  }
   const catatan = document.createElement('div');
   catatan.className = 'pm-catatan';
   catatan.textContent = 'Reaksi emoji + balas-kutip hanya ada di grup Mode Hub.';
@@ -4100,17 +5903,90 @@ function skillById(id) { return (state.skills || []).find((s) => s.id === id) ||
 function labelProvider(p) {
   if (!p) return 'Provider API';
   const preset = Gateway.presetById(p.preset);
-  return preset.nama + (p.model ? ' · ' + p.model : ' · model belum dipilih');
+  return preset.nama + (p.model ? ' · ' + (p.modelLabel || p.model) : ' · model belum dipilih');
+}
+/* Lampiran data URL sangat besar di riwayat lama membuat
+ * startup berat dan renderer bisa gagal menggambar. Isi
+ * berkas di atas batas ini dilepas, nama dan metadata tetap
+ * tampil sebagai chip. Berkas aslinya tetap ada di ruang akun
+ * atau Google Drive bila sudah tersimpan di sana. */
+const LAMPIRAN_DATAURL_MAKS = 16 * 1024 * 1024;
+function ringankanLampiran(att) {
+  if (!att || typeof att !== 'object') return att;
+  ['dataUrl', 'posterDataUrl'].forEach((kunci) => {
+    if (typeof att[kunci] === 'string' && att[kunci].length > LAMPIRAN_DATAURL_MAKS) {
+      delete att[kunci];
+      att.perluDrive = true;
+      att.catatanBesar = 'Lampiran besar diringankan dari riwayat lokal supaya aplikasi tetap ringan dibuka.';
+    }
+  });
+  return att;
+}
+function ringankanPesan(msg) {
+  if (!msg || typeof msg !== 'object') return msg;
+  if (msg.attachment) ringankanLampiran(msg.attachment);
+  if (Array.isArray(msg.attachments)) msg.attachments.forEach(ringankanLampiran);
+  return msg;
 }
 function normalisasiStateBaru() {
+  if (!state || typeof state !== 'object') state = {};
+  if (!state.settings || typeof state.settings !== 'object') state.settings = { museUrl: 'https://muse.ai/' };
+  if (typeof AturanGrup !== 'undefined') {
+    state.settings.aturanGrup = AturanGrup.normalisasi(state.settings.aturanGrup);
+  }
+  if (!state.calibrations || typeof state.calibrations !== 'object') state.calibrations = {};
+  const objekSaja = (x) => x && typeof x === 'object';
+  state.members = (Array.isArray(state.members) ? state.members : []).filter(objekSaja);
+  state.messages = (Array.isArray(state.messages) ? state.messages : []).filter(objekSaja).map(ringankanPesan);
+  /* Riwayat lama yang sudah dobel dibersihkan saat aplikasi
+   * dibuka, satu salinan dipertahankan (1.0.65). */
+  if (typeof SidikPesan !== 'undefined') state.messages = SidikPesan.bersihkanDobel(state.messages);
+  state.groups = (Array.isArray(state.groups) ? state.groups : []).filter(objekSaja);
+  state.groups.forEach((g) => {
+    if (!Array.isArray(g.memberIds)) g.memberIds = state.members.map((m) => m.id);
+    g.memberIds = g.memberIds.filter((id) => state.members.some((m) => m.id === id));
+    if (typeof g.name !== 'string' || !g.name) g.name = 'Grup Tim';
+  });
+  if (!state.groups.length) {
+    state.groups = [{ id: 1, name: 'Grup Tim', topic: 'Koordinasi akun Muse', memberIds: state.members.map((m) => m.id) }];
+  }
   if (!Array.isArray(state.archivedMembers)) state.archivedMembers = [];
-  if (!Array.isArray(state.providers)) state.providers = [];
-  if (!Array.isArray(state.skills)) state.skills = [];
+  state.archivedMembers = state.archivedMembers.filter(objekSaja);
+  state.providers = (Array.isArray(state.providers) ? state.providers : []).filter(objekSaja);
+  state.skills = (Array.isArray(state.skills) ? state.skills : []).filter(objekSaja);
+  /* Plugin MCP (1.0.68): data lama belum punya plugins,
+   * dibuatkan contoh berkas lokal sekali. Daftar kosong
+   * dihormati, contoh terhapus tidak muncul lagi sendiri. */
+  if (!Array.isArray(state.plugins)) {
+    state.plugins = [{
+      id: 1, name: 'Berkas lokal', jenis: 'berkas', folder: '',
+      enabled: true, tools: [], status: 'mati', statusPesan: '',
+      terakhirTerhubung: 0, serverInfo: ''
+    }];
+  }
+  state.plugins = state.plugins.map((x) => PluginMcp.normalisasiPlugin(x)).filter(Boolean);
+  if (!Array.isArray(state.pluginLog)) state.pluginLog = [];
+  state.pluginLog = state.pluginLog.filter(objekSaja).slice(-PluginMcp.MAKS_LOG);
+  if (!Array.isArray(state.pluginApprovals)) state.pluginApprovals = [];
+  state.pluginApprovals = state.pluginApprovals
+    .map((x) => PluginMcp.normalisasiPersetujuan(x)).filter(Boolean);
+  AgentKumpul.normalisasiKategori(state);
+  if (typeof DiscordKumpul !== 'undefined') DiscordKumpul.pastikan(state);
   state.members.forEach((m) => {
     if (!m.kind) m.kind = 'muse';
     if (!Array.isArray(m.skillIds)) m.skillIds = [];
+    if (!Array.isArray(m.pluginIds)) m.pluginIds = [];
+    m.pluginIds = m.pluginIds.map(Number)
+      .filter((id) => state.plugins.some((pl) => pl.id === id));
+    if (typeof m.name !== 'string' || !m.name) m.name = 'Agent';
+    if (typeof m.role !== 'string') m.role = '';
     AvatarRobot.normalisasi(m);
   });
+  /* Humanizer bawaan (1.0.84): terpasang ke semua agent lama
+   * dan baru, akun Muse dan Provider API. Agent yang dilepas
+   * pemilik lewat Atur skill ditandai humanizerDilepas dan
+   * pilihan itu dihormati di sini. */
+  SkillMd.pastikanHumanizer(state);
   if (!state.owner) state.owner = { name: 'Bos', role: 'Pemilik', color: '#3e7cb1', photo: null };
   AvatarRobot.normalisasi(state.owner);
   if (!Array.isArray(state.projects) || !Array.isArray(state.reports)) {
@@ -4122,8 +5998,39 @@ function normalisasiStateBaru() {
   state.reports = state.reports.map((x) => Proyek.normalisasiLaporan(x));
   if (!Array.isArray(state.sessions)) state.sessions = [];
   state.sessions = state.sessions.map((x) => Sesi.normalisasiSesi(x, state.members));
+  /* Kanban (1.0.66): data lama belum punya tasks, dibuatkan
+   * contoh awal dari anggota yang ada supaya papan langsung
+   * terbaca gunanya. Semua bisa diubah atau dihapus. */
+  if (!Array.isArray(state.tasks)) {
+    const idAgent = (i) => (state.members[i] ? state.members[i].id : null);
+    state.tasks = [
+      { id: 1, judul: 'Susun rencana kerja tim', memberId: idAgent(0), kolom: 'dikerjakan', kemajuan: 40, kemajuanTeks: 'Pembagian peran sudah disepakati di grup.', sumber: 'contoh' },
+      { id: 2, judul: 'Riset bahan dan referensi', memberId: idAgent(1), kolom: 'belum', kemajuan: 0, kemajuanTeks: '', sumber: 'contoh' },
+      { id: 3, judul: 'Periksa hasil sebelum diserahkan', memberId: idAgent(2), kolom: 'menunggu', kemajuan: 90, kemajuanTeks: 'Menunggu keputusan Bos.', sumber: 'contoh' }
+    ].filter((t) => t.memberId != null);
+  }
+  state.tasks = state.tasks
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => Kanban.normalisasiTugas(x, state.members, state.categories, state.projects));
+  /* Kerapian papan (1.0.78): kartu tool lama dihapus dari
+   * papan, kartu fragmen tanpa perintah Bos ditandai perlu
+   * dibersihkan dan tidak dijalankan otomatis. */
+  state.tasks = Kanban.migrasiKartuLama(state.tasks).tasks;
+  if (!Array.isArray(state.rencanaTugas)) state.rencanaTugas = [];
+  state.rencanaTugas = state.rencanaTugas
+    .map((x) => Kanban.normalisasiRencana(x, state.members)).filter(Boolean);
   state.privateChats = Proyek.normalisasiChatPribadi(state.privateChats);
+  Object.keys(state.privateChats || {}).forEach((kunci) => {
+    const daftar = state.privateChats[kunci];
+    if (Array.isArray(daftar)) {
+      daftar.forEach(ringankanPesan);
+      if (typeof SidikPesan !== 'undefined') {
+        state.privateChats[kunci] = SidikPesan.bersihkanDobelPribadi(daftar, kunci);
+      }
+    }
+  });
   if (!state.privatePending || typeof state.privatePending !== 'object') state.privatePending = {};
+  if (!state.groupPending || typeof state.groupPending !== 'object') state.groupPending = {};
 }
 function anggotaDariProvider(p) {
   return state.members.find((m) => isApiMember(m) && m.providerId === p.id) || null;
@@ -4134,7 +6041,7 @@ function sinkronAnggotaProvider(p) {
     m = {
       id: AgentKumpul.idBerikutAgent(state), name: p.name, role: labelProvider(p),
       color: PALETTE[state.members.length % PALETTE.length],
-      kind: 'api', providerId: p.id, skillIds: [], photo: null, personaSent: true,
+      kind: 'api', providerId: p.id, skillIds: [SkillMd.HUMANIZER_ID], categoryIds: [], photo: null, personaSent: true,
       avatar: AvatarRobot.bawaanUntuk({ id: AgentKumpul.idBerikutAgent(state), name: p.name, color: PALETTE[state.members.length % PALETTE.length] })
     };
     state.members.push(m);
@@ -4148,16 +6055,21 @@ function renderProviderSidebar() {
   const wrap = $('#provider-list');
   if (!wrap) return;
   wrap.innerHTML = '';
-  (state.providers || []).forEach((p) => {
+  const providerTampil = (state.providers || []).filter(providerLolosFilter);
+  providerTampil.forEach((p) => {
+    const anggota = anggotaDariProvider(p);
     const btn = document.createElement('button');
     btn.className = 'side-item';
-    btn.innerHTML = '<span class="group-icon fi fi-rr-api" style="width:30px;height:30px;flex-basis:30px;font-size:13px" aria-hidden="true"></span>' +
+    btn.innerHTML = '<span class="group-icon nav-ikon-provider" style="width:30px;height:30px;flex-basis:30px" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.8v5M15 2.8v5M6.5 7.8h11v3.4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.7v4.5"/></svg></span>' +
       '<span class="grow">' + esc(p.name) + '<span class="sub">' + esc(labelProvider(p)) + (p.enabled === false ? ' · nonaktif' : '') + '</span></span>';
     btn.addEventListener('click', () => { const a = anggotaDariProvider(p); if (a) openPribadi(a.id); else openProviderPage(); });
     wrap.appendChild(btn);
   });
   if (!(state.providers || []).length) {
     wrap.innerHTML = '<p class="side-desc">Belum ada provider. Klik + untuk menambah OpenRouter, Ollama, Custom, dan lainnya.</p>';
+  } else if (!providerTampil.length) {
+    wrap.innerHTML = '<p class="side-desc">Tidak ada Provider API pada kategori ' +
+      esc(kategoriAktif() ? kategoriAktif().name : '') + '.</p>';
   }
 }
 function renderSkillSidebar() {
@@ -4207,7 +6119,7 @@ function renderProviderPage() {
     const row = document.createElement('div');
     row.className = 'row-card' + (p.enabled === false ? ' off' : '');
     row.innerHTML =
-      '<div class="row-main"><div class="row-title">' + esc(p.name) + '</div>' +
+      '<div class="row-main"><div class="row-title" style="display:flex;align-items:center;gap:10px">' + logoPluginHtml(p.katalogId, true) + esc(p.name) + '</div>' +
       '<div class="row-sub">' + esc(labelProvider(p)) + ' · ' + esc(p.baseUrl) + '</div>' +
       '<div class="row-sub"><span class="pill ' + (p.enabled === false ? '' : 'on') + '">' + (p.enabled === false ? 'Nonaktif' : 'Aktif') + '</span>' +
       '<span class="pill">' + (grupAnggota.length ? 'Anggota: ' + esc(grupAnggota.join(', ')) : 'Belum masuk grup') + '</span>' +
@@ -4222,7 +6134,8 @@ function renderProviderPage() {
       if (el) el.textContent = teks;
     });
     row.querySelector('.act-edit').addEventListener('click', () => promptProvider(p));
-    row.querySelector('.act-toggle').addEventListener('click', () => {
+    const tombolToggle = row.querySelector('.act-toggle');
+    if (tombolToggle) tombolToggle.addEventListener('click', () => {
       p.enabled = p.enabled === false;
       save(); renderSidebar(); renderHome(); renderProviderPage();
     });
@@ -4237,6 +6150,7 @@ function renderProviderPage() {
 }
 function promptProvider(existing) {
   const p = existing || { name: '', preset: 'openrouter', baseUrl: Gateway.presetById('openrouter').baseUrl, model: '', enabled: true };
+  let daftarModelTes = [];
   const presetOptions = Gateway.PRESET.map((pr) =>
     '<option value="' + pr.id + '"' + (pr.id === p.preset ? ' selected' : '') + '>' + esc(pr.nama) + '</option>').join('');
   const grupOptions = state.groups.map((g) =>
@@ -4248,25 +6162,45 @@ function promptProvider(existing) {
     '<label>Base URL<input id="f-provider-url" value="' + esc(p.baseUrl) + '" placeholder="http://localhost:20128/v1"></label>' +
     '<label>API key<input id="f-provider-key" type="password" autocomplete="off" placeholder="' +
     (existing ? 'Biarkan kosong bila tidak diganti' : 'Tempel API key di sini bila provider membutuhkannya') + '"></label>' +
-    '<label>Model<input id="f-provider-model" list="f-model-list" value="' + esc(p.model || '') + '" placeholder="Pilih dari tes koneksi atau ketik manual"></label>' +
+    '<label>Model<input id="f-provider-model" list="f-model-list" value="' + esc(p.model || '') + '" placeholder="Pilih dari tes koneksi atau ketik id model manual"></label>' +
     '<datalist id="f-model-list"></datalist>' +
+    '<p id="f-provider-model-label"></p>' +
     '<div class="form-row provider-tes-row"><button type="button" class="btn ghost small" id="f-provider-tes">Tes koneksi</button>' +
     '<span class="test-status" id="f-provider-status"></span></div>' +
     '<div class="check-list provider-check-list">' +
     '<label class="check"><input type="checkbox" id="f-provider-aktif"' + (p.enabled === false ? '' : ' checked') + '> <span>Provider aktif</span></label>' +
     '<label class="check"><input type="checkbox" id="f-provider-grup" checked> <span>Tambahkan sebagai anggota grup</span></label></div>' +
+    pemilihKategoriHtml(existing ? anggotaDariProvider(existing) : null) +
     '<label>Grup tujuan<select id="f-provider-grup-id">' + grupOptions + '</select></label>' +
     '<p>API key dikirim ke proses utama aplikasi dan disimpan terenkripsi di perangkat ini. Key tidak ditampilkan lagi sesudah disimpan.</p>',
     existing ? 'Simpan' : 'Tambah', () => {
+      const modelInput = document.getElementById('f-provider-model');
+      const cocokSimpan = Gateway.cocokkanModel(modelInput.value, daftarModelTes);
+      if (cocokSimpan.model) {
+        modelInput.value = cocokSimpan.model.id;
+        modelInput.dataset.modelId = cocokSimpan.model.id;
+        modelInput.dataset.modelLabel = cocokSimpan.model.label;
+      }
       const hasil = Gateway.validasiProvider({
         name: fieldValue('f-provider-nama'),
         preset: fieldValue('f-preset'),
         baseUrl: fieldValue('f-provider-url'),
         model: fieldValue('f-provider-model'),
+        modelLabel: (() => {
+          const el = document.getElementById('f-provider-model');
+          return el && el.dataset.modelId === el.value.trim() ? (el.dataset.modelLabel || '') : '';
+        })(),
         enabled: document.getElementById('f-provider-aktif').checked
       });
       if (!hasil.ok) {
         setTimeout(() => openModal('Provider belum valid', '<p>' + esc(hasil.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      const pilihanKategori = ambilPilihanKategori();
+      const kategoriSiap = AgentKumpul.siapkanKategoriPilihan(
+        state, pilihanKategori.categoryIds, pilihanKategori.kategoriBaru);
+      if (!kategoriSiap.ok) {
+        setTimeout(() => openModal('Kategori belum valid', '<p>' + esc(kategoriSiap.galat) + '</p>', 'Tutup', () => {}), 0);
         return;
       }
       const keyBaru = fieldValue('f-provider-key');
@@ -4279,6 +6213,7 @@ function promptProvider(existing) {
         state.providers.push(provider);
       }
       const anggota = sinkronAnggotaProvider(provider);
+      anggota.categoryIds = kategoriSiap.categoryIds;
       if (masukGrup) {
         const g = groupById(grupId);
         if (g && !g.memberIds.includes(anggota.id)) g.memberIds.push(anggota.id);
@@ -4288,7 +6223,7 @@ function promptProvider(existing) {
         window.api.providerSetKey(provider.id, keyBaru).then(() => {
           renderProviderPage();
         }).catch((err) => {
-          openModal('API key gagal disimpan', '<p>' + esc(err.message) + '</p>', 'Tutup', () => {});
+          openModal('API key gagal disimpan', '<p>' + esc(Gateway.pesanGalatBersih(err)) + '</p>', 'Tutup', () => {});
         });
       }
     });
@@ -4301,6 +6236,7 @@ function promptProvider(existing) {
     catatanEl.textContent = preset.catatan + (preset.butuhKey ? ' Provider ini membutuhkan API key.' : ' API key boleh kosong untuk preset ini.');
   };
   tampilCatatan();
+  ikatPemilihKategori();
   presetEl.addEventListener('change', () => {
     const preset = Gateway.presetById(presetEl.value);
     tampilCatatan();
@@ -4308,6 +6244,21 @@ function promptProvider(existing) {
     if (!namaEl.value.trim()) namaEl.value = preset.nama;
   });
   if (!existing && !namaEl.value) namaEl.value = Gateway.presetById(p.preset).nama;
+  const modelElAwal = document.getElementById('f-provider-model');
+  const labelModelEl = document.getElementById('f-provider-model-label');
+  const tampilLabelModel = () => {
+    const id = modelElAwal.value.trim();
+    const label = modelElAwal.dataset.modelId === id ? (modelElAwal.dataset.modelLabel || '') : '';
+    labelModelEl.textContent = label && label !== id
+      ? 'Nama tampil: ' + label + '. Id yang dikirim ke provider: ' + id + '.'
+      : 'Kolom ini menyimpan id model yang dikirim ke provider. Nama tampil muncul sesudah Tes koneksi.';
+  };
+  if (p.model && p.modelLabel) {
+    modelElAwal.dataset.modelId = p.model;
+    modelElAwal.dataset.modelLabel = p.modelLabel;
+  }
+  tampilLabelModel();
+  modelElAwal.addEventListener('input', tampilLabelModel);
   document.getElementById('f-provider-tes').addEventListener('click', async () => {
     const status = document.getElementById('f-provider-status');
     status.textContent = 'Menghubungi provider…';
@@ -4317,13 +6268,30 @@ function promptProvider(existing) {
         baseUrl: fieldValue('f-provider-url'),
         model: fieldValue('f-provider-model')
       }, fieldValue('f-provider-key'));
+      const models = (hasil.models || []).map((m) => typeof m === 'string' ? { id: m, label: m } : m);
+      daftarModelTes = models;
       const list = document.getElementById('f-model-list');
-      list.innerHTML = hasil.models.map((m) => '<option value="' + esc(m) + '"></option>').join('');
-      status.textContent = 'Terhubung. ' + hasil.models.length + ' model ditemukan, pilih di kolom Model.';
+      list.innerHTML = models.map((m) => '<option value="' + esc(m.id) + '" label="' + esc(m.label) + '"></option>').join('');
       const modelEl = document.getElementById('f-provider-model');
-      if (!modelEl.value && hasil.models.length) modelEl.value = hasil.models[0];
+      const cocok = Gateway.cocokkanModel(modelEl.value, models);
+      let catatan = '';
+      if (cocok.model) {
+        if (cocok.berubah) catatan = ' Model tersimpan "' + modelEl.value.trim() + '" diganti ke id "' + cocok.model.id + '". Klik Simpan untuk menyimpan perbaikan ini.';
+        modelEl.value = cocok.model.id;
+        modelEl.dataset.modelId = cocok.model.id;
+        modelEl.dataset.modelLabel = cocok.model.label;
+      } else if (!modelEl.value.trim() && models.length) {
+        modelEl.value = models[0].id;
+        modelEl.dataset.modelId = models[0].id;
+        modelEl.dataset.modelLabel = models[0].label;
+      } else {
+        delete modelEl.dataset.modelId;
+        delete modelEl.dataset.modelLabel;
+      }
+      tampilLabelModel();
+      status.textContent = 'Terhubung. ' + models.length + ' model ditemukan, pilih nama tampilnya di kolom Model.' + catatan;
     } catch (err) {
-      status.textContent = 'Gagal: ' + err.message;
+      status.textContent = 'Gagal: ' + Gateway.pesanGalatBersih(err);
     }
   });
 }
@@ -4357,25 +6325,29 @@ function renderSkillPage() {
       '<div class="row-main"><div class="row-title">' + esc(s.name) + '</div>' +
       '<div class="row-sub">' + esc(s.description || 'Tanpa deskripsi') + '</div>' +
       '<div class="row-sub"><span class="pill ' + (s.enabled === false ? '' : 'on') + '">' + (s.enabled === false ? 'Nonaktif' : 'Aktif') + '</span>' +
-      '<span class="pill">' + (s.source === 'upload' ? 'Upload .md' : 'Manual') + '</span>' +
+      '<span class="pill">' + (s.bawaan ? 'Bawaan' : (s.source === 'upload' ? 'Upload .md' : 'Manual')) + '</span>' +
       '<span class="pill">' + Math.max(1, Math.round(SkillMd.ukuranByte(s.content) / 1024)) + ' KB</span>' +
       '<span class="pill">' + (pemakai.length ? 'Dipakai: ' + esc(pemakai.join(', ')) : 'Belum dipasang') + '</span></div></div>' +
       '<div class="row-actions">' +
       '<button class="btn ghost small act-lihat">Lihat isi</button>' +
-      '<button class="btn ghost small act-toggle">' + (s.enabled === false ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
-      '<button class="btn ghost small act-edit">Edit</button>' +
-      '<button class="btn ghost small act-delete">Hapus</button></div>';
-    row.querySelector('.act-edit').addEventListener('click', () => promptSkill(s));
+      (s.bawaan ? '' :
+        '<button class="btn ghost small act-toggle">' + (s.enabled === false ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+        '<button class="btn ghost small act-edit">Edit</button>' +
+        '<button class="btn ghost small act-delete">Hapus</button>') + '</div>';
+    const tombolEdit = row.querySelector('.act-edit');
+    if (tombolEdit) tombolEdit.addEventListener('click', () => promptSkill(s));
     row.querySelector('.act-lihat').addEventListener('click', () => {
       openModal('Skill: ' + s.name,
         '<label>Isi skill<textarea class="skill-editor" readonly>' + esc(s.content) + '</textarea></label>',
         'Tutup', () => {});
     });
-    row.querySelector('.act-toggle').addEventListener('click', () => {
+    const tombolToggle = row.querySelector('.act-toggle');
+    if (tombolToggle) tombolToggle.addEventListener('click', () => {
       s.enabled = s.enabled === false;
       save(); renderSidebar(); renderHome(); renderSkillPage();
     });
-    row.querySelector('.act-delete').addEventListener('click', () => {
+    const tombolHapus = row.querySelector('.act-delete');
+    if (tombolHapus) tombolHapus.addEventListener('click', () => {
       openModal('Hapus skill',
         '<p>Hapus skill <b>' + esc(s.name) + '</b>? Skill ini lepas dari semua anggota.</p>',
         'Hapus', () => {
@@ -4458,48 +6430,1075 @@ function promptAturSkill(m) {
       : 'Konteks skill ditempel di awal pesan grup berikutnya, lalu hanya dikirim ulang bila skill berubah atau kamu menekan Kirim ulang skill.') +
     '</p><div class="check-list">' + daftar + '</div>',
     'Simpan', () => {
-      m.skillIds = Array.from(document.querySelectorAll('.f-skill-pilih:checked')).map((el) => Number(el.value));
+      m.skillIds = Array.from(document.querySelectorAll('.f-skill-pilih:checked'))
+        .map((el) => (el.value === SkillMd.HUMANIZER_ID ? el.value : Number(el.value)));
+      SkillMd.aturPilihanHumanizer(m, m.skillIds.includes(SkillMd.HUMANIZER_ID));
       save(); renderSidebar(); renderHome();
       if (currentView === 'skill') renderSkillPage();
     });
 }
+/* ================= Plugin MCP (1.0.68) =================
+ * Menu Plugin, izin per agent, eksekusi tool, persetujuan
+ * tool pengubah data, dan log pemakaian. Klien MCP dan
+ * rahasia variabel lingkungan hidup di proses main. */
+function pluginDaftar() {
+  return state && Array.isArray(state.plugins) ? state.plugins : [];
+}
+function pluginById(id) {
+  return pluginDaftar().find((p) => p.id === Number(id)) || null;
+}
+function labelJenisPlugin(p) {
+  if (p.jenis === 'drive') return 'Google Drive tertaut';
+  if (p.jenis === 'http') return 'Remote HTTP';
+  if (p.jenis === 'berkas') return 'Berkas lokal contoh';
+  return 'Lokal stdio';
+}
+function labelStatusPlugin(p) {
+  if (p.enabled === false) return 'Nonaktif';
+  if (p.status === 'menunggu-masuk') return 'Menunggu masuk';
+  if (p.status === 'perlu-masuk') return 'Perlu masuk';
+  if (p.status === 'perlu-token') return 'Perlu token';
+  if (p.status === 'terhubung') return 'Terhubung';
+  if (p.status === 'galat') return 'Gagal terhubung';
+  return 'Mati';
+}
+/* Logo katalog digambar vektor lokal sederhana dengan warna
+ * merek tiap layanan (1.0.74), tanpa berkas gambar luar. */
+function logoPluginSvg(id) {
+  const bentuk = {
+    'berkas-lokal': '<path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="currentColor"/>',
+    github: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8.5 20c.6-1.6.5-2.6.4-4M15.5 20c-.6-1.6-.5-2.6-.4-4M9 10.5h.01M15 10.5h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    notion: '<path d="M6 4h9l3 3v13H6z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 17V8l5 7V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    linear: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M6 15.5 15.5 6M8.5 18 18 8.5M5 12.5 12.5 5" stroke="currentColor" stroke-width="2"/>',
+    slack: '<path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    gmail: '<rect x="3.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m4.5 7.5 7.5 6 7.5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+    exa: '<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    vercel: '<path d="M12 5 21 20H3z" fill="currentColor"/>',
+    sentry: '<path d="M12 3.5 20 6v6c0 4.5-3.4 7.4-8 8.5C7.4 19.4 4 16.5 4 12V6z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="11.5" r="2.6" fill="currentColor"/>',
+    'google-calendar': '<rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><text x="12" y="17.5" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor">31</text>',
+    'google-drive': '<path d="M9 4h6l5 9-3 5H7L4 13z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 13h16M9 4l5 9M15 4l-5 9" stroke="currentColor" stroke-width="1.6"/>',
+    atlassian: '<path d="M12 4 20 19h-4.5L12 12l-3.5 7H4z" fill="currentColor"/>',
+    asana: '<circle cx="12" cy="7.5" r="3" fill="currentColor"/><circle cx="6.5" cy="16" r="3" fill="currentColor"/><circle cx="17.5" cy="16" r="3" fill="currentColor"/>',
+    monday: '<circle cx="6" cy="15" r="3.2" fill="currentColor"/><path d="M12 19V8l6 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    clickup: '<path d="M5 15a7 7 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="m8 19 4-6 4 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    cloudflare: '<path d="M7 18a4.5 4.5 0 1 1 .8-8.9A6 6 0 0 1 19 11a3.8 3.8 0 0 1-1 7.5z" fill="currentColor"/>',
+    'hugging-face': '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    neon: '<path d="M6 19V6l12 13V6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    posthog: '<path d="M5 19V9M12 19V5M19 19v-8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+    zapier: '<path d="M13 3 5 13h5l-1 8 8-10h-5z" fill="currentColor"/>'
+  };
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    (bentuk[id] || '<path d="M9 3.5h6v3.2a2.3 2.3 0 1 0 3.2 2.3H21v6h-3.2a2.3 2.3 0 1 0-2.3 3.2v2.3H9v-2.3A2.3 2.3 0 1 0 6.8 15H3.5V9h3.3A2.3 2.3 0 1 0 9 6.7z" fill="none" stroke="currentColor" stroke-width="1.8"/>') +
+    '</svg>';
+}
+function logoPluginHtml(katalogId, kecil) {
+  const k = PluginMcp.katalogById(katalogId);
+  const warna = k ? k.warna : '#0e7c86';
+  return '<span class="plugin-logo' + (kecil ? ' plugin-logo-kecil' : '') +
+    '" style="background:' + warna + '" aria-hidden="true">' +
+    logoPluginSvg(katalogId) + '</span>';
+}
+function pluginKatalogTerpasang(k) {
+  return pluginDaftar().find((p) => p.katalogId === k.id) ||
+    (k.id === 'berkas-lokal'
+      ? pluginDaftar().find((p) => p.jenis === 'berkas')
+      : pluginDaftar().find((p) => p.name.toLowerCase() === k.name.toLowerCase() &&
+          k.alamat && p.alamat === k.alamat)) || null;
+}
+async function hubungkanKatalog(k, tombol) {
+  let p = pluginKatalogTerpasang(k);
+  if (!p) {
+    p = Object.assign(
+      { id: nextId(pluginDaftar()), tools: [], status: 'mati', statusPesan: '',
+        terakhirTerhubung: 0, serverInfo: '', alamatMasuk: '' },
+      PluginMcp.pluginDariKatalog(k));
+    state.plugins.push(p);
+    save(); renderSidebar();
+  }
+  if (p.jenis === 'drive') { await hubungkanDriveKatalog(p, tombol); return; }
+  if (p.status === 'perlu-token') { renderPluginPage(); return; }
+  if (p.status === 'perlu-masuk') { masukPlugin(p); return; }
+  if (p.status === 'menunggu-masuk') return;
+  if ((p.jenis === 'berkas' && !p.folder) || (p.jenis === 'http' && !p.alamat)) {
+    promptPlugin(p, k.petunjuk || '');
+    return;
+  }
+  await hubungkanPlugin(p, tombol);
+}
+const pluginMasukDibatalkan = new Set();
+function selesaiHasilHubungkan(p, hasil) {
+  if (hasil && hasil.perluTokenManual) {
+    p.status = 'perlu-token';
+    p.statusPesan = hasil.pesan || '';
+    return;
+  }
+  if (hasil && hasil.perluMasuk) {
+    p.status = 'menunggu-masuk';
+    p.statusPesan = 'Selesaikan masuk di browser.';
+    return;
+  }
+  p.tools = (hasil && hasil.tools) || [];
+  p.serverInfo = (hasil && hasil.serverInfo) || '';
+  p.status = 'terhubung';
+  p.statusPesan = '';
+  p.alamatMasuk = '';
+  p.terakhirTerhubung = Date.now();
+}
+async function masukPlugin(p) {
+  pluginMasukDibatalkan.delete(p.id);
+  p.status = 'menunggu-masuk';
+  p.statusPesan = 'Selesaikan masuk di browser.';
+  save(); renderSidebar(); renderPluginPage();
+  try {
+    const hasil = await window.api.pluginMasuk(p);
+    if (pluginMasukDibatalkan.has(p.id)) return;
+    selesaiHasilHubungkan(p, hasil);
+  } catch (err) {
+    if (pluginMasukDibatalkan.has(p.id)) return;
+    p.status = 'galat';
+    p.statusPesan = Gateway.pesanGalatBersih(err);
+  }
+  save(); renderSidebar(); renderPluginPage();
+}
+async function batalMasukPlugin(p) {
+  pluginMasukDibatalkan.add(p.id);
+  try { await window.api.pluginMasukBatal(p.id); } catch (err) { /* status tetap */ }
+  p.status = 'mati';
+  p.statusPesan = '';
+  p.alamatMasuk = '';
+  save(); renderSidebar(); renderPluginPage();
+}
+async function simpanTokenManualPlugin(p, kolom) {
+  const token = kolom ? kolom.value.trim() : '';
+  if (!token) { if (kolom) kolom.focus(); return; }
+  try {
+    await window.api.pluginTokenManual(p.id, token);
+    kolom.value = '';
+    p.status = 'mati';
+    p.statusPesan = '';
+    save();
+    await hubungkanPlugin(p, null);
+  } catch (err) {
+    p.status = 'perlu-token';
+    p.statusPesan = Gateway.pesanGalatBersih(err);
+    save(); renderSidebar(); renderPluginPage();
+  }
+}
+if (window.api && window.api.onPluginMasukDimulai) {
+  window.api.onPluginMasukDimulai((isi) => {
+    const p = pluginById(isi && isi.pluginId);
+    if (!p || pluginMasukDibatalkan.has(p.id)) return;
+    p.status = 'menunggu-masuk';
+    p.statusPesan = 'Selesaikan masuk di browser.';
+    save(); renderSidebar();
+    if (currentView === 'plugin') renderPluginPage();
+  });
+}
+/* Google Drive memakai tautan OAuth yang sudah ada di
+ * Pengaturan. Belum tertaut berarti alur masuk Google yang
+ * sama dijalankan dari kartu ini. */
+async function hubungkanDriveKatalog(p, tombol) {
+  let status = null;
+  try { status = await window.api.driveStatus(); } catch (err) { status = null; }
+  if (status && status.tertaut) { await hubungkanPlugin(p, tombol); return; }
+  if (!status || !status.kredensialAda) {
+    openModal('Google Drive belum siap',
+      '<p>Isi client ID dan client secret Google dulu di Pengaturan bagian Google Drive, lalu tekan Hubungkan lagi di sini. Sesudah tertaut, agent bisa membaca daftar berkas yang dibuat KumpulMuse.</p>',
+      'Tutup', () => {});
+    return;
+  }
+  p.status = 'menunggu-masuk';
+  p.statusPesan = 'Selesaikan masuk di browser.';
+  save(); renderPluginPage();
+  try {
+    await window.api.driveTautkan();
+    await hubungkanPlugin(p, null);
+  } catch (err) {
+    if (p.status === 'menunggu-masuk') {
+      p.status = 'galat';
+      p.statusPesan = Gateway.pesanGalatBersih(err);
+      save(); renderSidebar(); renderPluginPage();
+    }
+  }
+}
+function renderPluginSidebar() {
+  const wrap = $('#plugin-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  pluginDaftar().forEach((p) => {
+    const btn = document.createElement('button');
+    btn.className = 'side-item';
+    btn.innerHTML = logoPluginHtml(p.katalogId, true) +
+      '<span class="grow">' + esc(p.name) + '<span class="sub">' +
+      esc(labelJenisPlugin(p)) + ' · ' + esc(labelStatusPlugin(p)) +
+      ((p.tools || []).length ? ' · ' + p.tools.length + ' tool' : '') + '</span></span>';
+    btn.addEventListener('click', openPluginPage);
+    wrap.appendChild(btn);
+  });
+  if (!pluginDaftar().length) {
+    wrap.innerHTML = '<p class="side-desc">Belum ada plugin. Klik + untuk menambah plugin MCP lokal atau remote.</p>';
+  }
+}
+function openPluginPage() {
+  renderPluginPage();
+  showView('plugin');
+}
+/* Halaman Aplikasi populer (1.0.76) mengikuti Apps MausBot:
+ * pencarian, pil kategori, Disarankan untukmu, Model context
+ * protocol, Akses agent per aplikasi, alur masuk di browser. */
+let pluginCari = '';
+let pluginKategori = 'semua';
+let pluginHanyaTerhubung = false;
+const pluginAksesTerbuka = new Set();
+const pluginToolTerbuka = new Set();
+const pluginSendiriToolTerbuka = new Set();
+/* Chip tool disembunyikan di katalog (1.0.83): aplikasi
+ * seperti Vercel punya ratusan tool dan memenuhi halaman.
+ * Yang tampil jumlahnya saja, daftar lengkap terbuka saat
+ * pengguna menekan rincian tool aplikasi itu. */
+function daftarToolRingkasHtml(tools, terbuka, kelasTombol, labelJenis) {
+  const daftar = tools || [];
+  if (!daftar.length) return '';
+  const tombol = '<button type="button" class="plugin-tool-ringkas ' +
+    kelasTombol + '" aria-expanded="' + terbuka + '">' +
+    (terbuka ? '▾' : '▸') + ' ' + daftar.length + ' tool</button>';
+  if (!terbuka) return tombol;
+  return tombol + '<div class="plugin-tools">' + daftar.map((t) =>
+    '<span class="plugin-tool-chip' + (PluginMcp.toolPengubah(t) ? ' ubah' : '') +
+    '" title="' + esc(t.description || '') + '">' + esc(t.name) +
+    (labelJenis
+      ? (PluginMcp.toolPengubah(t) ? ' · perlu persetujuan' : ' · membaca')
+      : '') + '</span>').join('') + '</div>';
+}
+function pluginPastikanKatalog(k) {
+  let p = pluginKatalogTerpasang(k);
+  if (!p) {
+    p = Object.assign(
+      { id: nextId(pluginDaftar()), tools: [], status: 'mati', statusPesan: '',
+        terakhirTerhubung: 0, serverInfo: '', alamatMasuk: '' },
+      PluginMcp.pluginDariKatalog(k));
+    state.plugins.push(p);
+    save();
+  }
+  return p;
+}
+function kartuAplikasiHtml(k, terpasang) {
+  const status = !terpasang ? '' : labelStatusPlugin(terpasang);
+  const menunggu = terpasang && terpasang.status === 'menunggu-masuk';
+  const perluToken = terpasang && terpasang.status === 'perlu-token';
+  const terhubung = terpasang && terpasang.status === 'terhubung';
+  const tombol = menunggu
+    ? '<button type="button" class="btn ghost small act-batal-masuk">Batal</button>'
+    : terhubung
+      ? '<button type="button" class="btn ghost small" disabled>Terhubung</button>'
+      : '<button type="button" class="btn ghost small act-katalog">Hubungkan</button>';
+  const aksesTerbuka = pluginAksesTerbuka.has(k.id);
+  const centangAgent = state.members.map((m) => {
+    const boleh = terpasang && (m.pluginIds || []).includes(terpasang.id);
+    return '<label class="check aplikasi-akses-baris"><input type="checkbox" class="f-akses-agent" data-member="' +
+      m.id + '"' + (boleh ? ' checked' : '') + '> <span>' + esc(m.name) +
+      (m.role ? ' <span class="aplikasi-peran">' + esc(m.role) + '</span>' : '') + '</span></label>';
+  }).join('');
+  const kartuMasuk = menunggu
+    ? '<div class="aplikasi-masuk"><span class="aplikasi-masuk-putar" aria-hidden="true"></span>' +
+      '<div><div>Selesaikan masuk di browser…</div>' +
+      '<div class="aplikasi-desk">Sesudah kamu menyetujui di halaman resmi layanan, plugin terhubung sendiri.</div>' +
+      '</div></div>'
+    : perluToken
+      ? '<div class="aplikasi-token"><div class="aplikasi-desk">' +
+        esc(terpasang.statusPesan || 'Buat token akses pribadi di layanan itu, lalu tempel di sini.') +
+        '</div><label>Token akses pribadi' +
+        '<input type="password" class="f-token-manual" autocomplete="off" ' +
+        'placeholder="Tempel token di sini"></label>' +
+        '<div class="aplikasi-desk">Token tersimpan terenkripsi di perangkat ini dan dipakai sebagai header Authorization.</div>' +
+        '<button type="button" class="btn primary small act-token-manual">Simpan token dan hubungkan</button></div>'
+      : '';
+  const daftarTool = terhubung
+    ? daftarToolRingkasHtml(terpasang.tools, pluginToolTerbuka.has(k.id),
+      'act-tool', false)
+    : '';
+  return '<div class="aplikasi-item" data-katalog="' + k.id + '">' +
+    '<div class="aplikasi-baris">' + logoPluginHtml(k.id) +
+    '<div class="aplikasi-teks"><div class="aplikasi-nama">' + esc(k.name) +
+    (status && !menunggu && !perluToken ? ' <span class="pill' + (terhubung ? ' on' : '') + '">' + esc(status) + '</span>' : '') +
+    '</div><div class="aplikasi-desk">' + esc(k.deskripsi) + '</div></div>' +
+    tombol + '</div>' + kartuMasuk + daftarTool +
+    '<button type="button" class="aplikasi-akses-tombol act-akses" aria-expanded="' + aksesTerbuka + '">' +
+    (aksesTerbuka ? '▾' : '▸') + ' Akses agent</button>' +
+    (aksesTerbuka ? '<div class="aplikasi-akses">' + centangAgent + '</div>' : '') +
+    '</div>';
+}
+function ikatKartuAplikasi(wrap) {
+  wrap.querySelectorAll('.aplikasi-item').forEach((el) => {
+    const k = PluginMcp.katalogById(el.dataset.katalog);
+    if (!k) return;
+    const btn = el.querySelector('.act-katalog');
+    if (btn) btn.addEventListener('click', () => hubungkanKatalog(k, btn));
+    const batal = el.querySelector('.act-batal-masuk');
+    if (batal) batal.addEventListener('click', () => {
+      const p = pluginKatalogTerpasang(k);
+      if (p) batalMasukPlugin(p);
+    });
+    const tokenBtn = el.querySelector('.act-token-manual');
+    if (tokenBtn) tokenBtn.addEventListener('click', () => {
+      const p = pluginKatalogTerpasang(k);
+      if (p) simpanTokenManualPlugin(p, el.querySelector('.f-token-manual'));
+    });
+    const akses = el.querySelector('.act-akses');
+    if (akses) akses.addEventListener('click', () => {
+      if (pluginAksesTerbuka.has(k.id)) pluginAksesTerbuka.delete(k.id);
+      else pluginAksesTerbuka.add(k.id);
+      renderPluginPage();
+    });
+    const toolBtn = el.querySelector('.act-tool');
+    if (toolBtn) toolBtn.addEventListener('click', () => {
+      if (pluginToolTerbuka.has(k.id)) pluginToolTerbuka.delete(k.id);
+      else pluginToolTerbuka.add(k.id);
+      renderPluginPage();
+    });
+    el.querySelectorAll('.f-akses-agent').forEach((cek) => {
+      cek.addEventListener('change', () => {
+        const p = pluginPastikanKatalog(k);
+        const m = memberById(Number(cek.dataset.member));
+        if (!m) return;
+        if (!Array.isArray(m.pluginIds)) m.pluginIds = [];
+        if (cek.checked && !m.pluginIds.includes(p.id)) m.pluginIds.push(p.id);
+        if (!cek.checked) m.pluginIds = m.pluginIds.filter((id) => id !== p.id);
+        save(); renderSidebar();
+      });
+    });
+  });
+}
+function renderPluginPage() {
+  const wrap = $('#plugin-rows');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  const cocok = (k) => {
+    const terpasang = pluginKatalogTerpasang(k);
+    if (pluginHanyaTerhubung && !(terpasang && terpasang.status === 'terhubung')) return false;
+    if (pluginKategori !== 'semua' && k.kategori !== pluginKategori) return false;
+    const cari = pluginCari.trim().toLowerCase();
+    return !cari || (k.name + ' ' + k.deskripsi).toLowerCase().includes(cari);
+  };
+  const katalog = document.createElement('div');
+  katalog.className = 'aplikasi-katalog';
+  katalog.innerHTML =
+    '<label class="aplikasi-cari"><span aria-hidden="true">⌕</span>' +
+    '<input id="f-aplikasi-cari" type="search" placeholder="Cari aplikasi" value="' + esc(pluginCari) + '"></label>' +
+    '<div class="aplikasi-pil-baris">' + PluginMcp.KATEGORI_APLIKASI.map((kat) =>
+      '<button type="button" class="aplikasi-pil' + (pluginKategori === kat.id ? ' aktif' : '') +
+      '" data-kategori="' + kat.id + '">' + esc(kat.label) + '</button>').join('') + '</div>' +
+    '<button type="button" class="aplikasi-pil aplikasi-pil-mcp' +
+    (pluginKategori === 'mcp' ? ' aktif' : '') + '" data-kategori="mcp">▦ Server MCP</button>';
+  const disarankan = PluginMcp.KATALOG.filter((k) => k.disarankan && cocok(k));
+  const mcp = PluginMcp.KATALOG.filter((k) => !k.disarankan && cocok(k));
+  const bagian = (judul, daftar) => daftar.length
+    ? '<div class="aplikasi-bagian"><div class="aplikasi-bagian-judul">' + judul + '</div>' +
+      '<div class="aplikasi-grid">' + daftar.map((k) =>
+        kartuAplikasiHtml(k, pluginKatalogTerpasang(k))).join('') + '</div></div>'
+    : '';
+  katalog.innerHTML += bagian('Disarankan untukmu', disarankan) +
+    bagian('Model context protocol', mcp) +
+    (!disarankan.length && !mcp.length
+      ? '<p class="empty-note">Tidak ada aplikasi yang cocok. Coba kata atau kategori lain.</p>' : '');
+  wrap.appendChild(katalog);
+  const cariEl = katalog.querySelector('#f-aplikasi-cari');
+  cariEl.addEventListener('input', () => {
+    pluginCari = cariEl.value;
+    const posisi = cariEl.selectionStart;
+    renderPluginPage();
+    const baru = document.getElementById('f-aplikasi-cari');
+    if (baru) { baru.focus(); baru.setSelectionRange(posisi, posisi); }
+  });
+  katalog.querySelectorAll('[data-kategori]').forEach((pil) => {
+    pil.addEventListener('click', () => {
+      pluginKategori = pil.dataset.kategori;
+      renderPluginPage();
+    });
+  });
+  ikatKartuAplikasi(katalog);
+  const kepalaTerpasang = document.createElement('div');
+  kepalaTerpasang.innerHTML = '<div class="section-head"><div class="section-label">Server MCP sendiri</div></div>' +
+    '<p class="empty-note">Plugin yang kamu tambah sendiri lewat tempelan URL, perintah claude mcp add, atau JSON mcpServers.</p>';
+  wrap.appendChild(kepalaTerpasang);
+  if (!pluginDaftar().some((p) => !p.katalogId)) {
+    const kosong = document.createElement('p');
+    kosong.className = 'empty-note';
+    kosong.textContent = 'Belum ada server MCP sendiri. Tekan Tambah plugin untuk menempel URL, perintah claude mcp add, atau JSON mcpServers.';
+    wrap.appendChild(kosong);
+  }
+  pluginDaftar().filter((p) => !p.katalogId).forEach((p) => {
+    const pemakai = state.members
+      .filter((m) => (m.pluginIds || []).includes(p.id)).map((m) => m.name);
+    const rincian = p.jenis === 'http' ? p.alamat
+      : p.jenis === 'berkas' ? (p.folder || 'Folder belum diatur, tekan Edit')
+      : (p.perintah + (p.argumen ? ' ' + p.argumen : ''));
+    const toolsHtml = (p.tools || []).length
+      ? daftarToolRingkasHtml(p.tools, pluginSendiriToolTerbuka.has(p.id),
+        'act-tool-sendiri', true)
+      : '<div class="row-sub">Daftar tool belum terbaca. Tekan Hubungkan untuk mengambilnya.</div>';
+    const row = document.createElement('div');
+    row.className = 'row-card' + (p.enabled === false ? ' off' : '');
+    row.innerHTML =
+      '<div class="row-main"><div class="row-title" style="display:flex;align-items:center;gap:10px">' + logoPluginHtml(p.katalogId, true) + esc(p.name) + '</div>' +
+      '<div class="row-sub">' + esc(labelJenisPlugin(p)) + ' · ' + esc(rincian) + '</div>' +
+      '<div class="row-sub"><span class="pill ' + (p.status === 'terhubung' && p.enabled !== false ? 'on' : '') + '">' +
+      esc(labelStatusPlugin(p)) + '</span>' +
+      (p.serverInfo ? '<span class="pill">' + esc(p.serverInfo) + '</span>' : '') +
+      '<span class="pill">' + (pemakai.length ? 'Dipakai: ' + esc(pemakai.join(', ')) : 'Belum diberi ke agent') + '</span>' +
+      '<span class="pill plugin-env-status">Memeriksa variabel lingkungan…</span></div>' +
+      ((p.status === 'galat' || p.status === 'perlu-masuk') && p.statusPesan
+        ? '<div class="row-sub plugin-status-galat">' + esc(p.statusPesan) + '</div>' : '') +
+      (p.status === 'menunggu-masuk'
+        ? '<div class="aplikasi-masuk"><span class="aplikasi-masuk-putar" aria-hidden="true"></span>' +
+          '<div><div>Selesaikan masuk di browser…</div>' +
+          '<div class="aplikasi-desk">Sesudah kamu menyetujui di halaman resmi layanan, plugin terhubung sendiri.</div></div></div>'
+        : p.status === 'perlu-token'
+          ? '<div class="aplikasi-token"><div class="aplikasi-desk">' +
+            esc(p.statusPesan || 'Buat token akses pribadi di layanan itu, lalu tempel di sini.') +
+            '</div><label>Token akses pribadi<input type="password" class="f-token-manual" ' +
+            'autocomplete="off" placeholder="Tempel token di sini"></label>' +
+            '<div class="aplikasi-desk">Token tersimpan terenkripsi di perangkat ini dan dipakai sebagai header Authorization.</div>' +
+            '<button type="button" class="btn primary small act-token-manual">Simpan token dan hubungkan</button></div>'
+          : '') +
+      toolsHtml + '</div>' +
+      '<div class="row-actions">' +
+      (p.status === 'terhubung'
+        ? '<button class="btn ghost small act-putus">Putuskan</button>'
+        : p.status === 'menunggu-masuk'
+          ? '<button class="btn ghost small act-batal-masuk">Batal</button>'
+          : p.status === 'perlu-masuk'
+            ? '<button class="btn primary small act-masuk">Masuk</button>' +
+              '<button class="btn ghost small act-hubung">Hubungkan</button>'
+            : '<button class="btn ghost small act-hubung">Hubungkan</button>') +
+      '<button class="btn ghost small act-toggle">' + (p.enabled === false ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+      '<button class="btn ghost small act-edit">Edit</button>' +
+      '<button class="btn ghost small act-delete">Hapus</button></div>';
+    if (window.api && window.api.pluginEnvStatus) {
+      window.api.pluginEnvStatus(p.id).then((st) => {
+        const el = row.querySelector('.plugin-env-status');
+        if (el) {
+          el.textContent = st.ada
+            ? (st.terenkripsi ? 'Variabel lingkungan tersimpan terenkripsi'
+              : 'Variabel lingkungan tersimpan, enkripsi sistem tidak tersedia')
+            : 'Tanpa variabel lingkungan';
+        }
+      }).catch(() => {});
+    }
+    const toolSendiriBtn = row.querySelector('.act-tool-sendiri');
+    if (toolSendiriBtn) toolSendiriBtn.addEventListener('click', () => {
+      if (pluginSendiriToolTerbuka.has(p.id)) pluginSendiriToolTerbuka.delete(p.id);
+      else pluginSendiriToolTerbuka.add(p.id);
+      renderPluginPage();
+    });
+    const btnHubung = row.querySelector('.act-hubung');
+    if (btnHubung) btnHubung.addEventListener('click', () => hubungkanPlugin(p, btnHubung));
+    const btnMasuk = row.querySelector('.act-masuk');
+    if (btnMasuk) btnMasuk.addEventListener('click', () => masukPlugin(p));
+    const btnBatalMasuk = row.querySelector('.act-batal-masuk');
+    if (btnBatalMasuk) btnBatalMasuk.addEventListener('click', () => batalMasukPlugin(p));
+    const btnToken = row.querySelector('.act-token-manual');
+    if (btnToken) btnToken.addEventListener('click', () =>
+      simpanTokenManualPlugin(p, row.querySelector('.f-token-manual')));
+    const btnPutus = row.querySelector('.act-putus');
+    if (btnPutus) btnPutus.addEventListener('click', async () => {
+      try { await window.api.pluginPutuskan(p.id); } catch (err) { /* status tetap diperbarui */ }
+      p.status = 'mati';
+      p.statusPesan = '';
+      save(); renderSidebar(); renderPluginPage();
+    });
+    row.querySelector('.act-toggle').addEventListener('click', async () => {
+      p.enabled = p.enabled === false;
+      if (!p.enabled) {
+        p.status = 'mati';
+        try { await window.api.pluginPutuskan(p.id); } catch (err) { /* abaikan */ }
+      }
+      save(); renderSidebar(); renderPluginPage();
+    });
+    row.querySelector('.act-edit').addEventListener('click', () => promptPlugin(p));
+    row.querySelector('.act-delete').addEventListener('click', () => {
+      openModal('Hapus plugin',
+        '<p>Hapus plugin <b>' + esc(p.name) + '</b>? Izin agent untuk plugin ini lepas dan variabel lingkungan tersimpannya ikut dihapus dari perangkat ini.</p>',
+        'Hapus', async () => {
+          state.plugins = pluginDaftar().filter((x) => x.id !== p.id);
+          state.members.forEach((m) => {
+            m.pluginIds = (m.pluginIds || []).filter((id) => id !== p.id);
+          });
+          save(); renderSidebar(); renderPluginPage();
+          try {
+            await window.api.pluginPutuskan(p.id);
+            await window.api.pluginEnvHapus(p.id);
+          } catch (err) { /* plugin sudah lepas dari daftar */ }
+        });
+    });
+    wrap.appendChild(row);
+  });
+  renderPluginLog();
+}
+function renderPluginLog() {
+  const wrap = $('#plugin-log');
+  const hitung = $('#plugin-log-count');
+  if (!wrap) return;
+  const log = (state.pluginLog || []).slice(-20).reverse();
+  if (hitung) hitung.textContent = log.length ? log.length + ' terakhir' : '';
+  if (!log.length) {
+    wrap.innerHTML = '<p class="empty-note">Belum ada pemakaian tool. Log muncul sesudah agent memakai tool plugin.</p>';
+    return;
+  }
+  const labelKeadaan = {
+    berhasil: 'Berhasil', gagal: 'Gagal', ditolak: 'Ditolak Bos', menunggu: 'Menunggu persetujuan'
+  };
+  wrap.innerHTML = log.map((x) =>
+    '<div class="plugin-log-baris"><span class="plugin-log-waktu">' +
+    esc(new Date(x.ts).toLocaleString('id-ID')) + '</span>' +
+    '<b>' + esc(x.memberNama || 'Agent') + '</b><span>' +
+    esc(x.pluginNama) + ' · ' + esc(x.tool) + '</span>' +
+    '<span class="pill' + (x.keadaan === 'berhasil' ? ' on' : '') + '">' +
+    esc(labelKeadaan[x.keadaan] || x.keadaan) + '</span>' +
+    (x.pesan ? '<span class="plugin-log-pesan">' + esc(x.pesan) + '</span>' : '') +
+    '</div>').join('');
+}
+async function hubungkanPlugin(p, tombol) {
+  if (tombol) { tombol.disabled = true; tombol.textContent = 'Menghubungkan…'; }
+  pluginMasukDibatalkan.delete(p.id);
+  try {
+    const hasil = await window.api.pluginHubungkan(p, '');
+    if (pluginMasukDibatalkan.has(p.id)) return;
+    selesaiHasilHubungkan(p, hasil);
+  } catch (err) {
+    if (pluginMasukDibatalkan.has(p.id)) return;
+    p.status = 'galat';
+    p.statusPesan = Gateway.pesanGalatBersih(err);
+  }
+  save(); renderSidebar(); renderPluginPage();
+}
+/* Tambah plugin satu kotak (1.0.74): tempel URL, perintah
+ * claude mcp add, atau JSON mcpServers. Aplikasi mengurai
+ * sendiri, menyimpan, lalu langsung mengetes sambungannya.
+ * Form rinci tetap ada lewat Edit details. */
+function promptPluginTambah() {
+  openModal('Tambah plugin MCP',
+    '<label>Tempel URL MCP, perintah claude mcp add, atau JSON mcpServers' +
+    '<textarea id="f-plugin-tempel" rows="6" placeholder="https://mcp.exa.ai/mcp&#10;&#10;claude mcp add --transport http linear https://mcp.linear.app/mcp&#10;&#10;{&quot;mcpServers&quot;:{&quot;exa&quot;:{&quot;url&quot;:&quot;https://mcp.exa.ai/mcp&quot;}}}"></textarea></label>' +
+    '<p>Sesudah ditambah, sambungannya langsung dites dan daftar toolnya diambil. Server yang meminta masuk menampilkan tombol Masuk untuk OAuth di browser sistem.</p>' +
+    '<div class="form-row"><button type="button" class="btn ghost small" id="f-plugin-rinci">Edit details</button>' +
+    '<span class="test-status" id="f-plugin-tempel-status"></span></div>',
+    'Tambah dan tes', async () => {
+      const hasil = PluginMcp.parseTempelan(document.getElementById('f-plugin-tempel').value);
+      if (!hasil.ok) {
+        setTimeout(() => openModal('Tempelan belum terbaca', '<p>' + esc(hasil.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      const baru = [];
+      for (const satu of hasil.daftar) {
+        const plugin = Object.assign(
+          { id: nextId(pluginDaftar().concat(baru)), tools: [], status: 'mati',
+            statusPesan: '', terakhirTerhubung: 0, serverInfo: '', alamatMasuk: '' },
+          satu.plugin);
+        state.plugins.push(plugin);
+        baru.push(plugin);
+        const teksEnv = PluginMcp.envKeTeks(satu.env);
+        if (teksEnv) {
+          try { await window.api.pluginEnvSimpan(plugin.id, teksEnv); } catch (err) { /* status tampil di halaman */ }
+        }
+      }
+      save(); renderSidebar(); renderPluginPage();
+      for (const plugin of baru) await hubungkanPlugin(plugin, null);
+    });
+  document.getElementById('f-plugin-rinci').addEventListener('click', () => {
+    closeModal();
+    promptPlugin(null);
+  });
+}
+function promptPlugin(existing, petunjuk) {
+  const p = existing || {
+    name: '', jenis: 'stdio', perintah: '', argumen: '', alamat: '', folder: '', enabled: true
+  };
+  const jenisOptions = [
+    ['stdio', 'Lokal stdio, proses di komputer ini'],
+    ['http', 'Remote HTTP'],
+    ['berkas', 'Berkas lokal contoh']
+  ].map(([id, label]) =>
+    '<option value="' + id + '"' + (p.jenis === id ? ' selected' : '') + '>' + label + '</option>').join('');
+  openModal(existing ? 'Edit plugin MCP' : 'Tambah plugin MCP',
+    (petunjuk ? '<p>' + esc(petunjuk) + '</p>' : '') +
+    '<label>Nama plugin<input id="f-plugin-nama" value="' + esc(p.name) + '" placeholder="mis. Berkas lokal"></label>' +
+    '<label>Jenis jalur<select id="f-plugin-jenis">' + jenisOptions + '</select></label>' +
+    '<div id="f-plugin-stdio"><label>Perintah<input id="f-plugin-perintah" value="' + esc(p.perintah || '') +
+    '" placeholder="mis. npx atau node"></label>' +
+    '<label>Argumen<input id="f-plugin-argumen" value="' + esc(p.argumen || '') +
+    '" placeholder="mis. -y @modelcontextprotocol/server-filesystem &quot;D:\\Data Tim&quot;"></label></div>' +
+    '<div id="f-plugin-http"><label>Alamat MCP<input id="f-plugin-alamat" value="' + esc(p.alamat || '') +
+    '" placeholder="https://contoh.com/mcp"></label></div>' +
+    '<div id="f-plugin-berkas"><label>Folder yang diizinkan<input id="f-plugin-folder" value="' + esc(p.folder || '') +
+    '" placeholder="mis. D:\\Data Tim atau /home/nama/dokumen"></label>' +
+    '<p>Tool berkas hanya boleh bekerja di dalam folder ini. Jalur keluar folder ditolak.</p></div>' +
+    '<label>Variabel lingkungan, satu per baris KEY=VALUE<textarea id="f-plugin-env" rows="3" ' +
+    'placeholder="' + (existing
+      ? 'Biarkan kosong bila tidak diganti. Isi ulang untuk mengganti seluruhnya.'
+      : 'mis. API_KEY=...') + '"></textarea></label>' +
+    '<p>Variabel lingkungan dikirim ke proses utama aplikasi dan disimpan terenkripsi di perangkat ini. Nilainya tidak ditampilkan lagi sesudah disimpan. Untuk plugin remote, variabel berawalan HEADER_ menjadi header HTTP, contohnya HEADER_AUTHORIZATION=Bearer token-akses-pribadi.</p>' +
+    '<div class="form-row"><button type="button" class="btn ghost small" id="f-plugin-tes">Tes koneksi</button>' +
+    '<span class="test-status" id="f-plugin-status"></span></div>' +
+    '<div class="check-list"><label class="check"><input type="checkbox" id="f-plugin-aktif"' +
+    (p.enabled === false ? '' : ' checked') + '> <span>Plugin aktif</span></label></div>',
+    existing ? 'Simpan' : 'Tambah plugin', () => {
+      const hasil = PluginMcp.validasiPlugin({
+        name: fieldValue('f-plugin-nama'),
+        jenis: fieldValue('f-plugin-jenis'),
+        perintah: fieldValue('f-plugin-perintah'),
+        argumen: fieldValue('f-plugin-argumen'),
+        alamat: fieldValue('f-plugin-alamat'),
+        folder: fieldValue('f-plugin-folder'),
+        enabled: document.getElementById('f-plugin-aktif').checked
+      });
+      if (!hasil.ok) {
+        setTimeout(() => openModal('Plugin belum valid', '<p>' + esc(hasil.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      const envBaru = document.getElementById('f-plugin-env').value;
+      if (envBaru.trim()) {
+        const cekEnv = PluginMcp.parseEnv(envBaru);
+        if (!cekEnv.ok) {
+          setTimeout(() => openModal('Variabel lingkungan belum valid', '<p>' + esc(cekEnv.galat) + '</p>', 'Tutup', () => {}), 0);
+          return;
+        }
+      }
+      let plugin = existing;
+      if (plugin) {
+        const berubahJalur = plugin.jenis !== hasil.plugin.jenis ||
+          plugin.perintah !== hasil.plugin.perintah ||
+          plugin.argumen !== hasil.plugin.argumen ||
+          plugin.alamat !== hasil.plugin.alamat ||
+          plugin.folder !== hasil.plugin.folder;
+        Object.assign(plugin, hasil.plugin);
+        if (berubahJalur) {
+          plugin.tools = [];
+          plugin.status = 'mati';
+          plugin.statusPesan = '';
+          window.api.pluginPutuskan(plugin.id).catch(() => {});
+        }
+      } else {
+        plugin = Object.assign(
+          { id: nextId(pluginDaftar()), tools: [], status: 'mati', statusPesan: '', terakhirTerhubung: 0, serverInfo: '' },
+          hasil.plugin);
+        state.plugins.push(plugin);
+      }
+      save(); renderSidebar(); renderPluginPage();
+      if (envBaru.trim()) {
+        window.api.pluginEnvSimpan(plugin.id, envBaru).then(() => {
+          renderPluginPage();
+        }).catch((err) => {
+          openModal('Variabel lingkungan gagal disimpan',
+            '<p>' + esc(Gateway.pesanGalatBersih(err)) + '</p>', 'Tutup', () => {});
+        });
+      }
+    });
+  const jenisEl = document.getElementById('f-plugin-jenis');
+  const segarkanJenis = () => {
+    document.getElementById('f-plugin-stdio').classList.toggle('hidden', jenisEl.value !== 'stdio');
+    document.getElementById('f-plugin-http').classList.toggle('hidden', jenisEl.value !== 'http');
+    document.getElementById('f-plugin-berkas').classList.toggle('hidden', jenisEl.value !== 'berkas');
+  };
+  segarkanJenis();
+  jenisEl.addEventListener('change', segarkanJenis);
+  document.getElementById('f-plugin-tes').addEventListener('click', async () => {
+    const status = document.getElementById('f-plugin-status');
+    const hasil = PluginMcp.validasiPlugin({
+      name: fieldValue('f-plugin-nama') || 'Plugin tes',
+      jenis: fieldValue('f-plugin-jenis'),
+      perintah: fieldValue('f-plugin-perintah'),
+      argumen: fieldValue('f-plugin-argumen'),
+      alamat: fieldValue('f-plugin-alamat'),
+      folder: fieldValue('f-plugin-folder'),
+      enabled: true
+    });
+    if (!hasil.ok) { status.textContent = hasil.galat; return; }
+    status.textContent = 'Menghubungi plugin…';
+    try {
+      const uji = await window.api.pluginHubungkan(
+        Object.assign({ id: existing ? existing.id : 0 }, hasil.plugin),
+        document.getElementById('f-plugin-env').value);
+      status.textContent = 'Terhubung. ' + (uji.tools || []).length +
+        ' tool ditemukan.';
+    } catch (err) {
+      status.textContent = 'Gagal: ' + Gateway.pesanGalatBersih(err);
+    }
+  });
+}
+/* Pemilih izin plugin pada form Tambah agent dan Atur agent. */
+function pemilihPluginHtml(member) {
+  const ids = new Set(((member && member.pluginIds) || []).map(Number));
+  const centang = pluginDaftar().map((p) =>
+    '<label class="check"><input type="checkbox" class="f-plugin-pilih" value="' + p.id + '"' +
+    (ids.has(p.id) ? ' checked' : '') + '> <span><b>' + esc(p.name) + '</b> (' +
+    esc(labelJenisPlugin(p)) + (p.enabled === false ? ', nonaktif' : '') + ')' +
+    ((p.tools || []).length ? '<br>' + p.tools.length + ' tool' : '<br>Daftar tool belum terbaca') +
+    '</span></label>').join('');
+  return '<div class="plugin-picker"><span class="plugin-picker-label">Plugin MCP yang boleh dipakai</span>' +
+    '<p>Agent hanya bisa memakai plugin yang dicentang di sini. Tool pengubah data tetap menunggu persetujuan Bos.</p>' +
+    '<div class="check-list">' +
+    (centang || '<span class="empty-note">Belum ada plugin. Tambah dulu di menu Plugin.</span>') +
+    '</div></div>';
+}
+function ambilPilihanPlugin() {
+  return Array.from(document.querySelectorAll('#modal-fields .f-plugin-pilih:checked'))
+    .map((el) => Number(el.value));
+}
+
+/* Eksekusi tool dan persetujuan. Putaran tool per agent
+ * dibatasi tiga kali beruntun supaya agent tidak berputar
+ * tanpa henti. Penghitung reset saat Bos mengirim pesan. */
+const putaranToolAgent = {};
+const penjagaBatasTool = PluginMcp.buatPenjagaBatasTool();
+function catatLogTool(m, plugin, tool, keadaan, pesan) {
+  PluginMcp.tambahLog(state, {
+    pluginId: plugin.id, pluginNama: plugin.name, tool: tool.name,
+    memberId: m ? m.id : null, memberNama: m ? m.name : '',
+    keadaan, pesan
+  });
+}
+function catatToolKeKanban(m, plugin, tool, keadaan, pesan) {
+  /* Pemakaian tool hanya dicatat ke log tugas yang sedang
+   * berjalan. Tool tidak pernah menjadi kartu sendiri. */
+  if (!m || typeof Kanban === 'undefined') return;
+  const tugas = tugasDaftar();
+  const eksekusi = eksekusiAktif[m.id];
+  const aktif = (eksekusi && tugas.find((t) => t.id === eksekusi.tugasId)) || null;
+  if (!aktif) return;
+  const catatan = 'Tool ' + tool.name + ' (' + plugin.name + ') oleh ' + m.name + ': ' + keadaan +
+    (pesan ? '. ' + String(pesan).slice(0, 200) : '');
+  if (typeof EksekusiTugas !== 'undefined') {
+    EksekusiTugas.tambahLogTugas(aktif, catatan);
+  }
+  if (keadaan === 'berhasil' && aktif.kolom === 'dikerjakan') {
+    aktif.kemajuan = Math.max(Number(aktif.kemajuan) || 0, 60);
+  }
+}
+async function jalankanTool(m, plugin, tool, argumen, konteks) {
+  let teksHasil = '';
+  let berhasil = true;
+  try {
+    const jawaban = await window.api.pluginPanggil(plugin, tool.name, argumen || {});
+    const hasil = jawaban && jawaban.hasil;
+    teksHasil = PluginMcp.hasilToolTeks(hasil);
+    if (hasil && hasil.isError) berhasil = false;
+    if (plugin.status !== 'terhubung') {
+      plugin.status = 'terhubung';
+      plugin.serverInfo = jawaban.serverInfo || plugin.serverInfo;
+      plugin.terakhirTerhubung = Date.now();
+    }
+  } catch (err) {
+    berhasil = false;
+    teksHasil = Gateway.pesanGalatBersih(err);
+    plugin.status = 'galat';
+    plugin.statusPesan = teksHasil;
+  }
+  catatLogTool(m, plugin, tool, berhasil ? 'berhasil' : 'gagal', teksHasil.slice(0, 300));
+  catatToolKeKanban(m, plugin, tool, berhasil ? 'berhasil' : 'gagal', teksHasil);
+  save(); renderSidebar();
+  if (currentView === 'plugin') renderPluginPage();
+  if (currentView === 'kanban') renderKanban();
+  const pesanBalik = '[Hasil tool ' + tool.name + ' dari plugin ' + plugin.name + ']\n' +
+    (teksHasil || '(tool tidak mengembalikan teks)') +
+    '\n\nLanjutkan tugasmu berdasarkan hasil ini. Bila masih perlu tool lain, kirim blok tool berikutnya.';
+  kirimHasilToolKeAgent(m, pesanBalik, konteks);
+  return { berhasil, teksHasil };
+}
+function kirimHasilToolKeAgent(m, teks, konteks) {
+  if (!m) return;
+  if (konteks && konteks.jenis === 'grup' && konteks.groupId != null) {
+    addMessageToState({
+      groupId: konteks.groupId, senderType: 'system', memberId: m.id,
+      round: 1, verified: false,
+      body: 'Hasil tool dikirim ke ' + m.name + ' lewat chat pribadinya.'
+    });
+    save();
+    if (currentView === 'grup') renderGroupFeed();
+  }
+  /* Hasil tool tampil sebagai catatan sistem ringkas di chat
+   * pribadi, bukan pesan Bos (1.0.84). Isi penuhnya tetap
+   * dikirim ke agent lewat jalur sistem. */
+  kirimPribadi(teks, false, null, m.id, { sistem: true });
+}
+function buatPersetujuanTool(m, plugin, tool, argumen, konteks) {
+  const persetujuan = PluginMcp.normalisasiPersetujuan({
+    id: nextId(state.pluginApprovals),
+    memberId: m.id, pluginId: plugin.id, pluginNama: plugin.name,
+    tool: tool.name, argumen: argumen || {},
+    konteks: konteks || { jenis: 'pribadi' },
+    status: 'menunggu', ts: Date.now()
+  });
+  /* Persetujuan tool tampil sebagai kartu di chat saja,
+   * tidak menjadi kartu kanban sendiri (1.0.78). */
+  const aktifTool = eksekusiAktif[m.id];
+  persetujuan.tugasId = (konteks && konteks.tugasId) ||
+    (aktifTool ? aktifTool.tugasId : null);
+  state.pluginApprovals.push(persetujuan);
+  catatLogTool(m, plugin, tool, 'menunggu',
+    'Menunggu persetujuan Bos. Argumen: ' + PluginMcp.ringkasArgumen(argumen));
+  save(); renderSidebar();
+  if (currentView === 'grup') renderGroupFeed();
+  if (currentView === 'pribadi') renderPribadiFeed();
+  if (currentView === 'kanban') renderKanban();
+  if (window.api && window.api.notifikasiAplikasi) {
+    window.api.notifikasiAplikasi('Persetujuan tool',
+      m.name + ' meminta menjalankan ' + tool.name + ' dari plugin ' + plugin.name + '.');
+  }
+  return persetujuan;
+}
+async function putuskanPersetujuanTool(id, keputusan) {
+  const persetujuan = (state.pluginApprovals || []).find((x) => x.id === Number(id));
+  if (!persetujuan || persetujuan.status !== 'menunggu') return;
+  const m = memberById(persetujuan.memberId);
+  const plugin = pluginById(persetujuan.pluginId);
+  const tugas = tugasDaftar().find((t) => t.id === persetujuan.tugasId);
+  if (keputusan !== 'setujui') {
+    persetujuan.status = 'ditolak';
+    if (m && plugin) {
+      catatLogTool(m, plugin, { name: persetujuan.tool }, 'ditolak', 'Bos menolak tool ini.');
+    }
+    save(); renderSidebar();
+    if (currentView === 'grup') renderGroupFeed();
+    if (currentView === 'pribadi') renderPribadiFeed();
+    if (currentView === 'kanban') renderKanban();
+    if (currentView === 'plugin') renderPluginPage();
+    const aktifTolak = m && eksekusiAktif[m.id];
+    if (aktifTolak) {
+      const tugasTolak = tugasById(aktifTolak.tugasId);
+      delete eksekusiAktif[m.id];
+      if (tugasTolak) {
+        tandaiHambatanEksekusi(tugasTolak,
+          'Tool ' + persetujuan.tool + ' ditolak Bos. Tugas berhenti sampai Bos menjalankan lagi.');
+      }
+    }
+    if (m) {
+      kirimHasilToolKeAgent(m,
+        '[Tool ' + persetujuan.tool + ' dari plugin ' + persetujuan.pluginNama +
+        ' ditolak Bos]\nLanjutkan tanpa tool itu, atau jelaskan kebutuhanmu ke Bos.',
+        persetujuan.konteks);
+    }
+    return;
+  }
+  persetujuan.status = 'disetujui';
+  save();
+  if (currentView === 'grup') renderGroupFeed();
+  if (currentView === 'pribadi') renderPribadiFeed();
+  if (!m || !plugin) {
+    persetujuan.status = 'gagal';
+    persetujuan.hasil = 'Agent atau plugin sudah tidak ada.';
+    save();
+    return;
+  }
+  const tool = (plugin.tools || []).find((t) => t.name === persetujuan.tool) ||
+    { name: persetujuan.tool };
+  const hasil = await jalankanTool(m, plugin, tool, persetujuan.argumen, persetujuan.konteks);
+  persetujuan.status = hasil.berhasil ? 'selesai' : 'gagal';
+  persetujuan.hasil = hasil.teksHasil.slice(0, 2000);
+  if (tugas && typeof EksekusiTugas !== 'undefined') {
+    EksekusiTugas.tambahLogTugas(tugas, 'Tool ' + persetujuan.tool + ' ' +
+      (hasil.berhasil ? 'berhasil dijalankan.' : 'gagal: ' + hasil.teksHasil.slice(0, 200)));
+  }
+  save();
+  if (currentView === 'kanban') renderKanban();
+  if (currentView === 'plugin') renderPluginPage();
+}
+function kartuPersetujuanToolHtml(memberId) {
+  const menunggu = (state.pluginApprovals || [])
+    .filter((x) => x.status === 'menunggu' && (!memberId || x.memberId === memberId));
+  return menunggu.map((x) => {
+    const m = x.memberId ? memberRiwayatById(x.memberId) : null;
+    return '<div class="msg-card persetujuan persetujuan-tool" style="--warna-agent:' + warnaAgent(m) + '">' +
+      '<div class="msg-head">' +
+      (m ? '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' : '') +
+      '<span class="msg-who"><span class="msg-name">' + esc(m ? m.name : 'Agent') + '</span>' +
+      '<span class="msg-role">Meminta tool pengubah data</span></span>' +
+      '<span class="msg-time">Menunggu persetujuan</span></div>' +
+      '<div class="msg-body"><b>' + esc(x.tool) + '</b> dari plugin <b>' + esc(x.pluginNama) + '</b>' +
+      '<span class="tool-argumen">' + esc(PluginMcp.ringkasArgumen(x.argumen)) + '</span></div>' +
+      '<div class="msg-aksi">' +
+      '<button type="button" class="btn primary small" data-tool-setujui="' + x.id + '">Setujui</button>' +
+      '<button type="button" class="btn ghost small" data-tool-tolak="' + x.id + '">Tolak</button>' +
+      '</div></div>';
+  }).join('');
+}
+function ikatKartuPersetujuanTool(akar) {
+  if (!akar) return;
+  akar.querySelectorAll('[data-tool-setujui]').forEach((el) =>
+    el.addEventListener('click', () => putuskanPersetujuanTool(Number(el.dataset.toolSetujui), 'setujui')));
+  akar.querySelectorAll('[data-tool-tolak]').forEach((el) =>
+    el.addEventListener('click', () => putuskanPersetujuanTool(Number(el.dataset.toolTolak), 'tolak')));
+}
+/* Penulisan di dalam folder tugas yang sedang dikerjakan
+ * sudah diizinkan Bos lewat penugasan (1.0.76), jadi berjalan
+ * langsung. Tool pengubah lain tetap kartu persetujuan. */
+function toolTugasDiizinkan(m, plugin, tool, argumen, konteks) {
+  if (!m || !plugin || plugin.jenis !== 'berkas' || tool.name !== 'tulis_berkas') return false;
+  const aktif = eksekusiAktif[m.id];
+  const tugasId = (konteks && konteks.tugasId) || (aktif && aktif.tugasId);
+  const tugas = tugasId ? tugasById(tugasId) : null;
+  if (!tugas || tugas.memberId !== m.id || !tugas.folderRelatif) return false;
+  return EksekusiTugas.jalurToolDalamTugas(tugas.folderRelatif, argumen && argumen.path);
+}
+/* Permintaan tool dari balasan agent akun Muse, format blok
+ * tool. Tool membaca jalan langsung, tool pengubah data
+ * masuk kartu persetujuan chat dan kanban. */
+function tanganiPermintaanTool(memberId, isi, konteks) {
+  const permintaan = PluginMcp.parsePermintaanTool(isi);
+  if (!permintaan) return false;
+  const m = memberById(memberId);
+  if (!m) return false;
+  if (permintaan.galat) {
+    kirimHasilToolKeAgent(m, '[Permintaan tool tidak terbaca]\n' + permintaan.galat +
+      ' Kirim ulang dengan format blok tool yang benar.', konteks);
+    return true;
+  }
+  const ketemu = PluginMcp.cariToolBerizin(m, pluginDaftar(), permintaan.plugin, permintaan.tool);
+  if (ketemu.galat) {
+    kirimHasilToolKeAgent(m, '[Tool tidak dijalankan]\n' + ketemu.galat, konteks);
+    return true;
+  }
+  const putaran = (putaranToolAgent[m.id] || 0) + 1;
+  putaranToolAgent[m.id] = putaran;
+  if (putaran > 3) {
+    /* Batas hanya tampil sekali per tugas (1.0.84). Sesudah
+     * itu tugas berhenti dengan laporan sementara, hasil tool
+     * atau permintaan tool berikutnya tidak memicu putaran baru. */
+    if (!penjagaBatasTool.bolehTampil(m.id, konteks && konteks.tugasId)) return true;
+    const tugasBatas = konteks && konteks.tugasId ? tugasById(konteks.tugasId) : null;
+    const laporanBatas = PluginMcp.laporanSementaraTool(
+      [{ nama: ketemu.tool.name, teks: 'Tool terakhir yang diminta: ' + ketemu.tool.name }],
+      tugasBatas ? tugasBatas.judul : '');
+    if (tugasBatas) {
+      delete eksekusiAktif[m.id];
+      tandaiHambatanEksekusi(tugasBatas,
+        'Batas tool tercapai. Laporan sementara sudah dibuat, tugas berhenti di sini.');
+      teruskanRantaiTugas(tugasBatas, { hasil: laporanBatas });
+    }
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', laporanBatas);
+    save(); renderPribadiFeedJika(m);
+    return true;
+  }
+  if (PluginMcp.toolPengubah(ketemu.tool) &&
+      !toolTugasDiizinkan(m, ketemu.plugin, ketemu.tool, permintaan.argumen, konteks)) {
+    buatPersetujuanTool(m, ketemu.plugin, ketemu.tool, permintaan.argumen, konteks);
+  } else {
+    jalankanTool(m, ketemu.plugin, ketemu.tool, permintaan.argumen, konteks);
+  }
+  return true;
+}
+
 function riwayatUntukApi(g, m) {
   const pesan = state.messages.filter((x) => x.groupId === g.id && x.senderType !== 'system')
     .sort((a, b) => a.id - b.id);
   // Pesan pemilik terakhir adalah pemicu ronde ini dan dikirim
   // terpisah sebagai pesan user, jadi riwayat berhenti sebelum itu.
-  const riwayat = pesan.slice(0, -1).slice(-12);
+  const aturan = aturanGrupSetting();
+  const jumlah = aturan.konteks === 'ringkas' ? 3 : 12;
+  const riwayat = pesan.slice(0, -1).slice(-jumlah);
   return riwayat.map((x) => {
-    if (x.senderType === 'owner') return { role: 'user', content: 'Bos: ' + x.body };
+    const potong = (t) => aturan.konteks === 'ringkas' && String(t || '').length > 300
+      ? String(t).slice(0, 299) + '…' : t;
+    x = Object.assign({}, x, { body: potong(x.body) });
+    if (x.senderType === 'owner') {
+      const attRiwayat = x.attachment && !apakahVideo(x.attachment) ? x.attachment : null;
+      return { role: 'user', content: Gateway.kontenDenganLampiran('Bos: ' + x.body, attRiwayat) };
+    }
     const pengirim = memberById(x.memberId);
     if (pengirim && pengirim.id === m.id) return { role: 'assistant', content: x.body };
     return { role: 'user', content: (pengirim ? pengirim.name : 'Anggota') + ': ' + x.body };
   });
 }
-async function tanyaAnggotaApi(m, g, teks) {
+async function panggilApiDenganTool(m, p, messages, konteks) {
+  const tools = PluginMcp.toolUntukProvider(m, pluginDaftar());
+  const sistem = SkillMd.systemPrompt(m, state.skills) +
+    (typeof OpsiPesan !== 'undefined' ? '\n\n' + OpsiPesan.instruksi() : '') +
+    (tools.length ? '\n\n' + PluginMcp.konteksTool(m, pluginDaftar()) : '');
+  const tugasAktif = konteks && konteks.tugasId ? tugasById(konteks.tugasId) : null;
+  return PluginMcp.putaranToolApi({
+    messages: [{ role: 'system', content: sistem }].concat(messages),
+    judulTugas: tugasAktif ? tugasAktif.judul : '',
+    panggil: (daftar, pakaiTool) => window.api.providerChat(
+      { id: p.id, name: p.name, preset: p.preset, baseUrl: p.baseUrl, model: p.model, modelLabel: p.modelLabel || '' },
+      daftar,
+      pakaiTool && tools.length ? { tools } : {}
+    ),
+    jalankan: async (tc) => {
+      const ketemu = PluginMcp.cariToolDariFungsi(m, pluginDaftar(), tc.name);
+      if (ketemu.galat) {
+        return { nama: tc.name, berhasil: false, teks: 'Tool tidak dijalankan. ' + ketemu.galat };
+      }
+      if (PluginMcp.toolPengubah(ketemu.tool) &&
+          !toolTugasDiizinkan(m, ketemu.plugin, ketemu.tool, tc.argumen, konteks)) {
+        buatPersetujuanTool(m, ketemu.plugin, ketemu.tool, tc.argumen, konteks);
+        return {
+          nama: ketemu.tool.name, berhasil: false,
+          teks: 'Tool ' + ketemu.tool.name + ' pengubah data, menunggu persetujuan Bos. ' +
+            'Hasilnya dikirim menyusul sesudah Bos memutuskan.'
+        };
+      }
+      const jawaban = await window.api.pluginPanggil(
+        ketemu.plugin, ketemu.tool.name, tc.argumen || {}).catch((err) => ({ galat: err }));
+      let teksHasil;
+      let berhasil = true;
+      if (jawaban && jawaban.galat) {
+        berhasil = false;
+        teksHasil = 'Tool gagal: ' + Gateway.pesanGalatBersih(jawaban.galat);
+      } else {
+        teksHasil = PluginMcp.hasilToolTeks(jawaban && jawaban.hasil) || '(tool tidak mengembalikan teks)';
+        berhasil = !(jawaban && jawaban.hasil && jawaban.hasil.isError);
+      }
+      catatLogTool(m, ketemu.plugin, ketemu.tool,
+        berhasil ? 'berhasil' : 'gagal', teksHasil.slice(0, 300));
+      catatToolKeKanban(m, ketemu.plugin, ketemu.tool,
+        berhasil ? 'berhasil' : 'gagal', teksHasil);
+      save();
+      return {
+        nama: ketemu.tool.name, berhasil, teks: teksHasil,
+        berkasTertulis: berhasil && ketemu.tool.name === 'tulis_berkas'
+      };
+    }
+  });
+}
+async function tanyaAnggotaApi(m, g, teks, att) {
   const p = providerUntukAnggota(m);
   if (!p) throw new Error('Provider untuk ' + m.name + ' sudah tidak ada. Buka menu Provider API untuk memeriksanya.');
   if (p.enabled === false) throw new Error('Provider ' + p.name + ' sedang nonaktif. Aktifkan dulu di menu Provider API.');
-  const messages = [{ role: 'system', content: SkillMd.systemPrompt(m, state.skills) }]
-    .concat(riwayatUntukApi(g, m))
-    .concat([{ role: 'user', content: teks }]);
-  const hasil = await window.api.providerChat(
-    { id: p.id, name: p.name, preset: p.preset, baseUrl: p.baseUrl, model: p.model },
-    messages
-  );
-  return hasil.balasan;
+  const isiUser = Gateway.kontenDenganLampiran(teks, att);
+  const messages = riwayatUntukApi(g, m).concat([{ role: 'user', content: isiUser }]);
+  const hasil = await panggilApiDenganTool(m, p, messages, { jenis: 'grup', groupId: g.id, tugasId: eksekusiAktif[m.id] ? eksekusiAktif[m.id].tugasId : null });
+  return olahHasilBalasan(hasil, m);
 }
 function teksDenganKonteksSkill(m, teks) {
   if (isApiMember(m)) return { teks, hash: '' };
   const konteks = SkillMd.perluKirimKonteks(m, state.skills);
-  if (!konteks) return { teks, hash: '' };
-  return { teks: konteks.teks + teks, hash: konteks.hash };
+  let hasil = teks;
+  let hash = '';
+  if (konteks) { hasil = konteks.teks + hasil; hash = konteks.hash; }
+  /* Konteks tool plugin MCP (1.0.68) ditempel sekali per
+   * perubahan daftar tool berizin, sama seperti skill. */
+  const hashPlugin = PluginMcp.hashKonteks(m, pluginDaftar());
+  if (hashPlugin && m.pluginContextHash !== hashPlugin) {
+    hasil = PluginMcp.konteksTool(m, pluginDaftar()) + '\n' + hasil;
+    hash = (hash ? hash + '|' : '') + 'plugin:' + hashPlugin;
+  }
+  /* Format pilihan opsi (1.0.82) ditempel sekali ke akun
+   * Muse, grup dan chat pribadi sama sama mengenalnya. */
+  if (typeof OpsiPesan !== 'undefined' && m.opsiContextHash !== 'opsi-1') {
+    hasil = OpsiPesan.instruksi() + '\n\n' + hasil;
+    hash = (hash ? hash + '|' : '') + 'opsi:opsi-1';
+  }
+  return { teks: hasil, hash };
 }
 function tandaiKonteksSkillTerkirim(m, hash) {
-  if (hash) {
-    m.skillContextHash = hash;
-    save();
-  }
+  if (!hash) return;
+  const bagian = String(hash).split('|');
+  bagian.forEach((b) => {
+    if (b.startsWith('plugin:')) m.pluginContextHash = b.slice(7);
+    else if (b.startsWith('opsi:')) m.opsiContextHash = b.slice(5);
+    else if (b) m.skillContextHash = b;
+  });
+  save();
 }
 
 /* ================= Modal sederhana ================= */
@@ -4602,10 +7601,10 @@ function bukaModalGalatTambah(teks) {
 function promptAddMember() {
   // Tanpa hub, agent ditambah lokal untuk Mode Relay. Bila hub
   // Bos sudah terisi, alur lama membuat akun di hub lebih dulu.
-  bukaModalTambahAkun('', '', '', null);
+  bukaModalTambahAkun('', '', '', null, null);
 }
 
-function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
+function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi, kategoriIsi) {
   const penuh = AgentKumpul.penuh(state) || slotPenuh(state.members);
   const calon = {
     id: AgentKumpul.idBerikutAgent(state),
@@ -4620,6 +7619,8 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
     pemilihAvatarHtml(calon) +
     '<label>Nama tampil<input id="f-nama" placeholder="mis. Nama Teman" value="' + esc(namaIsi || '') + '"></label>' +
     '<label>Peran<input id="f-peran" placeholder="mis. Riset & angka" value="' + esc(peranIsi || '') + '"></label>' +
+    pemilihKategoriHtml(null, kategoriIsi) +
+    pemilihPluginHtml(null) +
     '<p>' + (penuh
       ? esc(AgentKumpul.pesanPenuh())
       : 'Agent terpakai: <b>' + state.members.length + ' dari ' + AgentKumpul.MAKS_ANGGOTA + ' agent</b>.') + '</p>' +
@@ -4629,8 +7630,10 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
       const namaMentah = fieldValue('f-nama');
       const peranMentah = fieldValue('f-peran');
       const avatarPilihan = stagedAvatar ? Object.assign({}, stagedAvatar) : null;
+      const kategoriPilihan = ambilPilihanKategori();
+      const pluginPilihan = ambilPilihanPlugin();
       const bukaLagi = (pesan) => setTimeout(
-        () => bukaModalTambahAkun(pesan, namaMentah, peranMentah, avatarPilihan), 0);
+        () => bukaModalTambahAkun(pesan, namaMentah, peranMentah, avatarPilihan, kategoriPilihan), 0);
       if (slotSedangDibuat) {
         bukaLagi('Pembuatan agent sebelumnya masih berjalan. Tunggu sebentar, jangan dobel.');
         return;
@@ -4644,12 +7647,13 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
         return;
       }
       if (!hubSiap()) {
-        const hasil = AgentKumpul.tambahAgent(state, v.agent, {
+        const hasil = AgentKumpul.tambahAgent(state, Object.assign({}, v.agent, kategoriPilihan), {
           slot: slotKosongBerikutnya(state.members),
           hubSlug: slotSlugNama(v.agent.name, true)
         });
         if (!hasil.ok) { bukaLagi(hasil.galat); return; }
         hasil.member.persona = buatPersona(hasil.member.name, hasil.member.role);
+        hasil.member.pluginIds = pluginPilihan;
         save(); renderSidebar(); renderHome();
         openMember(hasil.member.id);
         return;
@@ -4671,11 +7675,12 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
           bukaModalGalatTambah('Akun "' + hasilHub.name + '" terbuat di hub, tapi slot lokal keburu penuh. Tokennya tidak bisa ditampilkan di sini. Minta token diterbitkan ulang lewat jalur hub sebelum akun ini dipakai.');
           return;
         }
-        const hasil = AgentKumpul.tambahAgent(state, {
+        const hasil = AgentKumpul.tambahAgent(state, Object.assign({
           name: hasilHub.name, role: hasilHub.role, avatar: avatarPilihan
-        }, { slot: nomor, hubSlug: hasilHub.slug });
+        }, kategoriPilihan), { slot: nomor, hubSlug: hasilHub.slug });
         if (!hasil.ok) { bukaModalGalatTambah(hasil.galat); return; }
         hasil.member.persona = buatPersona(hasil.member.name, hasil.member.role);
+        hasil.member.pluginIds = pluginPilihan;
         save();
         hubRosterCache = null;
         renderSidebar(); renderHome();
@@ -4688,6 +7693,7 @@ function bukaModalTambahAkun(galat, namaIsi, peranIsi, avatarIsi) {
   const preview = document.getElementById('f-agent-preview');
   if (preview) setAvatarEl(preview, calon);
   ikatPemilihAvatar(preview);
+  ikatPemilihKategori();
   hubAmbilRoster().then((daftar) => {
     const el = document.getElementById('f-tanpa-jendela');
     if (!el) return;
@@ -4738,6 +7744,8 @@ function promptEditMember(m) {
     pemilihAvatarHtml(m) +
     '<label>Nama tampil<input id="f-nama" value="' + esc(m.name) + '"></label>' +
     '<label>Peran<input id="f-peran" value="' + esc(m.role) + '"></label>' +
+    pemilihKategoriHtml(m) +
+    pemilihPluginHtml(m) +
     '<label>Warna avatar<input id="f-warna" type="color" value="' + esc(m.color) + '"></label>' +
     '<div class="swatches">' + swatches + '</div>' +
     '<label class="check"><input type="checkbox" id="f-resend"> <span>Kirim ulang perkenalan persona ke akun ini pada pesan grup berikutnya (perlu bila nama/peran diganti dan persona lama sudah pernah terkirim).</span></label>' +
@@ -4747,6 +7755,15 @@ function promptEditMember(m) {
       const peran = fieldValue('f-peran');
       const warna = fieldValue('f-warna');
       const resend = document.getElementById('f-resend') && document.getElementById('f-resend').checked;
+      const pilihanKategori = ambilPilihanKategori();
+      const kategoriSiap = AgentKumpul.siapkanKategoriPilihan(
+        state, pilihanKategori.categoryIds, pilihanKategori.kategoriBaru);
+      if (!kategoriSiap.ok) {
+        setTimeout(() => openModal('Kategori belum valid', '<p>' + esc(kategoriSiap.galat) + '</p>', 'Tutup', () => {}), 0);
+        return;
+      }
+      m.categoryIds = kategoriSiap.categoryIds;
+      m.pluginIds = ambilPilihanPlugin();
       if (stagedPhoto !== undefined) m.photo = stagedPhoto;
       if (stagedAvatar) { m.avatar = Object.assign({}, stagedAvatar); }
       if (nama) m.name = nama;
@@ -4778,6 +7795,7 @@ function promptEditMember(m) {
   const preview = document.getElementById('f-photo-preview');
   if (preview) setAvatarEl(preview, m);
   ikatPemilihAvatar(preview);
+  ikatPemilihKategori();
   const fileInput = document.getElementById('f-foto');
   if (fileInput) {
     fileInput.addEventListener('change', () => {
@@ -5248,24 +8266,1100 @@ function simpanLaporanDariChat(m, isi) {
   save();
 }
 
+
+/* ================= Kanban dan sesi otomatis agent (1.0.66) =================
+ * Papan tugas lima kolom. Kartu diseret antar kolom di
+ * desktop, laporan agent memindahkan kartu penanggung jawab,
+ * pembagian tugas koordinator di grup dibuatkan kartu.
+ * Usulan sesi agent masuk Menunggu persetujuan di halaman
+ * Sesi. Sesi yang waktunya tiba memberi notifikasi aplikasi
+ * dan pesan pengingat di chat pribadi penanggung jawab. */
+function tugasDaftar() {
+  if (!Array.isArray(state.tasks)) state.tasks = [];
+  return state.tasks;
+}
+function kategoriNama(id) {
+  const k = kategoriDaftar().find((x) => x.id === id);
+  return k ? k.name : '';
+}
+function proyekNama(id) {
+  const p = (state.projects || []).find((x) => x.id === id);
+  return p ? p.nama : '';
+}
+let saringanKanban = { memberId: '', projectId: '', tampilArsip: false };
+function statusTugasTeks(t) {
+  if (t.dibatalkan) return 'Dibatalkan Bos';
+  if (t.perluDibersihkan) return 'Kartu lama, perlu dibersihkan';
+  if (t.antreanUrutan > 0 && t.kolom === 'belum') return 'Antre urutan ' + t.antreanUrutan;
+  return Kanban.labelKolom(t.kolom);
+}
+/* Kartu ringkas (1.0.78): judul, agent, persen, status.
+ * Rincian log dan berkas ada di panel detail saat diklik. */
+function kartuTugasHtml(t) {
+  const sedangJalan = Object.values(eksekusiAktif)
+    .some((x) => x.tugasId === t.id && x.jenis === 'kerja');
+  const aksi = [];
+  if (t.kolom === 'menunggu' && !t.dibatalkan) {
+    aksi.push('<button class="btn primary small" data-tugas-setujui="' + t.id + '">Setujui</button>');
+    aksi.push('<button class="btn ghost small" data-tugas-revisi="' + t.id + '">Minta revisi</button>');
+  } else if (!t.perluDibersihkan && t.kolom !== 'selesai' && !sedangJalan &&
+      !(t.antreanUrutan > 0 && t.kolom === 'belum')) {
+    aksi.push('<button class="btn primary small" data-tugas-jalankan="' + t.id + '">' +
+      (t.kolom === 'terhambat' ? 'Jalankan lagi' : 'Jalankan') + '</button>');
+  }
+  if ((sedangJalan || (t.antreanUrutan > 0 && t.kolom === 'belum')) && !t.dibatalkan) {
+    aksi.push('<button class="btn ghost small" data-tugas-batal="' + t.id + '">Batalkan</button>');
+  }
+  const m = t.memberId ? memberRiwayatById(t.memberId) : null;
+  return '<article class="kanban-kartu ringkas kolom-' + t.kolom +
+    (t.perluDibersihkan ? ' perlu-bersih' : '') +
+    '" draggable="true" data-tugas-kartu="' + t.id + '" tabindex="0" ' +
+    'title="Klik untuk rincian tugas">' +
+    '<div class="kanban-judul">' + esc(t.judul) + '</div>' +
+    '<div class="kanban-ringkas-baris">' +
+    (m ? '<span class="avatar small" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+      '<span class="kanban-agent-nama">' + esc(m.name) + '</span>'
+      : '<span class="kanban-agent-nama">Belum ditunjuk</span>') +
+    '<span class="kanban-status">' + esc(statusTugasTeks(t)) + '</span></div>' +
+    '<div class="kanban-kemajuan"><span class="kanban-rel"><span class="kanban-isi" style="width:' +
+    Math.max(0, Math.min(100, t.kemajuan || 0)) + '%"></span></span><span>' +
+    (t.kemajuan || 0) + '%</span></div>' +
+    (aksi.length ? '<div class="kanban-aksi">' + aksi.join('') + '</div>' : '') +
+    '</article>';
+}
+function detailTugasHtml(t) {
+  const pemeriksa = t.pemeriksaId ? memberRiwayatById(t.pemeriksaId) : null;
+  const log = (t.logEksekusi || []).slice(-20);
+  return '<div class="detail-tugas">' +
+    '<div class="pj-agent">' + penanggungJawabHtml(t.memberId) + '</div>' +
+    '<p><b>Status:</b> ' + esc(statusTugasTeks(t)) + ' · <b>Kemajuan:</b> ' +
+    (t.kemajuan || 0) + '%' +
+    (t.rencanaJudul ? ' · <b>Rencana:</b> ' + esc(t.rencanaJudul) : '') +
+    (t.projectId ? ' · <b>Proyek:</b> ' + esc(proyekNama(t.projectId)) : '') +
+    (t.tenggat ? ' · <b>Tenggat:</b> ' + esc(fmtTanggalSingkat(t.tenggat)) : '') +
+    (pemeriksa ? ' · <b>Pemeriksa:</b> ' + esc(pemeriksa.name) +
+      (t.pemeriksaan ? ' (' + esc(t.pemeriksaan) + ')' : '') : '') + '</p>' +
+    (t.deskripsi ? '<p>' + esc(t.deskripsi) + '</p>' : '') +
+    (t.kemajuanTeks ? '<p>' + esc(t.kemajuanTeks) + '</p>' : '') +
+    (t.kolom === 'terhambat' && t.hambatan
+      ? '<div class="pj-hambatan">Hambatan: ' + esc(t.hambatan) + '</div>' : '') +
+    ((t.berkasHasil || []).length
+      ? '<p><b>Berkas hasil:</b> ' + t.berkasHasil.map((b) =>
+          esc(b.nama) + (b.ukuran ? ' (' + hubUkuranTampil(b.ukuran) + ')' : '')).join(', ') + '</p>'
+      : '') +
+    (t.folderRelatif ? '<p><b>Folder tugas:</b> ' + esc(t.folderRelatif) + '</p>' : '') +
+    (log.length
+      ? '<p><b>Log pengerjaan</b></p><div class="pj-log-eksekusi">' + log.map((x) =>
+          '<div>' + esc(fmtTime(x.ts)) + ' · ' + esc(x.teks) + '</div>').join('') + '</div>'
+      : '') +
+    '<div class="kanban-aksi detail-aksi">' +
+    (t.folderRelatif ? '<button class="btn ghost small" data-detail-folder="' + t.id + '">Buka folder</button>' : '') +
+    (t.kolom === 'terhambat' && t.hambatanJenis === 'login' && t.memberId
+      ? '<button class="btn ghost small" data-detail-ruang="' + t.memberId + '">Buka ruang akun</button>' : '') +
+    (t.kolom === 'terhambat' && t.hambatanJenis === 'plugin'
+      ? '<button class="btn ghost small" data-detail-plugin="1">Hubungkan plugin</button>' : '') +
+    (t.kolom === 'selesai'
+      ? '<button class="btn ghost small" data-detail-laporan="' + t.id + '">Simpan jadi laporan</button>' : '') +
+    '<button class="btn ghost small" data-detail-sesi="' + t.id + '">Usulkan sesi</button>' +
+    '<button class="btn ghost small" data-detail-ubah="' + t.id + '">Ubah</button>' +
+    '<button class="btn ghost small" data-detail-hapus="' + t.id + '">Hapus</button>' +
+    '</div></div>';
+}
+function bukaDetailTugas(id) {
+  const t = tugasById(id);
+  if (!t) return;
+  openModal(t.judul, detailTugasHtml(t), 'Tutup', () => {});
+  const ikat = (sel, fn) => document.querySelectorAll(sel).forEach((el) =>
+    el.addEventListener('click', () => fn(el)));
+  ikat('[data-detail-ubah]', (el) => promptTugas(tugasById(Number(el.dataset.detailUbah))));
+  ikat('[data-detail-hapus]', (el) => hapusTugas(Number(el.dataset.detailHapus)));
+  ikat('[data-detail-sesi]', (el) => promptUsulkanSesi(tugasById(Number(el.dataset.detailSesi))));
+  ikat('[data-detail-laporan]', (el) => simpanTugasJadiLaporan(Number(el.dataset.detailLaporan)));
+  ikat('[data-detail-ruang]', (el) => bukaPanelAkun(Number(el.dataset.detailRuang)));
+  ikat('[data-detail-plugin]', () => openPluginPage());
+  ikat('[data-detail-folder]', async (el) => {
+    const tt = tugasById(Number(el.dataset.detailFolder));
+    if (tt && window.api.tugasBukaFolder) {
+      await window.api.tugasBukaFolder({
+        folderKerjaTim: folderKerjaTimSetting(), relatif: tt.folderRelatif
+      });
+    }
+  });
+}
+function renderKanban() {
+  if (!state || !$('#kanban-board')) return;
+  const semua = tugasDaftar();
+  const tampil = Kanban.tugasTampil(semua, saringanKanban);
+  const ringkas = Kanban.ringkasanTugas(tampil);
+  const perluBersih = semua.filter((t) => t.perluDibersihkan).length;
+  const selesaiBelumArsip = semua.filter((t) => t.kolom === 'selesai' && !t.diarsipkan).length;
+  $('#kanban-cards').innerHTML = kartuAngkaHtml([
+    { label: 'Sedang dikerjakan', angka: ringkas.dikerjakan },
+    { label: 'Menunggu persetujuan', angka: ringkas.menunggu },
+    { label: 'Terhambat', angka: ringkas.terhambat },
+    { label: 'Selesai', angka: ringkas.selesai },
+    { label: 'Belum mulai', angka: ringkas.belum },
+    { label: 'Rencana menunggu', angka: (state.rencanaTugas || []).filter((r) => r.status === 'menunggu').length }
+  ]);
+  const alat = $('#kanban-alat');
+  if (alat) {
+    alat.innerHTML =
+      '<label class="kanban-saring">Agent<select id="kanban-saring-agent">' +
+      '<option value="">Semua agent</option>' +
+      state.members.map((m) => '<option value="' + m.id + '"' +
+        (String(saringanKanban.memberId) === String(m.id) ? ' selected' : '') + '>' +
+        esc(m.name) + '</option>').join('') + '</select></label>' +
+      '<label class="kanban-saring">Proyek<select id="kanban-saring-proyek">' +
+      '<option value="">Semua proyek</option>' +
+      (state.projects || []).map((p) => '<option value="' + p.id + '"' +
+        (String(saringanKanban.projectId) === String(p.id) ? ' selected' : '') + '>' +
+        esc(p.nama) + '</option>').join('') + '</select></label>' +
+      '<label class="check kanban-arsip-cek"><input type="checkbox" id="kanban-tampil-arsip"' +
+      (saringanKanban.tampilArsip ? ' checked' : '') + '> <span>Tampilkan arsip</span></label>' +
+      (selesaiBelumArsip
+        ? '<button class="btn ghost small" id="kanban-arsipkan">Arsipkan selesai (' + selesaiBelumArsip + ')</button>'
+        : '') +
+      (perluBersih
+        ? '<button class="btn ghost small" id="kanban-bersihkan">Bersihkan kartu acak lama (' + perluBersih + ')</button>'
+        : '');
+    const selAgent = $('#kanban-saring-agent');
+    if (selAgent) selAgent.addEventListener('change', () => {
+      saringanKanban.memberId = selAgent.value; renderKanban();
+    });
+    const selProyek = $('#kanban-saring-proyek');
+    if (selProyek) selProyek.addEventListener('change', () => {
+      saringanKanban.projectId = selProyek.value; renderKanban();
+    });
+    const cekArsip = $('#kanban-tampil-arsip');
+    if (cekArsip) cekArsip.addEventListener('change', () => {
+      saringanKanban.tampilArsip = cekArsip.checked; renderKanban();
+    });
+    const btnArsip = $('#kanban-arsipkan');
+    if (btnArsip) btnArsip.addEventListener('click', () => {
+      Kanban.arsipkanSelesai(tugasDaftar());
+      save(); renderHome(); renderKanban();
+    });
+    const btnBersih = $('#kanban-bersihkan');
+    if (btnBersih) btnBersih.addEventListener('click', () => {
+      openModal('Bersihkan kartu acak lama',
+        '<p>' + perluBersih + ' kartu lama tanpa perintah Bos dihapus dari papan. ' +
+        'Tugas dari perintah Bos dan rencana yang disetujui tidak disentuh.</p>',
+        'Bersihkan', () => {
+          state.tasks = Kanban.bersihkanKartuAcak(tugasDaftar()).tasks;
+          save(); renderHome(); renderKanban();
+        });
+    });
+  }
+  const wadahRencana = $('#kanban-rencana');
+  if (wadahRencana) {
+    wadahRencana.innerHTML = kartuRencanaHtml();
+    ikatKartuRencana(wadahRencana);
+  }
+  $('#kanban-board').innerHTML = Kanban.kelompokPerKolom(tampil, state.projects).map((kolom) =>
+    '<div class="kanban-kolom kanban-kolom-' + kolom.id + '" data-kanban-kolom="' + kolom.id + '">' +
+    '<div class="kanban-kolom-kepala"><span>' + kolom.label + '</span>' +
+    '<span class="kanban-kolom-jumlah">' + kolom.tugas.length + '</span></div>' +
+    (kolom.kelompok.length ? kolom.kelompok.map((g) =>
+      '<div class="kanban-kelompok"><div class="kanban-kelompok-judul">' + esc(g.nama) +
+      ' · ' + g.tugas.length + '</div>' +
+      g.tugas.map(kartuTugasHtml).join('') + '</div>').join('')
+      : '<p class="kanban-kosong">Belum ada tugas di kolom ini.</p>') +
+    '</div>').join('');
+  document.querySelectorAll('[data-tugas-setujui]').forEach((el) =>
+    el.addEventListener('click', (e) => { e.stopPropagation(); putuskanTugasUi(Number(el.dataset.tugasSetujui), 'setujui'); }));
+  document.querySelectorAll('[data-tugas-revisi]').forEach((el) =>
+    el.addEventListener('click', (e) => { e.stopPropagation(); putuskanTugasUi(Number(el.dataset.tugasRevisi), 'revisi'); }));
+  document.querySelectorAll('[data-tugas-jalankan]').forEach((el) =>
+    el.addEventListener('click', (e) => { e.stopPropagation(); jalankanEksekusiTugas(Number(el.dataset.tugasJalankan)); }));
+  document.querySelectorAll('[data-tugas-batal]').forEach((el) =>
+    el.addEventListener('click', (e) => { e.stopPropagation(); batalkanTugasUi(Number(el.dataset.tugasBatal)); }));
+  document.querySelectorAll('[data-tugas-kartu]').forEach((kartu) => {
+    kartu.addEventListener('click', () => bukaDetailTugas(Number(kartu.dataset.tugasKartu)));
+    kartu.addEventListener('dragstart', (e) => {
+      kartu.classList.add('sedang-diseret');
+      if (e.dataTransfer) {
+        e.dataTransfer.setData('text/plain', kartu.dataset.tugasKartu);
+        e.dataTransfer.effectAllowed = 'move';
+      }
+    });
+    kartu.addEventListener('dragend', () => kartu.classList.remove('sedang-diseret'));
+  });
+  document.querySelectorAll('[data-kanban-kolom]').forEach((kolomEl) => {
+    kolomEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      kolomEl.classList.add('seret-masuk');
+    });
+    kolomEl.addEventListener('dragleave', () => kolomEl.classList.remove('seret-masuk'));
+    kolomEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      kolomEl.classList.remove('seret-masuk');
+      const id = Number(e.dataTransfer && e.dataTransfer.getData('text/plain'));
+      pindahTugasUi(id, kolomEl.dataset.kanbanKolom);
+    });
+  });
+}
+function pindahTugasUi(id, kolom) {
+  const i = tugasDaftar().findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const hasil = Kanban.pindahKolom(state.tasks[i], kolom);
+  if (!hasil.ok) {
+    promptTugas(Object.assign({}, state.tasks[i], { kolom }));
+    return;
+  }
+  state.tasks[i] = hasil.tugas;
+  save(); renderHome();
+}
+function opsiKategoriTugas(terpilih) {
+  return '<option value="">Tanpa kategori</option>' + kategoriDaftar().map((k) =>
+    '<option value="' + k.id + '"' + (k.id === terpilih ? ' selected' : '') + '>' +
+    esc(k.name) + '</option>').join('');
+}
+function opsiProyekTugas(terpilih) {
+  return '<option value="">Tanpa proyek</option>' + (state.projects || []).map((p) =>
+    '<option value="' + p.id + '"' + (p.id === terpilih ? ' selected' : '') + '>' +
+    esc(p.nama) + '</option>').join('');
+}
+function promptTugas(t) {
+  const edit = !!(t && t.id);
+  const v = t || {
+    judul: '', deskripsi: '', memberId: null, pemeriksaId: null, tenggat: '',
+    kemajuan: 0, kemajuanTeks: '', kategoriId: null, projectId: null,
+    kolom: 'belum', hambatan: ''
+  };
+  openModal(edit ? 'Ubah tugas' : 'Tambah tugas',
+    '<label>Judul tugas<input id="f-tugas-judul" value="' + esc(v.judul) +
+    '" placeholder="Contoh: Riset bahan kampanye"></label>' +
+    '<label>Rincian tugas<textarea id="f-tugas-deskripsi" rows="3" ' +
+    'placeholder="Hasil yang diminta, bahan, dan batasannya">' + esc(v.deskripsi || '') + '</textarea></label>' +
+    '<div class="form-row">' +
+    '<label>Penanggung jawab<select id="f-tugas-agent">' + opsiAnggota(v.memberId) + '</select></label>' +
+    '<label>Pemeriksa<select id="f-tugas-pemeriksa">' + opsiAnggota(v.pemeriksaId) + '</select></label>' +
+    '</div>' +
+    '<label>Lampiran awal tugas<input id="f-tugas-lampiran" type="file" multiple></label>' +
+    '<p class="hint">Lampiran awal tersimpan di subfolder tugas bagian lampiran-awal. Berkas hasil agent dipanen dari folder tugas yang sama.</p>' +
+    '<div class="check-list"><label class="check"><input type="checkbox" id="f-tugas-jalankan" checked> ' +
+    '<span>Jalankan sekarang oleh agent penanggung jawab</span></label></div>' +
+    '<div class="form-row">' +
+    '<label>Kolom<select id="f-tugas-kolom">' + Kanban.KOLOM.map((k) =>
+      '<option value="' + k.id + '"' + (k.id === v.kolom ? ' selected' : '') + '>' +
+      k.label + '</option>').join('') + '</select></label>' +
+    '<label>Tenggat<input id="f-tugas-tenggat" type="date" value="' + esc(v.tenggat || '') + '"></label>' +
+    '</div>' +
+    '<div class="form-row">' +
+    '<label>Kategori<select id="f-tugas-kategori">' + opsiKategoriTugas(v.kategoriId) + '</select></label>' +
+    '<label>Proyek terkait<select id="f-tugas-proyek">' + opsiProyekTugas(v.projectId) + '</select></label>' +
+    '</div>' +
+    '<label>Kemajuan persen<input id="f-tugas-kemajuan" type="number" min="0" max="100" value="' +
+    (v.kemajuan || 0) + '"></label>' +
+    '<label>Kemajuan singkat<textarea id="f-tugas-kemajuan-teks" rows="2">' +
+    esc(v.kemajuanTeks || '') + '</textarea></label>' +
+    '<label>Catatan hambatan<textarea id="f-tugas-hambatan" rows="2" ' +
+    'placeholder="Wajib diisi bila kolom Terhambat">' + esc(v.hambatan || '') + '</textarea></label>',
+    edit ? 'Simpan' : 'Tambah', async () => {
+      const input = {
+        judul: fieldValue('f-tugas-judul'),
+        deskripsi: fieldValue('f-tugas-deskripsi'),
+        memberId: Number(fieldValue('f-tugas-agent')) || null,
+        pemeriksaId: Number(fieldValue('f-tugas-pemeriksa')) || null,
+        kolom: fieldValue('f-tugas-kolom'),
+        tenggat: fieldValue('f-tugas-tenggat'),
+        kategoriId: Number(fieldValue('f-tugas-kategori')) || null,
+        projectId: Number(fieldValue('f-tugas-proyek')) || null,
+        kemajuan: Number(fieldValue('f-tugas-kemajuan')) || 0,
+        kemajuanTeks: fieldValue('f-tugas-kemajuan-teks'),
+        hambatan: fieldValue('f-tugas-hambatan')
+      };
+      const cek = Kanban.validasiTugas(input);
+      if (!cek.ok) { alert(cek.pesan); return; }
+      const jalankan = document.getElementById('f-tugas-jalankan').checked;
+      const berkasPilihan = Array.from(
+        document.getElementById('f-tugas-lampiran').files || []);
+      const lampiranDaftar = [];
+      for (const file of berkasPilihan.slice(0, 20)) {
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(file);
+        });
+        if (dataUrl) {
+          lampiranDaftar.push({
+            name: file.name, mime: file.type || '', size: file.size, dataUrl
+          });
+        }
+      }
+      let tugas = null;
+      if (edit) {
+        const i = state.tasks.findIndex((x) => x.id === t.id);
+        if (i >= 0) {
+          state.tasks[i] = Kanban.normalisasiTugas(
+            Object.assign({}, state.tasks[i], input, { diubahAt: Date.now() }),
+            state.members, kategoriDaftar(), state.projects);
+          tugas = state.tasks[i];
+        }
+      } else {
+        tugas = Kanban.normalisasiTugas(
+          Object.assign({ id: Kanban.idBerikut(state.tasks), sumber: 'manual' }, input),
+          state.members, kategoriDaftar(), state.projects);
+        state.tasks.push(tugas);
+      }
+      save(); renderHome(); renderKanban();
+      if (jalankan && tugas && tugas.memberId && tugas.kolom !== 'selesai') {
+        jalankanEksekusiTugas(tugas.id, { lampiranDaftar });
+      } else if (lampiranDaftar.length && tugas) {
+        jalankanEksekusiTugas(tugas.id, { lampiranDaftar });
+      }
+    });
+}
+function hapusTugas(id) {
+  const t = tugasDaftar().find((x) => x.id === id);
+  if (!t) return;
+  openModal('Hapus tugas', '<p>Tugas <b>' + esc(t.judul) +
+    '</b> dihapus dari papan. Data lain tidak berubah.</p>', 'Hapus', () => {
+    state.tasks = state.tasks.filter((x) => x.id !== id);
+    save(); renderHome();
+  });
+}
+function putuskanTugasUi(id, keputusan) {
+  const i = tugasDaftar().findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const t = state.tasks[i];
+  openModal(keputusan === 'revisi' ? 'Minta revisi tugas' : 'Setujui tugas',
+    '<p>' + esc(t.judul) + '</p>' +
+    '<label>Catatan keputusan<textarea id="f-tugas-keputusan" rows="2" ' +
+    'placeholder="Boleh dikosongkan"></textarea></label>',
+    keputusan === 'revisi' ? 'Minta revisi' : 'Setujui', () => {
+      const catatan = fieldValue('f-tugas-keputusan');
+      state.tasks[i] = Kanban.putuskanTugas(t, keputusan, catatan);
+      catatEksekusi(state.tasks[i], keputusan === 'revisi'
+        ? 'Bos minta revisi. ' + catatan
+        : 'Bos menyetujui hasil tugas. ' + catatan);
+      save(); renderHome(); renderKanban();
+      if (keputusan === 'revisi') {
+        jalankanEksekusiTugas(state.tasks[i].id, {
+          jenis: 'revisi', catatan: catatan || 'Bos minta revisi hasil tugas ini.'
+        });
+      }
+    });
+}
+function simpanTugasJadiLaporan(id) {
+  const t = tugasDaftar().find((x) => x.id === id);
+  if (!t) return;
+  const m = t.memberId ? memberRiwayatById(t.memberId) : null;
+  state.reports.push(Proyek.normalisasiLaporan({
+    id: Proyek.idBerikut(state.reports),
+    memberId: t.memberId,
+    nama: m ? m.name : 'Bos',
+    peran: m ? m.role : 'Pemilik',
+    isi: 'Tugas selesai: ' + t.judul +
+      (t.kemajuanTeks ? '. ' + t.kemajuanTeks : ''),
+    sumber: 'kanban',
+    ts: Date.now()
+  }));
+  save(); renderHome();
+  openModal('Tersimpan jadi laporan',
+    '<p>Tugas <b>' + esc(t.judul) + '</b> tersimpan di daftar Laporan Beranda.</p>',
+    'Oke', () => {});
+}
+
+/* Usulan sesi dari tombol di kartu tugas atau halaman Sesi.
+ * Usulan masuk Menunggu persetujuan, Bos atau Mate menyetujui
+ * di halaman Sesi, sesudah itu sesi terjadwal seperti biasa. */
+function promptUsulkanSesi(tugas) {
+  const v = { judul: tugas ? 'Sesi: ' + tugas.judul : '',
+    tanggal: tanggalKunci(new Date()), jam: '09:00', jamSelesai: '10:00',
+    memberId: tugas ? tugas.memberId : null,
+    pesertaIds: tugas && tugas.memberId ? [tugas.memberId] : [],
+    ulangi: 'tidak', tampilSebagai: 'sibuk', catatan: '' };
+  openModal('Usulkan sesi', formSesiHtml(v, 'f-usulan') +
+    '<p class="hint">Usulan masuk daftar Menunggu persetujuan di halaman Sesi.</p>',
+    'Kirim', () => {
+      const input = Object.assign(bacaFormSesi('f-usulan'), { status: 'terjadwal' });
+      const cek = Sesi.validasiSesi(input);
+      if (!cek.ok) { alert(cek.pesan); return; }
+      state.sessions.push(Sesi.normalisasiSesi(Object.assign(
+        { id: Proyek.idBerikut(state.sessions) }, input,
+        { persetujuan: 'menunggu', sumber: 'usulan', tugasId: tugas ? tugas.id : null }),
+        state.members));
+      save(); renderHome();
+      openSesiPage();
+    });
+}
+function putuskanUsulanSesi(id, keputusan) {
+  const s = (state.sessions || []).find((x) => x.id === id);
+  if (!s) return;
+  if (keputusan === 'tolak') {
+    s.persetujuan = 'ditolak';
+  } else {
+    s.persetujuan = 'disetujui';
+    s.status = 'terjadwal';
+  }
+  s.diubahAt = Date.now();
+  save(); renderHome();
+}
+
+/* Kartu rencana tugas koordinator (1.0.78). Satu kartu berisi
+ * daftar tugas per agent. Setujui rencana membentuk kartu
+ * anak dan menjalankannya, Tolak membatalkan semuanya. */
+function kartuRencanaHtml() {
+  const menunggu = (state.rencanaTugas || []).filter((r) => r.status === 'menunggu');
+  return menunggu.map((r) => {
+    const baris = r.items.map((item) => {
+      const mm = memberRiwayatById(item.memberId);
+      return '<div class="rencana-baris">' +
+        (mm ? '<span class="avatar small" style="' + avatarStyle(mm) + '">' + avatarInner(mm) + '</span>' : '') +
+        '<span class="rencana-agent">' + esc(mm ? mm.name : 'Agent') + '</span>' +
+        '<span class="rencana-tugas">' + esc(item.judul) + '</span></div>';
+    }).join('');
+    return '<div class="msg-card persetujuan kartu-rencana">' +
+      '<div class="msg-head"><span class="msg-who">' +
+      '<span class="msg-name">Rencana tugas: ' + esc(r.judul) + '</span>' +
+      '<span class="msg-role">Usulan koordinator, belum berjalan</span></span>' +
+      '<span class="msg-time">Menunggu persetujuan Bos</span></div>' +
+      '<div class="msg-body">' + baris +
+      '<p class="hint">Setujui rencana membentuk ' + r.items.length +
+      ' kartu tugas dan langsung menjalankannya. Tolak membatalkan semuanya.</p></div>' +
+      '<div class="msg-aksi">' +
+      '<button type="button" class="btn primary small" data-rencana-setujui="' + r.id + '">Setujui rencana</button>' +
+      '<button type="button" class="btn ghost small" data-rencana-tolak="' + r.id + '">Tolak</button>' +
+      '</div></div>';
+  }).join('');
+}
+function ikatKartuRencana(akar) {
+  if (!akar) return;
+  akar.querySelectorAll('[data-rencana-setujui]').forEach((el) =>
+    el.addEventListener('click', () => putuskanRencanaUi(Number(el.dataset.rencanaSetujui), 'setujui')));
+  akar.querySelectorAll('[data-rencana-tolak]').forEach((el) =>
+    el.addEventListener('click', () => putuskanRencanaUi(Number(el.dataset.rencanaTolak), 'tolak')));
+}
+function putuskanRencanaUi(id, keputusan) {
+  const rencana = (state.rencanaTugas || []).find((r) => r.id === Number(id));
+  if (!rencana || rencana.status !== 'menunggu') return;
+  const dibuat = Kanban.putuskanRencana(tugasDaftar(), rencana, keputusan);
+  save(); renderHome(); renderKanban();
+  if (currentView === 'grup') renderGroupFeed();
+  /* Rantai rencana (1.0.84): tugas pertama jalan dulu, tugas
+   * berikutnya diteruskan sesudah laporan agent sebelumnya. */
+  if (dibuat.length) {
+    const pertama = dibuat[0];
+    setTimeout(() => jalankanEksekusiTugas(pertama.id, { groupId: pertama.groupId }), 0);
+  }
+}
+
+/* Laporan chat agent memperbarui kanban dan usulan sesi.
+ * Dipanggil tiap balasan agent masuk, grup maupun pribadi.
+ * Pembagian tugas hanya dari pesan grup koordinator. */
+function prosesBalasanAgent(memberId, isi, dariGrup, groupId) {
+  if (!state || typeof Kanban === 'undefined' || !isi) return;
+  const m = memberById(memberId);
+  if (!m) return;
+  /* Laporan sementara batas tool yang sama tidak diproses
+   * berulang dan tidak memicu putaran baru (1.0.84). */
+  if (String(isi).includes('Laporan sementara dari aplikasi')) {
+    const aktifBatas = eksekusiAktif[memberId];
+    if (!penjagaBatasTool.laporanBaru(memberId,
+        aktifBatas ? aktifBatas.tugasId : null, isi)) return;
+    if (aktifBatas) {
+      const tugasBatas = tugasById(aktifBatas.tugasId);
+      delete eksekusiAktif[memberId];
+      if (tugasBatas) {
+        tandaiHambatanEksekusi(tugasBatas,
+          'Batas tool tercapai. Laporan sementara sudah dibuat, tugas berhenti di sini.');
+        teruskanRantaiTugas(tugasBatas, { hasil: isi });
+      }
+    }
+  }
+  let berubah = false;
+  const laporan = Kanban.parseLaporan(isi);
+  const aktifEksekusi = eksekusiAktif[memberId];
+  if (laporan && aktifEksekusi && aktifEksekusi.jenis === 'periksa') {
+    /* Laporan pemeriksa tidak membuat kartu baru untuk pemeriksa. */
+    tanganiLaporanEksekusi(memberId, laporan);
+    berubah = true;
+  } else if (laporan) {
+    Kanban.terapkanLaporan(tugasDaftar(), memberId, laporan);
+    berubah = true;
+    if (aktifEksekusi) tanganiLaporanEksekusi(memberId, laporan);
+  }
+  if (dariGrup) {
+    /* Rencana koordinator (1.0.78): tampil satu kartu rencana,
+     * Bos menyetujui sebagai paket baru kartu anak terbentuk
+     * dan berjalan. Diskusi biasa tidak jadi rencana. */
+    const pembagian = Kanban.parsePembagian(isi, state.members, m);
+    if (pembagian.length) {
+      if (!Array.isArray(state.rencanaTugas)) state.rencanaTugas = [];
+      const rencana = Kanban.buatRencana(state.rencanaTugas, pembagian, {
+        groupId: groupId == null ? currentGroupId : groupId,
+        koordinatorId: m.id
+      });
+      if (rencana) berubah = true;
+    }
+  }
+  const usulan = Kanban.parseUsulanSesi(isi);
+  if (usulan) {
+    const sudahAda = (state.sessions || []).some((s) =>
+      s.memberId === memberId && s.tanggal === usulan.tanggal &&
+      s.judul.toLowerCase() === usulan.judul.toLowerCase() &&
+      s.persetujuan !== 'ditolak');
+    if (!sudahAda) {
+      state.sessions.push(Sesi.normalisasiSesi({
+        id: Proyek.idBerikut(state.sessions),
+        judul: usulan.judul,
+        tanggal: usulan.tanggal,
+        jam: usulan.jam,
+        memberId,
+        status: 'terjadwal',
+        catatan: 'Usulan dari ' + m.name + ' lewat laporan chat.',
+        persetujuan: 'menunggu',
+        sumber: 'agent'
+      }, state.members));
+      berubah = true;
+    }
+  }
+  if (berubah) {
+    save();
+    renderMonitor();
+    renderKanban();
+    renderSesi();
+    renderAnalitik();
+  }
+  /* Permintaan tool plugin MCP dari balasan agent (1.0.69). */
+  const aktifTool = eksekusiAktif[memberId];
+  tanganiPermintaanTool(memberId, isi,
+    dariGrup ? { jenis: 'grup', groupId: groupId == null ? currentGroupId : groupId,
+        tugasId: aktifTool ? aktifTool.tugasId : null }
+      : { jenis: 'pribadi', tugasId: aktifTool ? aktifTool.tugasId : null });
+}
+
+/* ================= Eksekusi tugas agent (1.0.76) =================
+ * Agent tidak berhenti di diskusi. Tugas dari Bos, kartu
+ * kanban, atau pembagian koordinator langsung menjadi
+ * perintah kerja ke agent penanggung jawab. Berkas lokal
+ * terhubung otomatis ke folder kerja tim dan dicentang untuk
+ * agent bertugas. Berkas hasil di folder tugas dipanen masuk
+ * chat dan tab Berkas, kartu menunggu persetujuan Bos.
+ */
+const eksekusiAktif = {}; // memberId -> { tugasId, groupId, jenis, relatif }
+const antreanEksekusi = {}; // memberId -> [{ tugasId, opsi }] urut masuk
+function jadwalkanTugasBerikutnya(memberId) {
+  setTimeout(() => {
+    if (!memberId || eksekusiAktif[memberId]) return;
+    const antre = antreanEksekusi[memberId] || [];
+    while (antre.length) {
+      const berikut = antre.shift();
+      const t = tugasById(berikut.tugasId);
+      if (!t || t.dibatalkan || t.perluDibersihkan || t.kolom === 'selesai') continue;
+      t.antreanUrutan = 0;
+      jalankanEksekusiTugas(t.id, berikut.opsi || {});
+      return;
+    }
+  }, 300);
+}
+/* Hentikan tugas yang sedang berjalan dan beri tahu agent
+ * supaya berhenti. Dipakai tombol Batalkan dan Bersihkan
+ * kanban. */
+function hentikanTugasBerjalan(t, sebab) {
+  const memberId = t.memberId;
+  if (memberId && antreanEksekusi[memberId]) {
+    antreanEksekusi[memberId] = antreanEksekusi[memberId]
+      .filter((x) => x.tugasId !== t.id);
+  }
+  if (memberId && eksekusiAktif[memberId] &&
+      eksekusiAktif[memberId].tugasId === t.id) {
+    delete eksekusiAktif[memberId];
+    const m = memberById(memberId);
+    if (m) {
+      Proyek.tambahPesanPribadi(state.privateChats, m.id, 'bos',
+        '[Tugas dihentikan Bos] Berhenti mengerjakan tugas "' + t.judul +
+        '". ' + sebab + ' Jangan menulis berkas hasil lagi untuk tugas ini.');
+      kirimPribadi('[Tugas dihentikan Bos] Berhenti mengerjakan tugas "' +
+        t.judul + '".', true, null, m.id);
+    }
+  }
+}
+function batalkanTugasUi(id) {
+  const t = tugasById(id);
+  if (!t) return;
+  openModal('Batalkan tugas', '<p>Tugas <b>' + esc(t.judul) +
+    '</b> dibatalkan. Agent berhenti mengerjakannya dan tugas berikutnya dalam antrean berjalan.</p>',
+    'Batalkan tugas', () => {
+      t.dibatalkan = true;
+      t.antreanUrutan = 0;
+      t.kolom = 'belum';
+      t.kemajuanTeks = 'Dibatalkan Bos.';
+      catatEksekusi(t, 'Dibatalkan Bos. Agent berhenti mengerjakan tugas ini.');
+      const memberId = t.memberId;
+      hentikanTugasBerjalan(t, 'Tugas ini dibatalkan.');
+      save(); renderHome(); renderKanban();
+      if (memberId) jadwalkanTugasBerikutnya(memberId);
+    });
+}
+/* Bersihkan kanban (1.0.82): tombol di kepala papan dengan
+ * tiga pilihan. Konfirmasi menyebut jumlah kartu. Tugas
+ * berjalan yang ikut dibersihkan dihentikan dan agent
+ * diberi tahu berhenti. Riwayat laporan tetap tersimpan. */
+function promptBersihkanKanban() {
+  const hitung = Kanban.hitungBersihkanKanban(tugasDaftar());
+  if (!hitung.semua) {
+    openModal('Bersihkan kanban',
+      '<p>Papan kanban sudah kosong, tidak ada kartu untuk dibersihkan.</p>',
+      'Tutup', () => {});
+    return;
+  }
+  const radio = (nilai, label, jumlah, keterangan, dipilih) =>
+    '<label class="check" style="display:flex;align-items:flex-start;gap:10px;margin:12px 0">' +
+    '<input type="radio" name="bersihkan-kanban" value="' + nilai + '"' +
+    (dipilih ? ' checked' : '') + (jumlah ? '' : ' disabled') + '>' +
+    '<span><b>' + label + ' (' + jumlah + ' kartu)</b><br>' +
+    '<span class="muted">' + keterangan + '</span></span></label>';
+  openModal('Bersihkan kanban',
+    '<p>Papan berisi ' + hitung.semua + ' kartu, ' + hitung.berjalan +
+    ' sedang dikerjakan. Riwayat laporan tetap tersimpan.</p>' +
+    radio('selesai', 'Bersihkan selesai saja', hitung.selesai,
+      'Kartu selesai dihapus dari papan, kartu lain tetap.', hitung.selesai > 0) +
+    radio('semua', 'Bersihkan semua kartu', hitung.semua,
+      'Seluruh kartu dihapus dari papan. Tugas berjalan dihentikan dan agent diberi tahu berhenti.',
+      hitung.selesai === 0) +
+    radio('arsip-semua', 'Arsipkan semua', hitung.arsipSemua,
+      'Seluruh kartu masuk arsip dan hilang dari papan. Tugas berjalan dihentikan dan agent diberi tahu berhenti. Arsip bisa ditampilkan lagi lewat centang Tampilkan arsip.',
+      false),
+    'Bersihkan', () => {
+      const dipilih = document.querySelector('input[name="bersihkan-kanban"]:checked');
+      const pilihan = dipilih ? dipilih.value : 'selesai';
+      const hasil = Kanban.bersihkanKanban(tugasDaftar(), pilihan);
+      state.tasks = hasil.tasks;
+      hasil.dihentikan.forEach((t) => {
+        catatEksekusi(t, 'Dihentikan Bos lewat Bersihkan kanban.');
+        hentikanTugasBerjalan(t, 'Kartu tugas ini dibersihkan dari kanban.');
+      });
+      save(); renderHome(); renderKanban();
+    });
+}
+function folderKerjaTimSetting() {
+  return (state && state.settings && state.settings.folderKerjaTim) || '';
+}
+function tugasById(id) {
+  return tugasDaftar().find((t) => t.id === Number(id)) || null;
+}
+function catatEksekusi(tugas, isi) {
+  if (!tugas || typeof EksekusiTugas === 'undefined') return;
+  EksekusiTugas.tambahLogTugas(tugas, isi);
+}
+function segarkanEksekusiUi() {
+  save();
+  renderSidebar();
+  renderHome();
+  if (currentView === 'kanban') renderKanban();
+  if (currentView === 'grup') renderGroupFeed();
+  if (currentView === 'pribadi') renderPribadiFeed();
+  if (currentView === 'monitor') renderMonitor();
+}
+function tandaiHambatanEksekusi(tugas, pesan) {
+  const klas = EksekusiTugas.klasifikasiHambatan(pesan);
+  tugas.kolom = 'terhambat';
+  tugas.hambatan = String(pesan || 'Tugas terhambat.').slice(0, 500);
+  tugas.hambatanJenis = klas.jenis;
+  tugas.kemajuanTeks = tugas.hambatan;
+  catatEksekusi(tugas, 'Terhambat: ' + tugas.hambatan);
+  const m = tugas.memberId ? memberById(tugas.memberId) : null;
+  if (m) {
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem',
+      'Tugas "' + tugas.judul + '" terhambat. ' + tugas.hambatan +
+      ' Perbaiki lewat tombol ' + klas.label + ' di kartu kanban, lalu jalankan lagi.');
+  }
+  if (tugas.groupId) {
+    addMessageToState({
+      groupId: tugas.groupId, senderType: 'system', memberId: tugas.memberId,
+      round: 1, verified: false,
+      body: 'Tugas "' + tugas.judul + '" terhambat. ' + tugas.hambatan +
+        ' Tombol perbaikannya ada di kartu kanban.'
+    });
+  }
+  segarkanEksekusiUi();
+  if (tugas.memberId) jadwalkanTugasBerikutnya(tugas.memberId);
+}
+async function pastikanPluginBerkas(m, folderTim) {
+  let p = pluginDaftar().find((x) => x.katalogId === 'berkas-lokal') ||
+    pluginDaftar().find((x) => x.jenis === 'berkas');
+  if (!p) {
+    p = Object.assign(
+      { id: nextId(pluginDaftar()), tools: [], status: 'mati', statusPesan: '',
+        terakhirTerhubung: 0, serverInfo: '', alamatMasuk: '' },
+      PluginMcp.pluginDariKatalog(PluginMcp.katalogById('berkas-lokal')));
+    state.plugins.push(p);
+  }
+  const folderBerubah = p.folder !== folderTim;
+  p.folder = folderTim;
+  p.enabled = true;
+  p.katalogId = 'berkas-lokal';
+  if (!Array.isArray(m.pluginIds)) m.pluginIds = [];
+  if (!m.pluginIds.includes(p.id)) m.pluginIds.push(p.id);
+  save(); renderSidebar();
+  if (folderBerubah || p.status !== 'terhubung' || !(p.tools || []).length) {
+    await hubungkanPlugin(p, null);
+  }
+  if (p.status !== 'terhubung' || !(p.tools || []).some((t) => t.name === 'tulis_berkas')) {
+    throw new Error('Plugin Berkas lokal belum terhubung ke folder kerja tim. ' +
+      (p.statusPesan || 'Buka menu Plugin lalu tekan Hubungkan pada Berkas lokal.'));
+  }
+  return p;
+}
+function pemeriksaBawaan(tugas) {
+  if (tugas.pemeriksaId) return memberById(tugas.pemeriksaId);
+  return state.members.find((m) => m.id !== tugas.memberId &&
+    (/^elsa$/i.test(m.name || '') || /qc|pemeriksa|tukang cek/i.test(m.role || ''))) || null;
+}
+async function jalankanEksekusiTugas(tugasId, pilihan) {
+  const opsi = pilihan || {};
+  const tugas = tugasById(tugasId);
+  if (!tugas) return { ok: false, pesan: 'Tugas tidak ditemukan.' };
+  if (Object.values(eksekusiAktif).some((x) => x.tugasId === tugas.id && x.jenis === 'kerja')) {
+    return { ok: false, pesan: 'Tugas ini sedang dikerjakan.' };
+  }
+  if (tugas.perluDibersihkan) {
+    return { ok: false, pesan: 'Kartu lama ini perlu dibersihkan dulu, tidak dijalankan otomatis.' };
+  }
+  if (tugas.dibatalkan) tugas.dibatalkan = false;
+  const m = tugas.memberId ? memberById(tugas.memberId) : null;
+  if (!m) {
+    tandaiHambatanEksekusi(tugas,
+      'Tugas belum punya penanggung jawab. Pilih agent di kartu kanban lalu jalankan lagi.');
+    return { ok: false, pesan: tugas.hambatan };
+  }
+  if (opsi.groupId) tugas.groupId = opsi.groupId;
+  /* Satu agent satu tugas berjalan (1.0.78). Tugas lain untuk
+   * agent yang sama antre terlihat urutannya. */
+  if (eksekusiAktif[m.id] && eksekusiAktif[m.id].tugasId !== tugas.id) {
+    if (!antreanEksekusi[m.id]) antreanEksekusi[m.id] = [];
+    if (!antreanEksekusi[m.id].some((x) => x.tugasId === tugas.id)) {
+      antreanEksekusi[m.id].push({ tugasId: tugas.id, opsi });
+    }
+    tugas.antreanUrutan = Kanban.urutanAntreanBerikut(tugasDaftar(), m.id);
+    tugas.kolom = 'belum';
+    tugas.kemajuanTeks = 'Antre urutan ' + tugas.antreanUrutan + ' untuk ' + m.name +
+      '. Berjalan sesudah tugas yang sedang dikerjakan selesai.';
+    catatEksekusi(tugas, tugas.kemajuanTeks);
+    segarkanEksekusiUi();
+    return { ok: true, antre: true, tugas };
+  }
+  tugas.antreanUrutan = 0;
+  tugas.kolom = 'dikerjakan';
+  tugas.hambatan = '';
+  tugas.hambatanJenis = '';
+  tugas.pemeriksaan = '';
+  tugas.eksekusiAt = Date.now();
+  tugas.kemajuan = Math.max(Number(tugas.kemajuan) || 0, opsi.jenis === 'revisi' ? 50 : 10);
+  tugas.kemajuanTeks = m.name + ' menerima perintah kerja dan mulai mengerjakan.';
+  catatEksekusi(tugas, 'Perintah kerja dikirim ke ' + m.name + '.');
+  segarkanEksekusiUi();
+  let siap = null;
+  try {
+    if (!window.api || !window.api.tugasSiapkanFolder) {
+      throw new Error('Folder kerja tim belum tersedia di aplikasi ini. Buka Pengaturan bagian Folder kerja tim.');
+    }
+    siap = await window.api.tugasSiapkanFolder({
+      folderKerjaTim: folderKerjaTimSetting(),
+      tugasId: tugas.id,
+      judul: tugas.judul,
+      lampiran: opsi.lampiran ? [opsi.lampiran] : (opsi.lampiranDaftar || [])
+    });
+    tugas.folderRelatif = siap.relatif;
+    tugas.berkasAwal = siap.berkasAwal || [];
+    catatEksekusi(tugas, 'Folder tugas siap: ' + siap.relatif +
+      ((siap.lampiranTersimpan || []).length
+        ? '. Lampiran awal: ' + siap.lampiranTersimpan.join(', ') + '.' : '.'));
+    const plugin = await pastikanPluginBerkas(m, siap.folderTim);
+    catatEksekusi(tugas, 'Plugin Berkas lokal terhubung ke folder kerja tim dan dicentang untuk ' + m.name + '.');
+    if (!isApiMember(m)) {
+      const ls = liveStatus[m.id];
+      if (ls && ls.fase === 'belum-login') {
+        throw new Error(m.name + ' belum login di muse.ai. Buka ruang akunnya dan login dulu, lalu jalankan lagi.');
+      }
+    }
+    const pluginNames = PluginMcp.pluginUntukAgent(m, pluginDaftar())
+      .filter((p) => (p.tools || []).length).map((p) => p.name);
+    const perintah = EksekusiTugas.perintahKerja({
+      tugas, member: m, relatif: siap.relatif, pluginNames,
+      catatan: opsi.catatan || '', jenis: opsi.jenis || 'kerja',
+      hasilPemeriksaan: opsi.hasilPemeriksaan || ''
+    });
+    eksekusiAktif[m.id] = {
+      tugasId: tugas.id, groupId: tugas.groupId || null,
+      jenis: 'kerja', relatif: siap.relatif, mulaiAt: Date.now()
+    };
+    putaranToolAgent[m.id] = 0;
+    penjagaBatasTool.reset(m.id, tugas.id);
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'bos', perintah);
+    save(); renderPribadiFeedJika(m);
+    tetapkanStatusMenunggu(m, m.name + ' sedang mengerjakan tugas…', 'pribadi');
+    const hasil = await kirimPribadi(perintah, true, null, m.id);
+    if (hasil && hasil.ok === false) {
+      delete eksekusiAktif[m.id];
+      tandaiHambatanEksekusi(tugas, hasil.pesan || (m.name + ' gagal menerima perintah kerja.'));
+      return { ok: false, pesan: tugas.hambatan };
+    }
+    return { ok: true, tugas };
+  } catch (err) {
+    delete eksekusiAktif[m.id];
+    tandaiHambatanEksekusi(tugas, Gateway.pesanGalatBersih(err));
+    return { ok: false, pesan: tugas.hambatan };
+  }
+}
+function teruskanRantaiTugas(tugas, laporan) {
+  if (!tugas || tugas.rantaiDiteruskanKe) return null;
+  const berikut = Kanban.tugasBerikutRantai(tugasDaftar(), tugas);
+  if (!berikut) return null;
+  if (Object.values(eksekusiAktif).some((x) => x.tugasId === berikut.id)) return null;
+  const pengirim = tugas.memberId ? memberById(tugas.memberId) : null;
+  const bahan = Kanban.bahanRantaiDari(tugas, pengirim ? pengirim.name : '', laporan);
+  berikut.bahanDariTugasId = tugas.id;
+  berikut.bahanRantai = bahan;
+  berikut.kolom = 'dikerjakan';
+  berikut.kemajuan = Math.max(Number(berikut.kemajuan) || 0, 10);
+  berikut.kemajuanTeks = 'Menerima bahan dari ' + (pengirim ? pengirim.name : 'agent sebelumnya') +
+    ', tugas diteruskan sesuai rencana.';
+  tugas.rantaiDiteruskanKe = berikut.id;
+  catatEksekusi(berikut, 'Rantai diteruskan dari tugas "' + tugas.judul + '". ' + bahan);
+  catatEksekusi(tugas, 'Rantai diteruskan ke tugas "' + berikut.judul + '".');
+  segarkanEksekusiUi();
+  setTimeout(() => jalankanEksekusiTugas(berikut.id, {
+    groupId: berikut.groupId, catatan: bahan
+  }), 0);
+  return berikut;
+}
+async function panenHasilEksekusi(tugas, laporan) {
+  let panen = null;
+  try {
+    panen = await window.api.tugasPanenFolder({
+      folderKerjaTim: folderKerjaTimSetting(),
+      relatif: tugas.folderRelatif || EksekusiTugas.namaFolderTugas(tugas),
+      berkasAwal: tugas.berkasAwal || []
+    });
+  } catch (err) {
+    catatEksekusi(tugas, 'Panen berkas hasil gagal: ' + Gateway.pesanGalatBersih(err));
+    return null;
+  }
+  const hasil = panen.hasil || [];
+  tugas.berkasHasil = hasil.map((b) => ({
+    nama: b.nama, relatif: b.relatif, ukuran: b.ukuran,
+    mime: b.mime, diubahAt: b.diubahAt
+  }));
+  if (!hasil.length) {
+    tugas.kolom = 'terhambat';
+    tugas.hambatan = 'Agent melapor selesai, tetapi berkas hasil belum ada di folder tugas ' +
+      (tugas.folderRelatif || '') + '. Jalankan lagi supaya agent menulis berkas hasilnya.';
+    tugas.hambatanJenis = 'lain';
+    tugas.kemajuanTeks = tugas.hambatan;
+    catatEksekusi(tugas, tugas.hambatan);
+    segarkanEksekusiUi();
+    return panen;
+  }
+  tugas.kolom = 'menunggu';
+  tugas.kemajuan = 90;
+  tugas.hambatan = '';
+  tugas.hambatanJenis = '';
+  tugas.kemajuanTeks = 'Berkas hasil: ' + hasil.map((b) => b.nama).join(', ') +
+    '. Menunggu persetujuan Bos.';
+  catatEksekusi(tugas, 'Berkas hasil dipanen: ' + hasil.map((b) => b.nama).join(', ') + '.');
+  const m = tugas.memberId ? memberById(tugas.memberId) : null;
+  const lampiran = hasil.map((b) => b.lampiran).filter(Boolean);
+  const isiHasil = 'Hasil tugas "' + tugas.judul + '" dari ' + (m ? m.name : 'agent') +
+    ' sudah masuk folder ' + (tugas.folderRelatif || '') + ': ' +
+    hasil.map((b) => b.nama).join(', ') + '. Kartu kanban menunggu persetujuan Bos.';
+  if (tugas.groupId) {
+    addMessageToState({
+      groupId: tugas.groupId, senderType: 'member', memberId: tugas.memberId,
+      round: 1, verified: true, body: isiHasil,
+      attachment: lampiran[0], attachments: lampiran.slice(1)
+    });
+  } else if (m) {
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', isiHasil, null, lampiran);
+  }
+  state.reports.push(Proyek.normalisasiLaporan({
+    id: Proyek.idBerikut(state.reports),
+    memberId: tugas.memberId,
+    nama: m ? m.name : 'Agent',
+    peran: m ? m.role : '',
+    isi: 'Tugas: ' + tugas.judul + '. Hasil: ' +
+      ((laporan && laporan.hasil) || isiHasil) +
+      '. Hambatan: ' + ((laporan && laporan.hambatan) || 'tidak ada') +
+      '. Langkah berikutnya: ' + ((laporan && laporan.langkah) || 'menunggu persetujuan Bos') + '.',
+    sumber: 'eksekusi tugas',
+    ts: Date.now()
+  }));
+  segarkanEksekusiUi();
+  teruskanRantaiTugas(tugas, laporan);
+  const pemeriksa = pemeriksaBawaan(tugas);
+  if (pemeriksa && tugas.pemeriksaan !== 'selesai') {
+    tugas.pemeriksaId = pemeriksa.id;
+    tugas.pemeriksaan = 'berjalan';
+    catatEksekusi(tugas, pemeriksa.name + ' memeriksa berkas hasil.');
+    segarkanEksekusiUi();
+    jalankanPemeriksaanTugas(tugas, pemeriksa, hasil);
+  }
+  return panen;
+}
+async function jalankanPemeriksaanTugas(tugas, pemeriksa, berkas) {
+  try {
+    const siap = await window.api.tugasSiapkanFolder({
+      folderKerjaTim: folderKerjaTimSetting(),
+      tugasId: tugas.id, judul: tugas.judul, lampiran: []
+    });
+    await pastikanPluginBerkas(pemeriksa, siap.folderTim);
+    const perintah = EksekusiTugas.perintahPeriksa({
+      tugas, member: pemeriksa, relatif: tugas.folderRelatif, berkas
+    });
+    eksekusiAktif[pemeriksa.id] = {
+      tugasId: tugas.id, groupId: tugas.groupId || null,
+      jenis: 'periksa', relatif: tugas.folderRelatif, mulaiAt: Date.now()
+    };
+    putaranToolAgent[pemeriksa.id] = 0;
+    Proyek.tambahPesanPribadi(state.privateChats, pemeriksa.id, 'bos', perintah);
+    save(); renderPribadiFeedJika(pemeriksa);
+    const hasil = await kirimPribadi(perintah, true, null, pemeriksa.id);
+    if (hasil && hasil.ok === false) {
+      delete eksekusiAktif[pemeriksa.id];
+      tugas.pemeriksaan = 'gagal';
+      catatEksekusi(tugas, 'Pemeriksaan ' + pemeriksa.name + ' gagal: ' + hasil.pesan);
+      segarkanEksekusiUi();
+    }
+  } catch (err) {
+    delete eksekusiAktif[pemeriksa.id];
+    tugas.pemeriksaan = 'gagal';
+    catatEksekusi(tugas, 'Pemeriksaan ' + pemeriksa.name + ' gagal: ' +
+      Gateway.pesanGalatBersih(err));
+    segarkanEksekusiUi();
+  }
+}
+function tanganiLaporanEksekusi(memberId, laporan) {
+  const aktif = eksekusiAktif[memberId];
+  if (!aktif || !laporan) return false;
+  const tugas = tugasById(aktif.tugasId);
+  if (!tugas) { delete eksekusiAktif[memberId]; return false; }
+  if (tugas.dibatalkan) {
+    delete eksekusiAktif[memberId];
+    jadwalkanTugasBerikutnya(memberId);
+    return true;
+  }
+  if (aktif.jenis === 'periksa') {
+    delete eksekusiAktif[memberId];
+    tugas.pemeriksaan = 'selesai';
+    const lolos = EksekusiTugas.pemeriksaanLolos(laporan);
+    catatEksekusi(tugas, 'Pemeriksaan selesai: ' + (laporan.hasil || ''));
+    if (!lolos) {
+      tugas.kemajuanTeks = 'Pemeriksa minta revisi. Tugas dikirim ulang ke penanggung jawab.';
+      segarkanEksekusiUi();
+      jalankanEksekusiTugas(tugas.id, {
+        jenis: 'revisi',
+        hasilPemeriksaan: laporan.hasil || 'Pemeriksa minta revisi.'
+      });
+    } else {
+      tugas.kemajuanTeks = 'Pemeriksaan lolos. Berkas hasil menunggu persetujuan Bos.';
+      segarkanEksekusiUi();
+    }
+    jadwalkanTugasBerikutnya(memberId);
+    if (tugas.memberId && tugas.memberId !== memberId) {
+      jadwalkanTugasBerikutnya(tugas.memberId);
+    }
+    return true;
+  }
+  catatEksekusi(tugas, 'Laporan agent: ' + (laporan.hasil || laporan.tugas || ''));
+  if (EksekusiTugas.laporanSelesai(laporan)) {
+    delete eksekusiAktif[memberId];
+    panenHasilEksekusi(tugas, laporan);
+    jadwalkanTugasBerikutnya(memberId);
+  } else if (laporan.hambatan &&
+      !/^(tidak ada|tak ada|nihil|-|none|aman)\b/i.test(laporan.hambatan.trim())) {
+    delete eksekusiAktif[memberId];
+    tandaiHambatanEksekusi(tugas, laporan.hambatan);
+    teruskanRantaiTugas(tugas, laporan);
+  } else {
+    segarkanEksekusiUi();
+  }
+  return true;
+}
+function bukaTabBerkasTugas() {
+  const tugasBerberkas = tugasDaftar().filter((t) => (t.berkasHasil || []).length);
+  const baris = tugasBerberkas.map((t) => {
+    const m = t.memberId ? memberRiwayatById(t.memberId) : null;
+    return '<div class="row-card"><div class="row-main">' +
+      '<div class="row-title">' + esc(t.judul) + '</div>' +
+      '<div class="row-sub">' + esc(m ? m.name : 'Agent') + ' · ' +
+      esc(t.folderRelatif || '') + ' · ' + esc(Kanban.labelKolom(t.kolom)) + '</div>' +
+      '<div class="row-sub">' + t.berkasHasil.map((b) =>
+        esc(b.nama) + (b.ukuran ? ' (' + hubUkuranTampil(b.ukuran) + ')' : '')).join(', ') + '</div>' +
+      '</div><div class="row-actions">' +
+      '<button type="button" class="btn ghost small" data-berkas-folder="' + t.id + '">Buka folder</button>' +
+      '</div></div>';
+  }).join('');
+  openModal('Berkas hasil tugas',
+    baris || '<p>Belum ada berkas hasil tugas. Berkas hasil agent masuk ke sini sesudah tugas dikerjakan.</p>',
+    'Tutup', () => {});
+  document.querySelectorAll('[data-berkas-folder]').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const t = tugasById(Number(el.dataset.berkasFolder));
+      if (!t || !window.api.tugasBukaFolder) return;
+      await window.api.tugasBukaFolder({
+        folderKerjaTim: folderKerjaTimSetting(), relatif: t.folderRelatif
+      });
+    });
+  });
+}
+
+/* Pengingat sesi: dicek berkala dan saat aplikasi dibuka.
+ * Sesi yang waktunya tiba memberi notifikasi aplikasi dan
+ * pesan pengingat di chat pribadi penanggung jawab, sekali
+ * saja per sesi. */
+function cekPengingatSesi() {
+  if (!state || !Array.isArray(state.sessions)) return;
+  const perlu = Kanban.sesiPerluPengingat(state.sessions);
+  if (!perlu.length) return;
+  perlu.forEach((s) => {
+    s.pengingatAt = Date.now();
+    if (s.status === 'terjadwal') s.status = 'berjalan';
+    const m = s.memberId ? memberById(s.memberId) : null;
+    const teksPengingat = 'Pengingat sesi: ' + s.judul + ' mulai sekarang' +
+      (s.jam ? ' pukul ' + s.jam.replace(':', '.') : '') +
+      (m ? '. Penanggung jawab ' + m.name + '.' : '.');
+    if (m) {
+      Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', teksPengingat);
+      if (currentPrivateId === m.id) renderPribadiFeed();
+    }
+    if (window.api && window.api.notifikasiAplikasi) {
+      window.api.notifikasiAplikasi('Sesi mulai: ' + s.judul, teksPengingat);
+    }
+    bunyiNotif();
+  });
+  save();
+  renderMonitor();
+  renderSesi();
+}
+let pengingatSesiTimer = null;
+function mulaiPengingatSesi() {
+  cekPengingatSesi();
+  if (pengingatSesiTimer) clearInterval(pengingatSesiTimer);
+  pengingatSesiTimer = setInterval(cekPengingatSesi, 30000);
+}
+function openKanbanPage() { renderKanban(); showView('kanban'); }
+
 /* ================= Monitor, Sesi, Analitik (1.0.38) =================
  * Monitor tampilan awal: angka ringkas, kegiatan terdekat dari
  * sesi, dan proyek yang butuh perhatian. Beranda memegang
  * rincian proyek, laporan, akun, provider, skill, dan grup.
  * Sesi dan analitik dihitung modul murni sesi.js. */
-const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+const KAL_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const KAL_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
   'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 function fmtTanggalSesi(tanggal) {
   const cocok = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(tanggal || ''));
   if (!cocok) return 'Tanggal belum diisi';
   const d = new Date(Number(cocok[1]), Number(cocok[2]) - 1, Number(cocok[3]));
-  return NAMA_HARI[d.getDay()] + ', ' + Number(cocok[3]) + ' ' + NAMA_BULAN[Number(cocok[2]) - 1] + ' ' + cocok[1];
+  return KAL_HARI[d.getDay()] + ', ' + Number(cocok[3]) + ' ' + KAL_BULAN[Number(cocok[2]) - 1] + ' ' + cocok[1];
 }
 function fmtTanggalSingkat(tanggal) {
   const cocok = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(tanggal || ''));
   if (!cocok) return '';
-  return Number(cocok[3]) + ' ' + NAMA_BULAN[Number(cocok[2]) - 1].slice(0, 3) + ' ' + cocok[1];
+  return Number(cocok[3]) + ' ' + KAL_BULAN[Number(cocok[2]) - 1].slice(0, 3) + ' ' + cocok[1];
 }
 function kartuAngkaHtml(daftar) {
   return daftar.map((x) =>
@@ -5303,6 +9397,7 @@ function renderMonitor() {
     { label: 'Hambatan', angka: a.ringkasan.hambatan },
     { label: 'Menunggu persetujuan', angka: a.ringkasan.menunggu },
     { label: 'Laporan', angka: a.ringkasan.laporan },
+    { label: 'Tugas dikerjakan', angka: a.ringkasan.tugasDikerjakan || 0 },
     { label: 'Agent aktif', angka: a.ringkasan.agentAktif },
     { label: 'Perangkat terhubung', angka: monitorPerangkat.teks, id: 'monitor-perangkat-angka' }
   ]);
@@ -5320,8 +9415,11 @@ function renderMonitor() {
     : '<p class="empty-note">Belum ada sesi terjadwal. Tambah sesi pertama di halaman Sesi.</p>';
 
   const perhatian = state.projects.filter((p) => p.status === 'terhambat' || p.status === 'menunggu');
-  $('#monitor-perhatian-count').textContent = perhatian.length + ' proyek';
-  $('#monitor-perhatian').innerHTML = perhatian.length ? perhatian.map((p) =>
+  const tugasPerhatian = tugasDaftar().filter((t) => t.kolom === 'terhambat' || t.kolom === 'menunggu');
+  const usulanPerhatian = Kanban.usulanMenunggu(state.sessions);
+  $('#monitor-perhatian-count').textContent =
+    (perhatian.length + tugasPerhatian.length + usulanPerhatian.length) + ' butuh keputusan';
+  $('#monitor-perhatian').innerHTML = (perhatian.length ? perhatian.map((p) =>
     '<div class="baris-item">' +
     '<div class="baris-isi"><div class="baris-judul">' + esc(p.nama) + '</div>' +
     '<div class="pj-agent">' + penanggungJawabHtml(p.memberId) + '</div>' +
@@ -5331,8 +9429,68 @@ function renderMonitor() {
     '</div>' +
     '<span class="pill status-pill status-' + p.status + '">' + Proyek.labelStatus(p.status) + '</span>' +
     '<button class="btn ghost small" data-monitor-ke-beranda="1">Ke Beranda</button></div>').join('')
-    : '<p class="empty-note">Tidak ada proyek terhambat atau menunggu persetujuan.</p>';
+    : '') +
+    tugasPerhatian.map((t) =>
+      '<div class="baris-item"><div class="baris-isi">' +
+      '<div class="baris-judul">' + esc(t.judul) + '</div>' +
+      '<div class="pj-agent">' + penanggungJawabHtml(t.memberId) + '</div>' +
+      (t.kolom === 'terhambat' && t.hambatan
+        ? '<div class="pj-hambatan">Hambatan: ' + esc(t.hambatan) + '</div>'
+        : (t.kemajuanTeks ? '<div class="pj-kemajuan">' + esc(t.kemajuanTeks) + '</div>' : '')) +
+      '</div><span class="pill status-pill status-' + t.kolom + '">' + Kanban.labelKolom(t.kolom) + '</span>' +
+      '<button class="btn ghost small" data-monitor-ke-kanban="1">Ke Kanban</button></div>').join('') +
+    usulanPerhatian.map((x) =>
+      '<div class="baris-item"><div class="baris-isi">' +
+      '<div class="baris-judul">Usulan sesi: ' + esc(x.judul) + '</div>' +
+      '<div class="pj-agent">' + penanggungJawabHtml(x.memberId) + '</div>' +
+      '<div class="pj-kemajuan">' + esc(fmtTanggalSesi(x.tanggal)) +
+      (x.jam ? ' pukul ' + esc(x.jam.replace(':', '.')) : '') + '</div></div>' +
+      '<span class="pill status-pill sesi-usulan">Menunggu persetujuan</span>' +
+      '<button class="btn ghost small" data-monitor-ke-sesi="1">Ke Sesi</button></div>').join('') +
+    (!perhatian.length && !tugasPerhatian.length && !usulanPerhatian.length
+      ? '<p class="empty-note">Tidak ada proyek atau tugas terhambat, menunggu persetujuan, atau usulan sesi.</p>' : '');
 
+  /* Tugas aktif dan daftar agent (1.0.73): layar Monitor
+   * terisi sampai bawah, bukan separuh kosong. */
+  const urutanKolom = { dikerjakan: 0, menunggu: 1, terhambat: 2, belum: 3 };
+  const tugasAktif = tugasDaftar().filter((t) => t.kolom !== 'selesai')
+    .slice().sort((x, y) => (urutanKolom[x.kolom] ?? 9) - (urutanKolom[y.kolom] ?? 9));
+  const elTugasCount = $('#monitor-tugas-count');
+  if (elTugasCount) elTugasCount.textContent = tugasAktif.length + ' tugas belum selesai';
+  const elTugas = $('#monitor-tugas');
+  if (elTugas) elTugas.innerHTML = tugasAktif.length ? tugasAktif.slice(0, 8).map((t) => {
+    const persen = Math.max(0, Math.min(100, Number(t.kemajuan) || 0));
+    return '<div class="baris-item monitor-tugas-item"><div class="baris-isi">' +
+      '<div class="baris-judul">' + esc(t.judul) + '</div>' +
+      '<div class="pj-agent">' + penanggungJawabHtml(t.memberId) + '</div>' +
+      '<div class="monitor-rel"><span style="width:' + persen + '%"></span></div>' +
+      '</div><span class="pill status-pill status-' + t.kolom + '">' + Kanban.labelKolom(t.kolom) + '</span>' +
+      '<button class="btn ghost small" data-monitor-ke-kanban="1">Ke Kanban</button></div>';
+  }).join('') : '<p class="empty-note">Belum ada tugas aktif. Tambah tugas pertama di Kanban, atau minta koordinator membagi tugas di grup.</p>';
+
+  const elAgentCount = $('#monitor-agent-count');
+  const bekerja = state.members.filter((m) => statusMenungguAgent[m.id]).length;
+  if (elAgentCount) elAgentCount.textContent = bekerja
+    ? bekerja + ' sedang bekerja dari ' + state.members.length + ' agent'
+    : state.members.length + ' agent';
+  const elAgent = $('#monitor-agent');
+  if (elAgent) elAgent.innerHTML = state.members.length ? state.members.map((m) => {
+    const k = kuotaAgent(m);
+    const status = statusMenungguAgent[m.id]
+      ? '<span class="titik-berdenyut" aria-hidden="true"></span>' + esc(statusMenungguAgent[m.id])
+      : esc(isApiMember(m) ? 'Anggota Provider API' : AkunMuat.labelStatusAkun(liveStatus[m.id]));
+    return '<button type="button" class="baris-item monitor-agent-item" data-monitor-agent="' + m.id + '">' +
+      '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+      '<span class="baris-isi"><span class="baris-judul">' + esc(m.name) + '</span>' +
+      '<span class="monitor-agent-sub">' + esc(m.role || 'Agent') + ' · ' + status +
+      (k && k.weekly ? ' · Weekly ' + esc(KuotaToken.formatPersenKuota(k.weekly.persen)) + ' used' : '') +
+      '</span></span>' + akunDotHtml(m) + '</button>';
+  }).join('') : '<p class="empty-note">Belum ada agent. Tambah agent pertama lewat tombol di kolom kiri.</p>';
+  document.querySelectorAll('[data-monitor-agent]').forEach((el) =>
+    el.addEventListener('click', () => openPribadi(Number(el.dataset.monitorAgent))));
+
+  document.querySelectorAll('[data-monitor-ke-kanban]').forEach((el) =>
+    el.addEventListener('click', openKanbanPage));
   document.querySelectorAll('[data-monitor-ke-sesi]').forEach((el) =>
     el.addEventListener('click', openSesiPage));
   document.querySelectorAll('[data-monitor-ke-beranda]').forEach((el) =>
@@ -5344,9 +9502,271 @@ function sesiAksiCepat(s) {
   if (s.status === 'berjalan') return { ke: 'selesai', label: 'Selesai' };
   return { ke: 'terjadwal', label: 'Jadwalkan lagi' };
 }
+/* ================= Bilah atas dan kalender Sesi (1.0.69) =================
+ * Bilah atas ala Rusty Teams: nama aplikasi kiri, pencarian
+ * global tengah, menu titik tiga kanan. Kalender Sesi mingguan:
+ * kalender mini bulan di kolom kiri halaman, kisi jam hari
+ * kerja, garis waktu sekarang, blok sesi pada jamnya. */
+let sesiTabAktif = 'kalender';
+let sesiMingguOffset = 0;
+function zoomPersen() {
+  const z = Number(state && state.settings && state.settings.zoomPersen);
+  return z >= 70 && z <= 150 ? z : 100;
+}
+function terapkanZoom() {
+  const app = document.getElementById('app');
+  if (app) app.style.zoom = String(zoomPersen() / 100);
+  const label = document.getElementById('zoom-persen');
+  if (label) label.textContent = zoomPersen() + '%';
+}
+function aturZoom(persen) {
+  if (!state.settings) state.settings = {};
+  state.settings.zoomPersen = Math.max(70, Math.min(150, persen));
+  save(); terapkanZoom();
+}
+function ikatBilahAtas() {
+  const cari = document.getElementById('bilah-cari');
+  if (cari) cari.addEventListener('click', () => bukaPencarianGlobal(''));
+  const tombol = document.getElementById('btn-titik-tiga');
+  const menu = document.getElementById('menu-titik-tiga');
+  if (!tombol || !menu) return;
+  const segarkanMenu = () => {
+    const notif = document.getElementById('menu-notifikasi');
+    if (notif) notif.textContent = 'Notifikasi: ' + (notifAktif() ? 'Nyala' : 'Mati');
+    terapkanZoom();
+  };
+  tombol.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.classList.toggle('hidden');
+    segarkanMenu();
+  });
+  document.addEventListener('click', (e) => {
+    if (!menu.contains(e.target)) menu.classList.add('hidden');
+  });
+  menu.querySelectorAll('[data-menu]').forEach((el) =>
+    el.addEventListener('click', () => {
+      menu.classList.add('hidden');
+      const aksi = el.dataset.menu;
+      if (aksi === 'pengaturan') { renderPengaturan(); showView('pengaturan'); }
+      else if (aksi === 'daftar-chat') {
+        document.body.classList.toggle('daftar-chat-sembunyi');
+      } else if (aksi === 'notifikasi') {
+        if (!state.settings) state.settings = {};
+        state.settings.notifSound = !notifAktif();
+        save(); renderNotifToggle(); segarkanMenu();
+        if (notifAktif()) { notifBunyiTerakhir = 0; bunyiNotif(); }
+      } else if (aksi === 'akun-bos') promptEditOwner();
+    }));
+  const kecil = document.getElementById('zoom-kecil');
+  const besar = document.getElementById('zoom-besar');
+  const reset = document.getElementById('zoom-reset');
+  if (kecil) kecil.addEventListener('click', () => aturZoom(zoomPersen() - 10));
+  if (besar) besar.addEventListener('click', () => aturZoom(zoomPersen() + 10));
+  if (reset) reset.addEventListener('click', () => aturZoom(100));
+  terapkanZoom();
+}
+function tanggalKunci(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+    '-' + String(d.getDate()).padStart(2, '0');
+}
+function seninMinggu(offset) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  const geser = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - geser + offset * 7);
+  return d;
+}
+const KAL_HARI_KERJA = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+const KAL_BULAN_NAMA = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function renderKalenderSesi() {
+  const wadah = document.getElementById('sesi-kalender');
+  if (!wadah || !state) return;
+  document.querySelectorAll('[data-sesi-tab]').forEach((el) =>
+    el.classList.toggle('active', el.dataset.sesiTab === sesiTabAktif));
+  wadah.classList.toggle('hidden', sesiTabAktif !== 'kalender');
+  const daftar = document.getElementById('sesi-daftar');
+  if (daftar) daftar.classList.toggle('hidden', sesiTabAktif !== 'daftar');
+  if (sesiTabAktif !== 'kalender') return;
+  const senin = seninMinggu(sesiMingguOffset);
+  const hari = [0, 1, 2, 3, 4].map((i) => {
+    const d = new Date(senin); d.setDate(d.getDate() + i); return d;
+  });
+  const hariIniKunci = tanggalKunci(new Date());
+  const terjadwal = (state.sessions || []).filter(
+    (x) => x.persetujuan !== 'menunggu' && x.persetujuan !== 'ditolak');
+  /* Kalender mini bulan dari hari Senin minggu tampil. */
+  const tahun = senin.getFullYear();
+  const bulan = senin.getMonth();
+  const awalBulan = new Date(tahun, bulan, 1);
+  const geserAwal = (awalBulan.getDay() + 6) % 7;
+  const jumlahHari = new Date(tahun, bulan + 1, 0).getDate();
+  let mini = '<div class="kal-mini-kepala"><button type="button" data-kal-bulan="-1">‹</button>' +
+    '<span>' + KAL_BULAN_NAMA[bulan] + ' ' + tahun + '</span>' +
+    '<button type="button" data-kal-bulan="1">›</button></div>' +
+    '<div class="kal-mini-grid kal-mini-hari"><span>Sn</span><span>Sl</span><span>Rb</span>' +
+    '<span>Km</span><span>Jm</span><span>Sb</span><span>Mg</span></div><div class="kal-mini-grid">';
+  for (let i = 0; i < geserAwal; i++) mini += '<span></span>';
+  for (let t = 1; t <= jumlahHari; t++) {
+    const d = new Date(tahun, bulan, t);
+    const kunci = tanggalKunci(d);
+    const kelas = kunci === hariIniKunci ? ' class="hari-ini"' :
+      (hari.some((h) => tanggalKunci(h) === kunci) ? ' class="minggu-ini"' : '');
+    mini += '<button type="button" data-kal-tanggal="' + kunci + '"' + kelas + '>' + t + '</button>';
+  }
+  mini += '</div>';
+  const jamMulai = 7;
+  const jamSelesai = 21;
+  const tinggiJam = 44;
+  let kisi = '<div class="kal-kisi" style="grid-template-columns:52px repeat(5,1fr)">';
+  kisi += '<div class="kal-sudut"></div>' + hari.map((d, i) =>
+    '<div class="kal-kepala-hari' + (tanggalKunci(d) === hariIniKunci ? ' hari-ini' : '') + '">' +
+    KAL_HARI_KERJA[i] + ' <b>' + d.getDate() + '</b></div>').join('');
+  kisi += '<div class="kal-jam-kolom">' +
+    Array.from({ length: jamSelesai - jamMulai + 1 }, (_, i) =>
+      '<div class="kal-jam" style="height:' + tinggiJam + 'px">' +
+      String(jamMulai + i).padStart(2, '0') + '.00</div>').join('') + '</div>';
+  const sekarang = new Date();
+  hari.forEach((d) => {
+    const kunci = tanggalKunci(d);
+    const blok = terjadwal.filter((x) => x.tanggal === kunci && x.jam).map((x) => {
+      const mulai = Number(x.jam.slice(0, 2)) * 60 + Number(x.jam.slice(3, 5));
+      const selesai = x.jamSelesai
+        ? Number(x.jamSelesai.slice(0, 2)) * 60 + Number(x.jamSelesai.slice(3, 5))
+        : mulai + 60;
+      const atas = Math.max(0, (mulai - jamMulai * 60) / 60 * tinggiJam);
+      const tinggi = Math.max(26, (selesai - mulai) / 60 * tinggiJam - 3);
+      const m = memberById(x.memberId);
+      return '<button type="button" class="kal-blok" data-kal-sesi="' + x.id +
+        '" style="top:' + atas + 'px;height:' + tinggi + 'px;border-left-color:' +
+        esc(m ? m.color : '#f97316') + '"><b>' + esc(x.judul) + '</b><span>' +
+        esc(x.jam) + (x.jamSelesai ? ' sampai ' + esc(x.jamSelesai) : '') +
+        (m ? ' · ' + esc(m.name) : '') + '</span></button>';
+    }).join('');
+    let garis = '';
+    if (kunci === hariIniKunci) {
+      const menit = sekarang.getHours() * 60 + sekarang.getMinutes();
+      if (menit >= jamMulai * 60 && menit <= jamSelesai * 60) {
+        garis = '<div class="kal-garis-sekarang" style="top:' +
+          ((menit - jamMulai * 60) / 60 * tinggiJam) + 'px"></div>';
+      }
+    }
+    kisi += '<div class="kal-hari-kolom" style="height:' +
+      ((jamSelesai - jamMulai + 1) * tinggiJam) + 'px;background-size:100% ' +
+      tinggiJam + 'px">' + garis + blok + '</div>';
+  });
+  kisi += '</div>';
+  wadah.innerHTML =
+    '<div class="kal-bilah"><button type="button" class="btn ghost small" id="kal-hari-ini">Hari ini</button>' +
+    '<button type="button" class="btn ghost small" data-kal-minggu="-1">‹ Minggu lalu</button>' +
+    '<button type="button" class="btn ghost small" data-kal-minggu="1">Minggu depan ›</button>' +
+    '<span class="kal-rentang">' + hari[0].getDate() + ' ' + KAL_BULAN_NAMA[hari[0].getMonth()] +
+    ' sampai ' + hari[4].getDate() + ' ' + KAL_BULAN_NAMA[hari[4].getMonth()] + ' ' +
+    hari[4].getFullYear() + '</span>' +
+    '</div>' +
+    '<div class="kal-badan"><aside class="kal-mini">' + mini +
+    '<p class="hint">Hari ini ditandai oranye. Klik tanggal untuk melompat ke minggunya, klik blok sesi untuk mengubahnya.</p></aside>' +
+    '<div class="kal-kisi-wadah">' + kisi + '</div></div>';
+  wadah.querySelector('#kal-hari-ini').addEventListener('click', () => {
+    sesiMingguOffset = 0; renderSesi();
+  });
+  wadah.querySelectorAll('[data-kal-minggu]').forEach((el) =>
+    el.addEventListener('click', () => {
+      sesiMingguOffset += Number(el.dataset.kalMinggu); renderSesi();
+    }));
+  wadah.querySelectorAll('[data-kal-bulan]').forEach((el) =>
+    el.addEventListener('click', () => {
+      sesiMingguOffset += Number(el.dataset.kalBulan) * 4; renderSesi();
+    }));
+  wadah.querySelectorAll('[data-kal-tanggal]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const tujuan = new Date(el.dataset.kalTanggal + 'T00:00:00');
+      const seninTujuan = new Date(tujuan);
+      seninTujuan.setDate(tujuan.getDate() - ((tujuan.getDay() + 6) % 7));
+      sesiMingguOffset = Math.round((seninTujuan - seninMinggu(0)) / (7 * 86400000));
+      renderSesi();
+    }));
+  wadah.querySelectorAll('[data-kal-sesi]').forEach((el) =>
+    el.addEventListener('click', () =>
+      promptSesi(state.sessions.find((x) => x.id === Number(el.dataset.kalSesi)))));
+}
+/* Form modal Sesi baru ala acuan: judul fokus garis oranye,
+ * peserta agent, tanggal, mulai, selesai, ulangi, tampil
+ * sebagai, rincian. Dipakai Sesi baru dan usulan sesi. */
+function formSesiHtml(v, awalan) {
+  const peserta = new Set(v.pesertaIds && v.pesertaIds.length
+    ? v.pesertaIds : (v.memberId ? [v.memberId] : []));
+  return '<div class="form-sesi">' +
+    '<label>Judul<input id="' + awalan + '-judul" value="' + esc(v.judul || '') +
+    '" placeholder="Contoh: Review hasil mingguan"></label>' +
+    '<div class="form-sesi-label">Peserta</div><div class="form-sesi-peserta">' +
+    (state.members || []).map((m) =>
+      '<label class="form-sesi-agent"><input type="checkbox" data-peserta="' + m.id + '"' +
+      (peserta.has(m.id) ? ' checked' : '') + '>' + '<span class="avatar small" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+      '<span>' + esc(m.name) + '<small>' + esc(m.role || '') + '</small></span></label>').join('') +
+    '</div>' +
+    '<div class="form-row"><label>Tanggal<input id="' + awalan + '-tanggal" type="date" value="' +
+    esc(v.tanggal || '') + '"></label>' +
+    '<label>Mulai<input id="' + awalan + '-jam" type="time" value="' + esc(v.jam || '') + '"></label>' +
+    '<label>Selesai<input id="' + awalan + '-selesai" type="time" value="' +
+    esc(v.jamSelesai || '') + '"></label></div>' +
+    '<div class="form-row"><label>Ulangi<select id="' + awalan + '-ulangi">' +
+    [['tidak', 'Tidak berulang'], ['harian', 'Setiap hari'], ['mingguan', 'Setiap minggu'],
+     ['bulanan', 'Setiap bulan']].map(([id, label]) =>
+      '<option value="' + id + '"' + (v.ulangi === id ? ' selected' : '') + '>' + label + '</option>').join('') +
+    '</select></label>' +
+    '<label>Tampil sebagai<select id="' + awalan + '-tampil">' +
+    [['sibuk', 'Sibuk'], ['bebas', 'Bebas'], ['tentatif', 'Tentatif']].map(([id, label]) =>
+      '<option value="' + id + '"' + (v.tampilSebagai === id ? ' selected' : '') + '>' + label + '</option>').join('') +
+    '</select></label></div>' +
+    '<label>Rincian<textarea id="' + awalan + '-catatan" rows="3" ' +
+    'placeholder="Boleh dikosongkan">' + esc(v.catatan || '') + '</textarea></label></div>';
+}
+function bacaFormSesi(awalan) {
+  const pesertaIds = Array.from(document.querySelectorAll('[data-peserta]:checked'))
+    .map((el) => Number(el.dataset.peserta));
+  return {
+    judul: fieldValue(awalan + '-judul'),
+    tanggal: fieldValue(awalan + '-tanggal'),
+    jam: fieldValue(awalan + '-jam'),
+    jamSelesai: fieldValue(awalan + '-selesai'),
+    ulangi: fieldValue(awalan + '-ulangi'),
+    tampilSebagai: fieldValue(awalan + '-tampil'),
+    pesertaIds,
+    memberId: pesertaIds[0] || null,
+    catatan: fieldValue(awalan + '-catatan')
+  };
+}
+
 function renderSesi() {
   if (!state || !$('#sesi-list')) return;
-  const grup = Sesi.grupPerTanggal(state.sessions);
+  renderKalenderSesi();
+  const usulan = Kanban.usulanMenunggu(state.sessions);
+  const wadahUsulan = document.getElementById('sesi-usulan');
+  if (wadahUsulan) {
+    wadahUsulan.innerHTML = usulan.length
+      ? '<div class="sesi-usulan-blok"><div class="section-label">Usulan sesi menunggu persetujuan ' +
+        '<span class="section-count">' + usulan.length + ' usulan</span></div>' +
+        '<div class="daftar-baris">' + usulan.map((x) =>
+          '<div class="baris-item">' +
+          '<div class="baris-waktu"><span class="baris-jam">' + esc(x.jam || 'Tanpa jam') + '</span>' +
+          '<span class="baris-tanggal">' + esc(fmtTanggalSingkat(x.tanggal)) + '</span></div>' +
+          '<div class="baris-isi"><div class="baris-judul">' + esc(x.judul) + '</div>' +
+          '<div class="pj-agent">' + penanggungJawabHtml(x.memberId) + '</div>' +
+          (x.catatan ? '<div class="pj-kemajuan">' + esc(x.catatan) + '</div>' : '') + '</div>' +
+          '<span class="pill status-pill sesi-usulan">Menunggu persetujuan</span>' +
+          '<div class="baris-aksi">' +
+          '<button class="btn primary small" data-usulan-setujui="' + x.id + '">Setujui</button>' +
+          '<button class="btn ghost small" data-usulan-tolak="' + x.id + '">Tolak</button>' +
+          '</div></div>').join('') + '</div></div>'
+      : '';
+    wadahUsulan.querySelectorAll('[data-usulan-setujui]').forEach((el) =>
+      el.addEventListener('click', () => putuskanUsulanSesi(Number(el.dataset.usulanSetujui), 'setujui')));
+    wadahUsulan.querySelectorAll('[data-usulan-tolak]').forEach((el) =>
+      el.addEventListener('click', () => putuskanUsulanSesi(Number(el.dataset.usulanTolak), 'tolak')));
+  }
+  const terjadwal = (state.sessions || []).filter((x) => x.persetujuan !== 'menunggu' && x.persetujuan !== 'ditolak');
+  const grup = Sesi.grupPerTanggal(terjadwal);
   $('#sesi-list').innerHTML = grup.length ? grup.map((g) =>
     '<div class="sesi-grup"><div class="sesi-tanggal">' + esc(fmtTanggalSesi(g.tanggal)) + '</div>' +
     '<div class="daftar-baris">' + g.sesi.map((s) => {
@@ -5373,29 +9793,13 @@ function renderSesi() {
 }
 function promptSesi(s) {
   const edit = !!s;
-  const hariIni = new Date();
-  const tanggalAwal = hariIni.getFullYear() + '-' +
-    String(hariIni.getMonth() + 1).padStart(2, '0') + '-' + String(hariIni.getDate()).padStart(2, '0');
-  const v = s || { judul: '', tanggal: tanggalAwal, jam: '', memberId: null, status: 'terjadwal', catatan: '' };
-  openModal(edit ? 'Ubah sesi' : 'Tambah sesi',
-    '<label>Judul sesi<input id="f-sesi-judul" value="' + esc(v.judul) + '" placeholder="Contoh: Review hasil mingguan"></label>' +
-    '<div class="form-row">' +
-    '<label>Tanggal<input id="f-sesi-tanggal" type="date" value="' + esc(v.tanggal) + '"></label>' +
-    '<label>Jam<input id="f-sesi-jam" type="time" value="' + esc(v.jam) + '"></label>' +
-    '</div>' +
-    '<label>Penanggung jawab<select id="f-sesi-agent">' + opsiAnggota(v.memberId) + '</select></label>' +
-    '<label>Status<select id="f-sesi-status">' + Sesi.STATUS.map((x) =>
-      '<option value="' + x.id + '"' + (x.id === v.status ? ' selected' : '') + '>' + x.label + '</option>').join('') + '</select></label>' +
-    '<label>Catatan<textarea id="f-sesi-catatan" rows="3" placeholder="Boleh dikosongkan">' + esc(v.catatan) + '</textarea></label>',
-    edit ? 'Simpan' : 'Tambah', () => {
-      const input = {
-        judul: fieldValue('f-sesi-judul'),
-        tanggal: fieldValue('f-sesi-tanggal'),
-        jam: fieldValue('f-sesi-jam'),
-        memberId: Number(fieldValue('f-sesi-agent')) || null,
-        status: fieldValue('f-sesi-status'),
-        catatan: fieldValue('f-sesi-catatan')
-      };
+  const v = s || { judul: '', tanggal: tanggalKunci(new Date()), jam: '09:00',
+    jamSelesai: '10:00', memberId: null, pesertaIds: [], status: 'terjadwal',
+    ulangi: 'tidak', tampilSebagai: 'sibuk', catatan: '' };
+  openModal(edit ? 'Ubah sesi' : 'Sesi baru', formSesiHtml(v, 'f-sesi'),
+    edit ? 'Simpan' : 'Kirim', () => {
+      const input = Object.assign(bacaFormSesi('f-sesi'),
+        { status: edit ? s.status : 'terjadwal' });
       const cek = Sesi.validasiSesi(input);
       if (!cek.ok) { alert(cek.pesan); return; }
       if (edit) {
@@ -5405,7 +9809,7 @@ function promptSesi(s) {
         state.sessions.push(Sesi.normalisasiSesi(
           Object.assign({ id: Proyek.idBerikut(state.sessions) }, input), state.members));
       }
-      save(); renderHome();
+      save(); renderHome(); renderSesi();
     });
 }
 function hapusSesi(id) {
@@ -5444,9 +9848,16 @@ function renderAnalitik() {
     { label: 'Proyek aktif', angka: a.ringkasan.proyekAktif },
     { label: 'Laporan', angka: a.ringkasan.laporan },
     { label: 'Sesi belum selesai', angka: a.ringkasan.sesiBelumSelesai },
+    { label: 'Tugas selesai', angka: a.ringkasan.tugasSelesai || 0 },
     { label: 'Disetujui', angka: a.persetujuan.disetujui },
     { label: 'Minta revisi', angka: a.persetujuan.mintaRevisi }
   ]);
+  const grafikTugas = document.getElementById('grafik-tugas');
+  if (grafikTugas) {
+    grafikTugas.innerHTML = grafikBatangHtml(
+      (a.tugasPerKolom || []).map((x) => ({ label: x.label, jumlah: x.jumlah })),
+      'Belum ada tugas. Tambah tugas di halaman Kanban, grafiknya muncul di sini.');
+  }
   $('#grafik-proyek').innerHTML = grafikBatangHtml(
     a.proyekPerStatus.map((x) => ({ label: x.label, jumlah: x.jumlah })),
     'Belum ada proyek. Tambah proyek di Beranda, grafiknya muncul di sini.');
@@ -5457,11 +9868,11 @@ function renderAnalitik() {
     a.laporanPerAgent.map((x) => ({ label: x.nama, peran: x.peran, jumlah: x.jumlah })),
     'Belum ada laporan dari agent mana pun.');
   $('#analitik-tabel').innerHTML = a.perAgent.length
-    ? '<table class="tabel-agent"><thead><tr><th>Agent</th><th>Proyek aktif</th><th>Laporan</th><th>Sesi</th></tr></thead><tbody>' +
+    ? '<table class="tabel-agent"><thead><tr><th>Agent</th><th>Proyek aktif</th><th>Tugas aktif</th><th>Tugas selesai</th><th>Laporan</th><th>Sesi</th></tr></thead><tbody>' +
       a.perAgent.map((x) =>
         '<tr><td><span class="pj-who"><span class="pj-nama">' + esc(x.nama) + '</span>' +
         '<span class="pj-peran">' + esc(x.peran) + '</span></span></td>' +
-        '<td>' + x.proyekAktif + '</td><td>' + x.laporan + '</td><td>' + x.sesi + '</td></tr>').join('') +
+        '<td>' + x.proyekAktif + '</td><td>' + (x.tugasAktif || 0) + '</td><td>' + (x.tugasSelesai || 0) + '</td><td>' + x.laporan + '</td><td>' + x.sesi + '</td></tr>').join('') +
       '</tbody></table>'
     : '<p class="empty-note">Belum ada agent. Tambah akun Muse atau provider API dulu.</p>';
 }
@@ -5475,6 +9886,9 @@ function openAnalitikPage() { renderAnalitik(); showView('analitik'); }
 function openPribadi(id) {
   const m = memberById(id);
   if (!m) return;
+  if (currentView === 'pribadi' && currentPrivateId != null && currentPrivateId !== id) {
+    simpanDrafComposer('agent', currentPrivateId, $('#pribadi-input'));
+  }
   currentPrivateId = id;
   currentMemberId = id;
   if (!isApiMember(m)) {
@@ -5490,9 +9904,21 @@ function openPribadi(id) {
   $('#pribadi-role').textContent = m.role;
   $('#btn-pribadi-ruang').classList.toggle('hidden', isApiMember(m));
   $('#btn-pribadi-muat-ulang').classList.toggle('hidden', isApiMember(m) || !liveStatus[m.id] || liveStatus[m.id].fase !== 'gangguan');
-  $('#pribadi-status').textContent = '';
+  $('#pribadi-status').textContent = statusMenungguAgent[m.id] || '';
+  if (typeof DiscordKumpul !== 'undefined') {
+    DiscordKumpul.tandaiDibaca(dState(),
+      DiscordKumpul.kunciChat('agent', id));
+  }
+  const terakhirBosPribadi = (state.privateChats[String(id)] || [])
+    .filter((x) => x.dari === 'bos').slice(-1)[0];
+  muatDrafComposer('agent', id, $('#pribadi-input'),
+    terakhirBosPribadi ? terakhirBosPribadi.isi : '');
+  save();
   renderPribadiFeed();
+  if (typeof renderDiscordDaftar === 'function') renderDiscordDaftar();
+  segarkanTombolKirim();
   showView('pribadi');
+  fokusComposer($('#pribadi-input'));
 }
 function renderPribadiFeed() {
   const m = memberById(currentPrivateId);
@@ -5500,7 +9926,11 @@ function renderPribadiFeed() {
   if (!m || !wrap) return;
   const pesan = (state.privateChats[String(m.id)] || []);
   wrap.innerHTML = pesan.length ? pesan.map((x) => {
-    if (x.dari === 'sistem') return '<div class="msg-card system"><div class="msg-body">' + esc(x.isi) + '</div></div>';
+    if (x.dari === 'sistem') {
+      const isiSistem = /^\[(Hasil tool|Tool |Batas tool|Permintaan tool)/.test(String(x.isi || ''))
+        ? PluginMcp.ringkasHasilTool(x.isi) : x.isi;
+      return '<div class="msg-card system"><div class="msg-body">' + esc(isiSistem) + '</div></div>';
+    }
     const bos = x.dari === 'bos';
     const pengirim = bos ? state.owner : m;
     return '<div class="msg-card' + (bos ? ' owner' : '') + '" style="--warna-agent:' + warnaAgent(pengirim) + '"><div class="msg-head">' +
@@ -5508,9 +9938,25 @@ function renderPribadiFeed() {
       '<span class="msg-who"><span class="msg-name">' + esc(bos ? state.owner.name : m.name) + '</span>' +
       '<span class="msg-role">' + esc(bos ? 'Pemilik' : m.role) + '</span></span>' +
       '<span class="msg-time">' + fmtTanggal(x.ts) + '</span></div>' +
-      '<div class="msg-body">' + isiPesanHtml(x.isi) + '</div></div>';
-  }).join('') + kartuAmbilBalasanHtml(m) + kartuPersetujuanHtml(m.id) : '<p class="empty-note">Belum ada pesan pribadi dengan ' + esc(m.name) + '. Tulis pesan pertama di bawah.</p>' + kartuAmbilBalasanHtml(m) + kartuPersetujuanHtml(m.id);
+      '<div class="msg-body">' +
+      isiPesanHtml(x.dari === 'agent' && typeof OpsiPesan !== 'undefined'
+        ? OpsiPesan.untukPesan(x).teks : x.isi) +
+      '</div>' + lampiranSemuaHtml(x) +
+      (x.dari === 'agent' ? opsiPesanHtml(x, 'pribadi') : '') + '</div>';
+  }).join('') + kartuAmbilBalasanHtml(m) + kartuPersetujuanHtml(m.id) + kartuPersetujuanToolHtml(m.id) : '<p class="empty-note">Belum ada pesan pribadi dengan ' + esc(m.name) + '. Tulis pesan pertama di bawah.</p>' + kartuAmbilBalasanHtml(m) + kartuPersetujuanHtml(m.id) + kartuPersetujuanToolHtml(m.id);
+  indikatorKerja.daftar({ konteks: 'pribadi', memberId: m.id }).forEach((entri) => {
+    const wadah = document.createElement('div');
+    wadah.innerHTML = indikatorKerjaHtml(m, entri);
+    const kartuPending = wrap.querySelector('[data-ambil-balasan]');
+    if (kartuPending && kartuPending.closest('.msg-card')) {
+      wrap.insertBefore(wadah.firstChild, kartuPending.closest('.msg-card'));
+    } else {
+      wrap.appendChild(wadah.firstChild);
+    }
+  });
   ikatKartuPersetujuan(wrap);
+  ikatKartuPersetujuanTool(wrap);
+  ikatOpsiPesan(wrap);
   const btnAmbil = wrap.querySelector('[data-ambil-balasan]');
   if (btnAmbil) btnAmbil.addEventListener('click', ambilBalasanTerakhir);
   wrap.scrollTop = wrap.scrollHeight;
@@ -5530,71 +9976,156 @@ function kartuAmbilBalasanHtml(m) {
     '<div style="margin-top:10px"><button class="btn primary small" data-ambil-balasan>Ambil balasan terakhir</button></div>' +
     '</div></div>';
 }
+/* Status chat pribadi hanya ditulis ke layar agent tujuan.
+ * Agent lain yang sedang menjawab tidak menimpa status dan
+ * tidak mengunci composer agent ini. */
+/* Teks status panen (1.0.64): indikator pekerjaan media
+ * terbaca status agent sedang membuat video atau gambar,
+ * bukan sekadar mencari balasan. */
+function teksStatusPanen(m, kode) {
+  if (kode === 'sedang-bekerja-video') return m.name + ' sedang membuat video…';
+  if (kode === 'sedang-bekerja-gambar') return m.name + ' sedang membuat gambar…';
+  if (kode === 'sedang-bekerja-berkas') return m.name + ' sedang memeriksa berkas…';
+  if (kode === 'sedang-bekerja-memikir') return m.name + ' sedang memikir…';
+  if (kode === 'sedang-bekerja-mengetik') return m.name + ' sedang mengetik…';
+  if (kode && kode.indexOf('sedang-bekerja') === 0) return m.name + ' sedang bekerja…';
+  return m.name + ' sedang mencari balasan…';
+}
+function statusPribadiUntuk(m) {
+  return {
+    set textContent(teks) {
+      const aktif = teks && /menunggu|mencari|mengirim|menyiapkan|sedang|membuat|memeriksa/i.test(teks)
+        ? teks : null;
+      tetapkanStatusMenunggu(m, aktif, 'pribadi');
+      if (currentPrivateId === m.id) {
+        $('#pribadi-status').textContent = teks;
+        renderPribadiFeed();
+      }
+    },
+    get textContent() {
+      return currentPrivateId === m.id ? $('#pribadi-status').textContent : '';
+    }
+  };
+}
+function renderPribadiFeedJika(m) {
+  if (currentPrivateId === m.id) renderPribadiFeed();
+}
 async function ambilBalasanTerakhir() {
-  if (privateBusy || relayBusy) return;
   const m = memberById(currentPrivateId);
   const pending = m && state.privatePending && state.privatePending[String(m.id)];
   if (!m || !pending) return;
-  privateBusy = true;
-  const status = $('#pribadi-status');
+  return jalanPerAgent(m, 'Mencari balasan ' + m.name + '.', async () => {
+  const status = statusPribadiUntuk(m);
   try {
     status.textContent = 'Mencari balasan ' + m.name + ' di ruang akunnya.';
     const siap = await siapkanRelay(m, (teks) => { status.textContent = teks; });
     status.textContent = 'Mencari balasan ' + m.name + '.';
-    const balasan = await Relay.waitReply(siap.wv, siap.calib, {
+    const hasilAmbil = await Relay.waitReplyDetail(siap.wv, siap.calib, {
       baseline: pending.baseline || '', baselineNodeKey: pending.baselineNodeKey || '',
       timeout: 60000, sentText: pending.sentText || '',
       beforeRows: Array.isArray(pending.beforeRows) ? pending.beforeRows : null,
       beforeMeta: pending.beforeMeta || null,
-      onStatus: () => { status.textContent = 'Mencari balasan ' + m.name + '.'; }
+      onStatus: (kode) => { status.textContent = teksStatusPanen(m, kode); }
     });
-    if (!balasan) {
+    const olahAmbil = hasilAmbil ? await olahHasilBalasan(hasilAmbil, m) : null;
+    const balasan = olahAmbil ? olahAmbil.text : null;
+    if (!balasan && !(olahAmbil && olahAmbil.attachment)) {
       status.textContent = 'Balasan ' + m.name + ' belum terpanen. Balasannya ada di ruang akun, coba Ambil balasan terakhir lagi.';
       return;
     }
     delete state.privatePending[String(m.id)];
     if (pending.jenis === 'persona') {
       m.personaSent = true;
-      save(); renderPribadiFeed();
+      save(); renderPribadiFeedJika(m);
       status.textContent = 'Perkenalan ' + m.name + ' beres. Mengirim pesanmu.';
-      privateBusy = false;
-      if (pending.antreText) await kirimPribadi(pending.antreText, true);
+      if (pending.antreText || pending.antreAttachment) {
+        kirimPribadi(pending.antreText, true, pending.antreAttachment, m.id);
+      }
       return;
     }
-    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', balasan);
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', balasan, null,
+      olahAmbil.attachment ? [olahAmbil.attachment].concat(olahAmbil.attachments || []) : null);
+    if (typeof DiscordKumpul !== 'undefined' && typeof catatPesanMasukDiscord === 'function') {
+      catatPesanMasukDiscord(DiscordKumpul.kunciChat('agent', m.id), m.name, balasan, 0,
+        currentView === 'pribadi' && currentPrivateId === m.id);
+    }
+    prosesBalasanAgent(m.id, balasan, false);
+    tandaiAkunTerhubung(m);
     status.textContent = 'Balasan ' + m.name + ' masuk.';
     bunyiNotif();
   } catch (err) {
+    tandaiIndikatorGagal(m, 'pribadi', null,
+      m.name + ' gagal menjawab sampai batas waktu. Tekan Ambil balasan terakhir untuk mencoba lagi tanpa mengirim ulang.');
     status.textContent = 'Ambil balasan gagal: ' + err.message;
   } finally {
-    privateBusy = false;
-    save(); renderPribadiFeed();
+    save(); renderPribadiFeedJika(m);
   }
+  }, 'ambil-pribadi:' + m.id);
 }
-async function kirimPribadi(teksDariPerangkat, sudahTercatat) {
-  if (privateBusy || relayBusy) return;
-  const m = memberById(currentPrivateId);
+async function kirimPribadi(teksDariPerangkat, sudahTercatat, lampiranDariPerangkat, memberIdTujuan, opsiKirim) {
+  const m = memberById(memberIdTujuan != null ? memberIdTujuan : currentPrivateId);
   const input = $('#pribadi-input');
-  const text = String(teksDariPerangkat || input.value).trim();
-  if (!m || !text) return;
-  if (!sudahTercatat) Proyek.tambahPesanPribadi(state.privateChats, m.id, 'bos', text);
-  save(); input.value = ''; renderPribadiFeed();
-  privateBusy = true;
-  const status = $('#pribadi-status');
+  const attMentah = lampiranDariPerangkat || stagedPribadiAttachment;
+  let text = String(teksDariPerangkat || input.value).trim();
+  if (!m || (!text && !attMentah)) return;
+  let lampiranKirim = null;
+  if (attMentah && !sudahTercatat) {
+    try {
+      lampiranKirim = await siapkanLampiranKirim(attMentah, m.name);
+    } catch (err) {
+      $('#pribadi-status').textContent = err.message + ' Lampiran tetap terpasang, pesan belum terkirim.';
+      return;
+    }
+  } else if (attMentah) {
+    lampiranKirim = attMentah;
+  }
+  if (!text) text = lampiranKirim && apakahVideo(lampiranKirim) ? 'Lihat video ini.'
+    : lampiranKirim && apakahDokumen(lampiranKirim) ? 'Lihat dokumen terlampir ini.' : 'Lihat gambar ini.';
+  const sidikPribadi = 'pribadi:' + text;
+  if (antreanAgent.sidikSama(m.id, sidikPribadi)) {
+    statusPribadiUntuk(m).textContent =
+      'Pesan yang sama sedang dikirim ke ' + m.name + '.';
+    return null;
+  }
+  if (!sudahTercatat) {
+    if (!String(text).startsWith('[Hasil tool') && !String(text).startsWith('[Tool ') &&
+        !(opsiKirim && opsiKirim.sistem)) {
+      putaranToolAgent[m.id] = 0;
+      penjagaBatasTool.reset(m.id,
+        eksekusiAktif[m.id] ? eksekusiAktif[m.id].tugasId : null);
+    }
+    Proyek.tambahPesanPribadi(state.privateChats, m.id,
+      opsiKirim && opsiKirim.sistem ? 'sistem' : 'bos', text, null, lampiranKirim);
+    stagedPribadiAttachment = null;
+    renderLampiranPribadiChip();
+  }
+  save();
+  if (currentPrivateId === m.id && !teksDariPerangkat) {
+    kosongkanComposer('agent', m.id, input);
+  }
+  renderPribadiFeedJika(m);
+  segarkanTombolKirim();
+  return jalanPerAgent(m, 'Menunggu balasan ' + m.name + '…', async () => {
+  const status = statusPribadiUntuk(m);
   try {
     let balasan;
+    let hasilBalasan = null;
     if (isApiMember(m)) {
       status.textContent = m.name + ' sedang menjawab lewat API.';
       const riwayat = (state.privateChats[String(m.id)] || []).slice(-12)
-        .filter((x) => x.dari !== 'sistem')
-        .map((x) => ({ role: x.dari === 'bos' ? 'user' : 'assistant', content: x.isi }));
+        .filter((x) => x.dari !== 'sistem' ||
+          /^\[(Hasil tool|Tool |Batas tool|Permintaan tool)/.test(String(x.isi || '')))
+        .map((x) => ({
+          role: x.dari === 'agent' ? 'assistant' : 'user',
+          content: x.attachment
+            ? Gateway.kontenDenganLampiran(x.isi, x.attachment) : x.isi
+        }));
       const p = providerUntukAnggota(m);
       if (!p) throw new Error('Provider untuk ' + m.name + ' sudah tidak ada.');
       if (p.enabled === false) throw new Error('Provider ' + p.name + ' sedang nonaktif.');
-      const hasil = await window.api.providerChat(
-        { id: p.id, name: p.name, preset: p.preset, baseUrl: p.baseUrl, model: p.model },
-        [{ role: 'system', content: SkillMd.systemPrompt(m, state.skills) }].concat(riwayat));
-      balasan = hasil.balasan;
+      const hasil = await panggilApiDenganTool(m, p, riwayat, { jenis: 'pribadi', tugasId: eksekusiAktif[m.id] ? eksekusiAktif[m.id].tugasId : null });
+      hasilBalasan = await olahHasilBalasan(hasil, m);
+      balasan = hasilBalasan.text;
     } else {
       status.textContent = 'Menyiapkan sesi ' + m.name + '.';
       const siapPribadi = await siapkanRelay(m, (teks) => { status.textContent = teks; });
@@ -5614,11 +10145,11 @@ async function kirimPribadi(teksDariPerangkat, sudahTercatat) {
         const balasanPersona = await Relay.waitReply(wv, calib, {
           baseline: basePersona.text, baselineNodeKey: basePersona.nodeKey, timeout: 90000,
           sentText: m.persona, beforeRows: snapPersona.rows, beforeMeta: snapPersona.meta, fingerprint,
-          onStatus: () => { status.textContent = 'Mencari balasan ' + m.name + '.'; }
+          onStatus: (kode) => { status.textContent = teksStatusPanen(m, kode); }
         });
         if (!balasanPersona) {
           state.privatePending[String(m.id)] = {
-            jenis: 'persona', sentText: m.persona, antreText: text,
+            jenis: 'persona', sentText: m.persona, antreText: text, antreAttachment: lampiranKirim,
             baseline: basePersona.text, baselineNodeKey: basePersona.nodeKey,
             beforeRows: snapPersona.rows, beforeMeta: snapPersona.meta, ts: Date.now()
           };
@@ -5631,17 +10162,39 @@ async function kirimPribadi(teksDariPerangkat, sudahTercatat) {
       }
       const base = await Relay.readBaseline(wv, calib);
       const snap = await Relay.snapshotRows(wv, calib);
-      const kiriman = teksDenganKonteksSkill(m, text);
-      status.textContent = 'Mengirim pesan ke sesi Muse ' + m.name + '.';
-      await Relay.sendWithRetry(wv, calib, kiriman.teks, { nama: m.name });
+      const teksKirim = teksLampiranRelay(text, lampiranKirim);
+      const kiriman = teksDenganKonteksSkill(m, teksKirim);
+      status.textContent = lampiranKirim
+        ? m.name + ' sedang memeriksa berkas…'
+        : 'Mengirim ke ' + m.name + '…';
+      try {
+        await Relay.sendWithRetry(wv, calib, kiriman.teks, {
+          nama: m.name,
+          attachment: lampiranUntukRelay(lampiranKirim),
+          onStatus: (teks) => { status.textContent = teks; }
+        });
+      } catch (errKirim) {
+        if (errKirim && errKirim.masihMengirim) {
+          state.privatePending[String(m.id)] = {
+            jenis: 'pesan', sentText: kiriman.teks,
+            baseline: base.text, baselineNodeKey: base.nodeKey,
+            beforeRows: snap.rows, beforeMeta: snap.meta, ts: Date.now()
+          };
+          save();
+          errKirim.terkirim = true;
+        }
+        throw errKirim;
+      }
       tandaiKonteksSkillTerkirim(m, kiriman.hash);
-      status.textContent = 'Mencari balasan ' + m.name + '.';
-      balasan = await Relay.waitReply(wv, calib, {
+      status.textContent = 'Menunggu balasan ' + m.name + '…';
+      const hasilPanenPribadi = await Relay.waitReplyDetail(wv, calib, {
         baseline: base.text, baselineNodeKey: base.nodeKey, timeout: 150000,
         sentText: kiriman.teks, diag: {}, beforeRows: snap.rows, beforeMeta: snap.meta, fingerprint,
-        onStatus: () => { status.textContent = 'Mencari balasan ' + m.name + '.'; }
+        onStatus: (kode) => { status.textContent = teksStatusPanen(m, kode); }
       });
-      if (!balasan) {
+      hasilBalasan = hasilPanenPribadi ? await olahHasilBalasan(hasilPanenPribadi, m) : null;
+      balasan = hasilBalasan ? hasilBalasan.text : null;
+      if (!balasan && !(hasilBalasan && hasilBalasan.attachment)) {
         state.privatePending[String(m.id)] = {
           jenis: 'pesan', sentText: kiriman.teks,
           baseline: base.text, baselineNodeKey: base.nodeKey,
@@ -5654,21 +10207,33 @@ async function kirimPribadi(teksDariPerangkat, sudahTercatat) {
       }
       if (state.privatePending) delete state.privatePending[String(m.id)];
     }
-    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', balasan);
+    Proyek.tambahPesanPribadi(state.privateChats, m.id, 'agent', balasan, null,
+      hasilBalasan && hasilBalasan.attachment
+        ? [hasilBalasan.attachment].concat(hasilBalasan.attachments || []) : null);
+    if (typeof DiscordKumpul !== 'undefined' && typeof catatPesanMasukDiscord === 'function') {
+      catatPesanMasukDiscord(DiscordKumpul.kunciChat('agent', m.id), m.name, balasan, 0,
+        currentView === 'pribadi' && currentPrivateId === m.id);
+    }
+    prosesBalasanAgent(m.id, balasan, false);
+    tandaiAkunTerhubung(m);
     status.textContent = 'Balasan ' + m.name + ' masuk.';
     bunyiNotif();
+    return { ok: true, balasan };
   } catch (err) {
+    tandaiIndikatorGagal(m, 'pribadi', null,
+      m.name + ' gagal menjawab sampai batas waktu. Rincian dan langkah berikutnya ada di catatan chat ini.');
     if (err && err.terkirim) {
       Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', err.message);
       status.textContent = 'Pesan terkirim. Balasan belum terpanen, tekan Ambil balasan terakhir.';
     } else {
-      Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', 'Pesan pribadi gagal: ' + err.message);
+      Proyek.tambahPesanPribadi(state.privateChats, m.id, 'sistem', 'Pesan pribadi gagal: ' + Gateway.pesanGalatBersih(err, isApiMember(m) ? providerUntukAnggota(m) : null));
       status.textContent = 'Gagal. Rincian ada di riwayat chat pribadi.';
     }
+    return { ok: false, pesan: Gateway.pesanGalatBersih(err, isApiMember(m) ? providerUntukAnggota(m) : null) };
   } finally {
-    privateBusy = false;
-    save(); renderPribadiFeed();
+    save(); renderPribadiFeedJika(m);
   }
+  }, sidikPribadi);
 }
 
 
@@ -5680,6 +10245,24 @@ async function kirimPribadi(teksDariPerangkat, sudahTercatat) {
  * aksi di desktop, jadi balasan agent kembali ke HP lewat
  * snapshot berikutnya. */
 let sinkronTimerSnapshot = null;
+function lampiranSnapshot(att) {
+  if (!att) return null;
+  return {
+    name: att.name || 'lampiran',
+    mime: att.mime || '',
+    size: att.size || 0,
+    dataUrl: att.dataUrl && att.dataUrl.length <= 8 * 1024 * 1024 ? att.dataUrl : '',
+    url: att.url || '',
+    jenis: att.jenis || '',
+    sumber: att.sumber || '',
+    perluDrive: att.perluDrive === true,
+    poster: att.poster && att.poster.length <= 2 * 1024 * 1024 ? att.poster : '',
+    lebar: Math.max(0, Math.min(20000, Math.round(Number(att.lebar) || 0))),
+    tinggi: Math.max(0, Math.min(20000, Math.round(Number(att.tinggi) || 0))),
+    cuplikan: String(att.cuplikan || '').slice(0, 4000),
+    isiTeks: String(att.isiTeks || '').slice(0, 120000)
+  };
+}
 function bangunSnapshot() {
   if (!state) return null;
   const pesanGrup = {};
@@ -5689,33 +10272,59 @@ function bangunSnapshot() {
       .slice(-60)
       .map((x) => ({
         id: x.id, senderType: x.senderType, memberId: x.memberId,
-        body: String(x.body || '').slice(0, 8000), ts: x.ts,
+        body: String(typeof OpsiPesan !== 'undefined' && x.senderType === 'member'
+          ? OpsiPesan.untukPesan(x).teks : x.body || '').slice(0, 8000), ts: x.ts,
+        opsi: typeof OpsiPesan !== 'undefined' && x.senderType === 'member'
+          ? OpsiPesan.untukPesan(x).opsi : [],
+        opsiTerpilih: typeof OpsiPesan !== 'undefined' && x.senderType === 'member'
+          ? OpsiPesan.untukPesan(x).terpilih : -1,
         // Lampiran ikut ke HP supaya bisa dipratinjau dan
         // disimpan di sana. Data URL dibatasi 8 MB teks,
         // di atas itu HP menerima nama dan jenisnya saja.
-        attachment: x.attachment ? {
-          name: x.attachment.name || 'lampiran',
-          mime: x.attachment.mime || '',
-          size: x.attachment.size || 0,
-          dataUrl: x.attachment.dataUrl && x.attachment.dataUrl.length <= 8 * 1024 * 1024
-            ? x.attachment.dataUrl : '',
-          url: x.attachment.url || ''
-        } : null
+        attachment: lampiranSnapshot(x.attachment),
+        attachments: (x.attachments || []).map(lampiranSnapshot).filter(Boolean)
       }));
   });
   return {
     versi: 3,
     owner: { name: state.owner.name, role: state.owner.role || 'Pemilik', color: state.owner.color, avatar: state.owner.avatar },
+    categories: kategoriDaftar().map((k) => ({ id: k.id, name: k.name })),
     members: state.members.map((m) => ({
-      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse', avatar: m.avatar
+      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse', avatar: m.avatar,
+      categoryIds: AgentKumpul.idsKategoriValid(state, m.categoryIds),
+      kuota: kuotaAgent(m)
     })),
     archivedMembers: (state.archivedMembers || []).map((m) => ({
-      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse', avatar: m.avatar
+      id: m.id, name: m.name, role: m.role, color: m.color, kind: m.kind || 'muse', avatar: m.avatar,
+      categoryIds: AgentKumpul.idsKategoriValid(state, m.categoryIds)
     })),
     groups: state.groups.map((g) => ({ id: g.id, name: g.name, topic: g.topic || '', memberIds: g.memberIds })),
+    indikatorKerja: indikatorKerja.daftar().map((x) => ({
+      konteks: x.konteks, groupId: x.groupId, memberId: x.memberId,
+      keadaan: x.keadaan, teks: x.teks, mulaiAt: x.mulaiAt, urutan: x.urutan
+    })),
     projects: state.projects,
+    tasks: state.tasks || [],
+    rencanaTugas: state.rencanaTugas || [],
+    discord: typeof DiscordKumpul !== 'undefined' ? DiscordKumpul.normalisasi(state.discord) : null,
     reports: Proyek.laporanTerbaru(state.reports, 30),
     sessions: state.sessions || [],
+    plugins: pluginDaftar().map((pl) => ({
+      id: pl.id, name: pl.name, jenis: pl.jenis,
+      enabled: pl.enabled !== false, status: pl.status,
+      serverInfo: pl.serverInfo || '',
+      tools: (pl.tools || []).map((t) => ({
+        name: t.name, description: t.description || '',
+        pengubah: PluginMcp.toolPengubah(t)
+      })),
+      memberIds: state.members.filter((m) => (m.pluginIds || []).includes(pl.id)).map((m) => m.id)
+    })),
+    pluginApprovals: (state.pluginApprovals || [])
+      .filter((x) => x.status === 'menunggu')
+      .map((x) => ({
+        id: x.id, memberId: x.memberId, pluginNama: x.pluginNama,
+        tool: x.tool, argumen: PluginMcp.ringkasArgumen(x.argumen), ts: x.ts
+      })),
     skills: (state.skills || []).map((sk) => ({
       id: sk.id,
       name: sk.name,
@@ -5725,7 +10334,20 @@ function bangunSnapshot() {
       memberIds: state.members.filter((m) => (m.skillIds || []).includes(sk.id)).map((m) => m.id)
     })),
     pesanGrup,
-    privateChats: state.privateChats
+    privateChats: Object.fromEntries(Object.entries(state.privateChats || {}).map(([k, daftar]) => [
+      k,
+      (daftar || []).slice(-60).map((x) => ({
+        id: x.id, dari: x.dari,
+        isi: String(typeof OpsiPesan !== 'undefined' && x.dari === 'agent'
+          ? OpsiPesan.untukPesan(x).teks : x.isi || '').slice(0, 8000), ts: x.ts,
+        opsi: typeof OpsiPesan !== 'undefined' && x.dari === 'agent'
+          ? OpsiPesan.untukPesan(x).opsi : [],
+        opsiTerpilih: typeof OpsiPesan !== 'undefined' && x.dari === 'agent'
+          ? OpsiPesan.untukPesan(x).terpilih : -1,
+        attachment: lampiranSnapshot(x.attachment),
+        attachments: (x.attachments || []).map(lampiranSnapshot).filter(Boolean)
+      }))
+    ]))
   };
 }
 function jadwalKirimSnapshot() {
@@ -5748,6 +10370,13 @@ function tanganiAksiPerangkat(isi) {
   if (!pesan || pesan.jenis !== 'aksi') return;
   if (pesan.aksi === 'agent-tambah' || pesan.aksi === 'agent-ubah' || pesan.aksi === 'agent-hapus') {
     tanganiAksiAgentPerangkat(isi, pesan);
+  } else if (pesan.aksi === 'kategori-tambah' || pesan.aksi === 'kategori-ubah' ||
+      pesan.aksi === 'kategori-hapus') {
+    tanganiAksiKategoriPerangkat(isi, pesan);
+  } else if (pesan.aksi && pesan.aksi.indexOf('tugas-') === 0) {
+    tanganiAksiTugasPerangkat(isi, pesan);
+  } else if (pesan.aksi === 'sesi-usulan' || pesan.aksi === 'usulan-putuskan') {
+    tanganiAksiSesiPerangkat(isi, pesan);
   } else if (pesan.aksi === 'putuskan') {
     const i = state.projects.findIndex((x) => x.id === Number(pesan.projectId));
     if (i < 0) return;
@@ -5759,17 +10388,123 @@ function tanganiAksiPerangkat(isi) {
   } else if (pesan.aksi === 'kirim-grup') {
     const g = groupById(Number(pesan.groupId)) || state.groups[0];
     const teks = String(pesan.teks || '').trim();
-    if (!g || !teks || relayBusy) return;
+    const att = Proyek.normalisasiLampiran(pesan.attachment);
+    if (!g || (!teks && !att)) return;
     openGroup(g.id);
-    $('#composer-input').value = teks;
-    kirimGrup();
+    kirimGrup(teks, att || null);
+  } else if (pesan.aksi === 'pilih-opsi') {
+    /* Klik tombol pilihan dari HP (1.0.82) diteruskan ke
+     * jalan yang sama dengan klik desktop. */
+    const ok = pilihOpsiPesan(
+      pesan.konteks === 'pribadi' ? 'pribadi' : 'grup',
+      Number(pesan.messageId), Number(pesan.indeks),
+      Number(pesan.memberId) || null);
+    kirimHasilAksiPerangkat(isi, ok,
+      ok ? 'Pilihan terkirim dari HP.' : 'Desktop menolak pilihan. Opsi mungkin sudah dipilih.');
   } else if (pesan.aksi === 'kirim-pribadi') {
     const m = memberById(Number(pesan.memberId));
     const teks = String(pesan.teks || '').trim();
-    if (!m || !teks || privateBusy || relayBusy) return;
-    openPribadi(m.id);
-    kirimPribadi(teks);
+    const att = Proyek.normalisasiLampiran(pesan.attachment);
+    if (!m || (!teks && !att)) return;
+    kirimPribadi(teks, false, att, m.id);
   }
+}
+
+
+/* Kanban dan sesi dari HP (1.0.66). Desktop yang memutuskan,
+ * hasilnya dikirim balik dan snapshot berikutnya mencerminkan
+ * papan terbaru. */
+function tanganiAksiTugasPerangkat(isi, pesan) {
+  const input = {
+    judul: pesan.judul,
+    memberId: Number(pesan.memberId) || null,
+    kolom: pesan.kolom,
+    tenggat: pesan.tenggat || '',
+    kategoriId: Number(pesan.kategoriId) || null,
+    projectId: Number(pesan.projectId) || null,
+    kemajuan: Number(pesan.kemajuan) || 0,
+    kemajuanTeks: pesan.kemajuanTeks || '',
+    hambatan: pesan.hambatan || ''
+  };
+  if (pesan.aksi === 'tugas-tambah') {
+    const cek = Kanban.validasiTugas(input);
+    if (!cek.ok) { kirimHasilAksiPerangkat(isi, false, 'Desktop menolak tugas. ' + cek.pesan); return; }
+    const tugas = Kanban.normalisasiTugas(
+      Object.assign({ id: Kanban.idBerikut(tugasDaftar()) }, input, { sumber: 'hp' }),
+      state.members, kategoriDaftar(), state.projects);
+    state.tasks.push(tugas);
+    save(); renderHome();
+    kirimHasilAksiPerangkat(isi, true, 'Tugas ' + tugas.judul + ' ditambah di desktop.');
+    if (tugas.memberId && tugas.kolom !== 'selesai') jalankanEksekusiTugas(tugas.id);
+    return;
+  }
+  const i = tugasDaftar().findIndex((x) => x.id === Number(pesan.taskId));
+  if (i < 0) {
+    kirimHasilAksiPerangkat(isi, false, 'Desktop menolak perubahan tugas. Tugas tidak ditemukan.');
+    return;
+  }
+  if (pesan.aksi === 'tugas-hapus') {
+    const nama = state.tasks[i].judul;
+    state.tasks = state.tasks.filter((x) => x.id !== state.tasks[i].id);
+    save(); renderHome();
+    kirimHasilAksiPerangkat(isi, true, 'Tugas ' + nama + ' dihapus di desktop.');
+    return;
+  }
+  if (pesan.aksi === 'tugas-pindah') {
+    const hasil = Kanban.pindahKolom(state.tasks[i], pesan.kolom, pesan.hambatan || '');
+    if (!hasil.ok) { kirimHasilAksiPerangkat(isi, false, 'Desktop menolak pindah kolom. ' + hasil.pesan); return; }
+    state.tasks[i] = hasil.tugas;
+    save(); renderHome();
+    kirimHasilAksiPerangkat(isi, true,
+      'Tugas ' + hasil.tugas.judul + ' pindah ke ' + Kanban.labelKolom(hasil.tugas.kolom) + '.');
+    return;
+  }
+  if (pesan.aksi === 'tugas-putuskan') {
+    const keputusanHp = pesan.keputusan === 'revisi' ? 'revisi' : 'setujui';
+    state.tasks[i] = Kanban.putuskanTugas(
+      state.tasks[i], keputusanHp, String(pesan.catatan || ''));
+    save(); renderHome();
+    kirimHasilAksiPerangkat(isi, true, 'Keputusan tugas tersimpan di desktop.');
+    if (keputusanHp === 'revisi') {
+      jalankanEksekusiTugas(state.tasks[i].id, {
+        jenis: 'revisi', catatan: String(pesan.catatan || 'Bos minta revisi dari HP.')
+      });
+    }
+    return;
+  }
+  const cek = Kanban.validasiTugas(input);
+  if (!cek.ok) { kirimHasilAksiPerangkat(isi, false, 'Desktop menolak tugas. ' + cek.pesan); return; }
+  state.tasks[i] = Kanban.normalisasiTugas(
+    Object.assign({}, state.tasks[i], input, { diubahAt: Date.now() }),
+    state.members, kategoriDaftar(), state.projects);
+  save(); renderHome();
+  kirimHasilAksiPerangkat(isi, true, 'Tugas ' + state.tasks[i].judul + ' diperbarui di desktop.');
+}
+function tanganiAksiSesiPerangkat(isi, pesan) {
+  if (pesan.aksi === 'usulan-putuskan') {
+    const s = (state.sessions || []).find((x) => x.id === Number(pesan.sessionId));
+    if (!s) { kirimHasilAksiPerangkat(isi, false, 'Desktop menolak keputusan sesi. Sesi tidak ditemukan.'); return; }
+    putuskanUsulanSesi(s.id, pesan.keputusan === 'tolak' ? 'tolak' : 'setujui');
+    kirimHasilAksiPerangkat(isi, true,
+      pesan.keputusan === 'tolak' ? 'Usulan sesi ditolak di desktop.' : 'Usulan sesi disetujui di desktop.');
+    return;
+  }
+  const input = {
+    judul: pesan.judul,
+    tanggal: pesan.tanggal,
+    jam: pesan.jam || '',
+    memberId: Number(pesan.memberId) || null,
+    status: 'terjadwal',
+    catatan: pesan.catatan || ''
+  };
+  const cek = Sesi.validasiSesi(input);
+  if (!cek.ok) { kirimHasilAksiPerangkat(isi, false, 'Desktop menolak usulan sesi. ' + cek.pesan); return; }
+  state.sessions.push(Sesi.normalisasiSesi(Object.assign(
+    { id: Proyek.idBerikut(state.sessions) }, input,
+    { persetujuan: 'menunggu', sumber: 'hp', tugasId: Number(pesan.tugasId) || null }),
+    state.members));
+  save(); renderHome();
+  kirimHasilAksiPerangkat(isi, true, 'Usulan sesi masuk daftar menunggu persetujuan di desktop.');
 }
 
 /* Tambah, ubah, hapus agent dari HP saat terhubung. Desktop
@@ -5783,7 +10518,9 @@ function tanganiAksiAgentPerangkat(isi, pesan) {
   const masukan = {
     name: pesan.name,
     role: pesan.role,
-    avatar: pesan.avatar || null
+    avatar: pesan.avatar || null,
+    categoryIds: Array.isArray(pesan.categoryIds) ? pesan.categoryIds : [],
+    kategoriBaru: Array.isArray(pesan.kategoriBaru) ? pesan.kategoriBaru : []
   };
   if (pesan.aksi === 'agent-tambah') {
     if (hubSiap()) {
@@ -5837,6 +10574,32 @@ function tanganiAksiAgentPerangkat(isi, pesan) {
   }
   kirimHasilAksiPerangkat(isi, true, 'Agent ' + nama + ' dihapus di desktop.');
 }
+function tanganiAksiKategoriPerangkat(isi, pesan) {
+  let hasil;
+  if (pesan.aksi === 'kategori-tambah') {
+    hasil = AgentKumpul.tambahKategori(state, pesan.name);
+  } else if (pesan.aksi === 'kategori-ubah') {
+    hasil = AgentKumpul.ubahKategori(state, Number(pesan.categoryId), pesan.name);
+  } else {
+    const kategori = AgentKumpul.kategoriById(state, Number(pesan.categoryId));
+    hasil = AgentKumpul.hapusKategori(state, Number(pesan.categoryId));
+    if (hasil.ok && filterKategoriId === Number(pesan.categoryId)) filterKategoriId = null;
+    if (hasil.ok && kategori) hasil.kategori = kategori;
+  }
+  if (!hasil.ok) {
+    kirimHasilAksiPerangkat(isi, false, 'Desktop menolak perubahan kategori. ' + hasil.galat);
+    return;
+  }
+  save(); renderFilterKategori(); renderSidebar(); renderHome();
+  if (currentView === 'grup' && currentGroupId != null) {
+    segarkanAnggotaGrupTampil(groupById(currentGroupId));
+  }
+  const nama = hasil.kategori ? hasil.kategori.name : 'Kategori';
+  kirimHasilAksiPerangkat(isi, true,
+    pesan.aksi === 'kategori-hapus'
+      ? 'Kategori ' + nama + ' dihapus di desktop. Agentnya tetap ada.'
+      : 'Kategori ' + nama + ' tersimpan di desktop.');
+}
 let sinkronQrTimer = null;
 function tampilStatusSinkron(st) {
   if (!st) return;
@@ -5857,7 +10620,8 @@ function tampilStatusSinkron(st) {
     '<div class="sinkron-perangkat">' +
     '<span class="sinkron-titik' + (p.terhubung ? ' terhubung' : '') + '"></span>' +
     '<span><span class="sinkron-perangkat-nama">' + esc(p.nama) + '</span><br>' +
-    '<span class="sinkron-perangkat-sub">' + (p.terhubung ? 'Terhubung sekarang' :
+    '<span class="sinkron-perangkat-sub">' + (p.terhubung
+      ? 'Terhubung sekarang' + (p.jalur === 'relay' ? ' lewat relay online' : ' lewat jaringan lokal') :
       'Terakhir terhubung ' + fmtTanggal(p.terakhirAt)) + '</span></span>' +
     '<button class="btn ghost small" data-sinkron-cabut="' + esc(p.id) + '">Cabut</button></div>'
   ).join('') : '<p class="empty-note">Belum ada HP terpasang.</p>';
@@ -5902,9 +10666,75 @@ function ikatSinkron() {
 
 /* ================= Pengaturan dan pembaruan (1.0.38) ================= */
 let updateVersiBaru = '';
+function renderDriveStatus(st) {
+  const el = $('#drive-status');
+  if (!el || !st) return;
+  el.textContent = st.tertaut
+    ? 'Akun Google tertaut' + (st.akun && st.akun.email ? ': ' + st.akun.email : '') +
+      '. Video tersimpan di folder KumpulMuse Google Drive.'
+    : st.kredensialAda
+      ? 'Kredensial tersimpan' + (st.terenkripsi ? ' terenkripsi' : '') + '. Tekan Tautkan akun Google, lalu login di browser sistem.'
+      : 'Belum tertaut. Isi client ID dan client secret, simpan, lalu tautkan akun Google.';
+  $('#btn-drive-putuskan').classList.toggle('hidden', !st.tertaut);
+  $('#btn-drive-tautkan').classList.toggle('hidden', !!st.tertaut);
+}
+function renderRelayStatus(st) {
+  const el = $('#relay-online-status');
+  if (!el || !st) return;
+  el.textContent = st.terhubung
+    ? 'Terhubung ke relay ' + st.alamat + '. HP bisa sinkron dari jaringan mana pun.'
+    : st.aktif
+      ? (st.pesan || 'Menghubungi relay ' + st.alamat + '.')
+      : st.alamat
+        ? 'Relay terputus. Alamat tersimpan: ' + st.alamat + '.'
+        : 'Relay belum diatur. Sinkron lokal satu jaringan tetap jalan.';
+  const kolom = $('#relay-alamat');
+  if (kolom && st.alamat && document.activeElement !== kolom) kolom.value = st.alamat;
+  $('#btn-relay-putuskan').classList.toggle('hidden', !st.aktif);
+  $('#btn-relay-hubungkan').textContent = st.aktif ? 'Hubungkan ulang relay' : 'Hubungkan relay';
+}
+function ikatRelay() {
+  $('#btn-relay-hubungkan').addEventListener('click', async () => {
+    const alamat = $('#relay-alamat').value.trim();
+    if (!alamat) { $('#relay-online-status').textContent = 'Isi alamat relay dulu, contoh wss://relay.contoh.com/relay.'; return; }
+    try { renderRelayStatus(await window.api.relayHubungkan(alamat)); }
+    catch (err) { $('#relay-online-status').textContent = Gateway.pesanGalatBersih(err); }
+  });
+  $('#btn-relay-putuskan').addEventListener('click', async () => {
+    try { renderRelayStatus(await window.api.relayPutuskan()); }
+    catch (err) { $('#relay-online-status').textContent = Gateway.pesanGalatBersih(err); }
+  });
+  if (window.api.onRelayStatus) window.api.onRelayStatus(renderRelayStatus);
+}
 async function renderPengaturan() {
   temaTerapkan();
+  const saklarPanel = document.getElementById('saklar-panel-akun');
+  if (saklarPanel) saklarPanel.checked = panelAkunSelalu();
+  const aturan = aturanGrupSetting();
+  const aturEl = (id, nilai) => {
+    const el = document.getElementById(id);
+    if (el) el.value = nilai;
+  };
+  aturEl('aturan-tanpa-mention', aturan.tanpaMention);
+  aturEl('aturan-diskusi', aturan.diskusi);
+  aturEl('aturan-konteks', aturan.konteks);
+  const peranEl = document.getElementById('aturan-peran-ketat');
+  if (peranEl) peranEl.checked = aturan.peranKetat;
+  const folderKerjaEl = document.getElementById('folder-kerja-tim');
+  if (folderKerjaEl) folderKerjaEl.value = (state.settings && state.settings.folderKerjaTim) || '';
+  const folderStatus = document.getElementById('folder-kerja-status');
+  if (folderStatus) {
+    folderStatus.textContent = state.settings && state.settings.folderKerjaTim
+      ? 'Folder kerja tim memakai jalur yang kamu isi.'
+      : 'Folder kerja tim memakai folder data KumpulMuse bagian tugas.';
+  }
   renderSinkron();
+  if (window.api && window.api.relayStatus) {
+    try { renderRelayStatus(await window.api.relayStatus()); } catch (err) { /* status relay pelengkap */ }
+  }
+  if (window.api && window.api.driveStatus) {
+    try { renderDriveStatus(await window.api.driveStatus()); } catch (err) { /* status Drive pelengkap */ }
+  }
   try {
     const st = await window.api.updateStatus();
     $('#pengaturan-versi').textContent = 'KumpulMuse v' + st.versi +
@@ -5999,36 +10829,456 @@ function ikatPembaruan() {
   }
 }
 
+function ikatDrive() {
+  if (!window.api || !window.api.driveStatus) return;
+  $('#btn-drive-simpan-kredensial').addEventListener('click', async () => {
+    try {
+      const st = await window.api.driveSimpanKredensial({
+        clientId: $('#drive-client-id').value,
+        clientSecret: $('#drive-client-secret').value
+      });
+      $('#drive-client-secret').value = '';
+      renderDriveStatus(st);
+    } catch (err) {
+      $('#drive-status').textContent = err.message;
+    }
+  });
+  $('#btn-drive-tautkan').addEventListener('click', async () => {
+    $('#drive-status').textContent = 'Browser sistem terbuka untuk login Google. Selesaikan login di sana, lalu kembali ke sini.';
+    try {
+      renderDriveStatus(await window.api.driveTautkan());
+    } catch (err) {
+      $('#drive-status').textContent = err.message;
+    }
+  });
+  $('#btn-drive-putuskan').addEventListener('click', async () => {
+    renderDriveStatus(await window.api.drivePutuskan());
+  });
+}
+
+
+/* ================= Tampilan Discord (1.0.69) =================
+ * Rel ikon berlencana, kolom kedua terkelompok belum dibaca,
+ * pin, kategori, mention, draf, tersimpan, panel anggota
+ * berkuota, tab Chat Kanban Berkas Laporan, pencarian global
+ * Ctrl K. Logika murni di discord.js, keadaan di
+ * state.discord. */
+function dState() { return DiscordKumpul.pastikan(state); }
+function lencanaEl(id, jumlah) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = jumlah > 99 ? '99+' : String(jumlah);
+  el.classList.toggle('hidden', !jumlah);
+}
+function renderLencanaRail() {
+  if (!state) return;
+  const d = dState();
+  const tugasAktif = (state.tasks || []).filter((t) => t.kolom !== 'selesai').length;
+  const menunggu = (state.tasks || []).filter((t) => t.kolom === 'menunggu').length +
+    (state.pluginApprovals || []).filter((x) => x.status === 'menunggu').length;
+  const sesiMenunggu = (state.sessions || []).filter((s) => s.persetujuan === 'menunggu').length;
+  lencanaEl('lencana-kanban', tugasAktif);
+  lencanaEl('lencana-sesi', sesiMenunggu);
+  lencanaEl('lencana-plugin', menunggu);
+  lencanaEl('lencana-belum-dibaca', DiscordKumpul.totalBelumDibaca(d));
+  const nama = document.getElementById('profil-bos-nama');
+  if (nama) nama.textContent = state.owner.name || 'Bos';
+  const av = document.getElementById('profil-bos-avatar');
+  if (av) setAvatarEl(av, state.owner);
+}
+function namaDariKunci(kunci) {
+  const [jenis, id] = String(kunci).split(':');
+  if (jenis === 'grup') {
+    const g = groupById(Number(id));
+    return g ? { judul: g.name, sub: g.memberIds.length + ' anggota', jenis, id: Number(id) } : null;
+  }
+  const m = memberById(Number(id));
+  return m ? { judul: m.name, sub: m.role || 'Agent', jenis, id: Number(id), member: m } : null;
+}
+function bukaKunciChat(kunci) {
+  const info = namaDariKunci(kunci);
+  if (!info) return;
+  if (info.jenis === 'grup') openGroup(info.id); else openPribadi(info.id);
+}
+function discordItemHtml(kunci, subTambahan) {
+  const info = namaDariKunci(kunci);
+  if (!info) return '';
+  const d = dState();
+  const belum = d.unread[kunci] || 0;
+  const terpin = d.pins.includes(kunci);
+  const ikon = info.member
+    ? '<span class="avatar" style="' + avatarStyle(info.member) + '">' + avatarInner(info.member) + '</span>'
+    : '<span class="discord-ikon">' + esc(initials(info.judul)) + '</span>';
+  return '<div class="discord-item" data-discord-kunci="' + esc(kunci) + '" role="button" tabindex="0">' + ikon +
+    '<span class="grow">' + esc(info.judul) +
+    '<span class="sub">' + esc(subTambahan || info.sub) + '</span></span>' +
+    (belum ? '<span class="discord-badge">' + belum + '</span>' : '') +
+    '<button type="button" class="discord-pin-btn' + (terpin ? ' aktif' : '') +
+    '" data-discord-pin="' + esc(kunci) + '" title="' + (terpin ? 'Lepas pin' : 'Pin chat ini') + '">📌</button></div>';
+}
+function renderDiscordDaftar() {
+  const wadah = document.getElementById('discord-daftar');
+  if (!wadah || !state) return;
+  const d = dState();
+  const belumKunci = Object.keys(d.unread).filter((k) => d.unread[k] > 0);
+  let html = '';
+  if (belumKunci.length) {
+    html += '<div class="discord-seksi"><span>Belum dibaca</span><span>' +
+      DiscordKumpul.totalBelumDibaca(d) + '</span></div>' +
+      belumKunci.map((k) => discordItemHtml(k)).join('');
+  }
+  if (d.pins.length) {
+    html += '<div class="discord-seksi"><span>Pin</span></div>' +
+      d.pins.map((k) => discordItemHtml(k)).join('');
+  }
+  const kategori = kategoriDaftar();
+  if (kategori.length) {
+    html += '<div class="discord-seksi"><span>Kategori</span></div>' + kategori.map((k) => {
+      const jumlah = state.members.filter((m) => AgentKumpul.agentDalamKategori(m, k.id)).length;
+      return '<button type="button" class="discord-item" data-discord-kategori="' + k.id + '">' +
+        '<span class="discord-ikon">#</span><span class="grow">' + esc(k.name) +
+        '<span class="sub">' + jumlah + ' agent</span></span></button>';
+    }).join('');
+  }
+  const mentionBaru = DiscordKumpul.mentionBelumDibaca(d);
+  const jumlahDraf = Object.keys(d.drafts).length;
+  html += '<div class="discord-seksi"><span>Lainnya</span></div>' +
+    '<button type="button" class="discord-item" data-discord-lain="mention">' +
+    '<span class="discord-ikon">@</span><span class="grow">Mention</span>' +
+    (mentionBaru ? '<span class="discord-badge">' + mentionBaru + '</span>' : '') + '</button>' +
+    '<button type="button" class="discord-item" data-discord-lain="draf">' +
+    '<span class="discord-ikon">✎</span><span class="grow">Draf</span>' +
+    (jumlahDraf ? '<span class="discord-badge">' + jumlahDraf + '</span>' : '') + '</button>' +
+    '<button type="button" class="discord-item" data-discord-lain="tersimpan">' +
+    '<span class="discord-ikon">⚑</span><span class="grow">Tersimpan</span>' +
+    (d.saved.length ? '<span class="discord-badge">' + d.saved.length + '</span>' : '') + '</button>';
+  wadah.innerHTML = html;
+  wadah.querySelectorAll('[data-discord-kunci]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-discord-pin]')) return;
+      bukaKunciChat(el.dataset.discordKunci);
+    });
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      DiscordKumpul.tandaiBelumDibaca(dState(), el.dataset.discordKunci, 1);
+      save(); renderDiscordDaftar(); renderLencanaRail();
+    });
+  });
+  wadah.querySelectorAll('[data-discord-pin]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      DiscordKumpul.togglePin(dState(), el.dataset.discordPin);
+      save(); renderDiscordDaftar();
+    });
+  });
+  wadah.querySelectorAll('[data-discord-kategori]').forEach((el) => {
+    el.addEventListener('click', () => terapkanFilterKategori(Number(el.dataset.discordKategori)));
+  });
+  wadah.querySelectorAll('[data-discord-lain]').forEach((el) => {
+    el.addEventListener('click', () => bukaDaftarDiscord(el.dataset.discordLain));
+  });
+  renderLencanaRail();
+}
+function bukaDaftarDiscord(jenis) {
+  const d = dState();
+  let judul = 'Mention';
+  let baris = [];
+  if (jenis === 'mention') {
+    baris = d.mentions.map((m) => ({ kunci: m.kunci, judul: m.dari, isi: m.isi, ts: m.ts }));
+  } else if (jenis === 'draf') {
+    judul = 'Draf';
+    baris = Object.entries(d.drafts).map(([kunci, isi]) => {
+      const info = namaDariKunci(kunci);
+      return { kunci, judul: info ? info.judul : kunci, isi, ts: 0 };
+    });
+  } else {
+    judul = 'Pesan tersimpan';
+    baris = d.saved.map((s) => ({ kunci: s.kunci, judul: s.dari, isi: s.isi, ts: s.ts }));
+  }
+  const isiHtml = baris.length
+    ? baris.map((b, i) => '<button type="button" class="discord-item" data-discord-buka="' + i + '">' +
+      '<span class="discord-ikon">' + (jenis === 'mention' ? '@' : jenis === 'draf' ? '✎' : '⚑') + '</span>' +
+      '<span class="grow">' + esc(b.judul) + '<span class="sub">' + esc(String(b.isi).slice(0, 140)) + '</span></span></button>').join('')
+    : '<p class="side-desc">Belum ada isinya. ' +
+      (jenis === 'mention' ? 'Mention ke Bos dari agent masuk ke sini.'
+        : jenis === 'draf' ? 'Draf composer tersimpan sendiri per chat.'
+        : 'Klik kanan pesan lalu pilih Simpan pesan.') + '</p>';
+  openModal(judul, '<div>' + isiHtml + '</div>', 'Tutup', () => {});
+  document.querySelectorAll('[data-discord-buka]').forEach((el) => {
+    el.addEventListener('click', () => {
+      closeModal();
+      bukaKunciChat(baris[Number(el.dataset.discordBuka)].kunci);
+    });
+  });
+}
+function renderPanelAnggota() {
+  const panel = document.getElementById('panel-anggota');
+  if (!panel || !state) return;
+  const d = dState();
+  panel.classList.toggle('tutup', !d.panelAnggota);
+  const g = currentGroupId != null ? groupById(currentGroupId) : null;
+  const anggota = g ? g.memberIds.map(memberById).filter(Boolean) : state.members;
+  const menunggu = (state.pluginApprovals || []).filter((x) => x.status === 'menunggu');
+  panel.innerHTML = '<div class="discord-seksi"><span>Anggota · ' + (anggota.length + 1) + '</span></div>' +
+    '<div class="panel-anggota-baris"><span class="avatar" style="' + avatarStyle(state.owner) + '">' +
+    avatarInner(state.owner) + '</span><span class="grow"><span class="panel-anggota-nama">' +
+    esc(state.owner.name) + '</span><span class="panel-anggota-sub">Pemilik · online</span></span></div>' +
+    anggota.map((m) => {
+      const k = kuotaAgent(m);
+      const persen = k && k.weekly ? Math.max(0, Math.min(100, Number(k.weekly.persen) || 0)) : null;
+      const kelas = persen == null ? '' : persen >= 90 ? 'panas' : persen >= 60 ? 'hangat' : '';
+      return '<button type="button" class="panel-anggota-baris" data-panel-agent="' + m.id + '">' +
+        '<span class="avatar" style="' + avatarStyle(m) + '">' + avatarInner(m) + '</span>' +
+        '<span class="grow"><span class="panel-anggota-atas"><span class="panel-anggota-nama" style="color:' + warnaAgent(m) + '">' +
+        esc(m.name) + '</span>' +
+        (persen != null ? '<span class="panel-kuota-teks">Weekly ' + esc(KuotaToken.formatPersenKuota(persen)) + '</span>' : '') +
+        '</span><span class="panel-anggota-sub">' + esc(m.role || '') + '</span>' +
+        (persen != null
+          ? '<span class="panel-kuota-rel"><span class="panel-kuota-isi ' + kelas + '" style="width:' +
+            Math.max(persen, 3) + '%"></span></span>'
+          : '') +
+        '</span>' + akunDotHtml(m) + '</button>';
+    }).join('') +
+    (menunggu.length
+      ? '<div class="discord-seksi"><span>Persetujuan</span><span>' + menunggu.length + '</span></div>' +
+        menunggu.map((x) => '<div class="panel-anggota-baris"><span class="discord-ikon">!</span>' +
+          '<span class="grow"><span class="panel-anggota-nama">Tool plugin ' + esc(x.pluginNama || '') +
+          '</span><span class="panel-anggota-sub">Menunggu keputusan Bos</span></span></div>').join('')
+      : '');
+  panel.querySelectorAll('[data-panel-agent]').forEach((el) => {
+    el.addEventListener('click', () => openPribadi(Number(el.dataset.panelAgent)));
+  });
+}
+function bukaTabChat(tab) {
+  if (tab === 'kanban') { openKanbanPage(); return; }
+  if (tab === 'laporan') { openBeranda(); return; }
+  if (tab === 'berkas') { bukaTabBerkasTugas(); return; }
+}
+let cariTerpilih = 0;
+let cariAksiDaftar = [];
+function bukaPencarianGlobal(awal) {
+  const overlay = document.getElementById('cari-overlay');
+  const input = document.getElementById('cari-input');
+  if (!overlay || !input) return;
+  overlay.classList.remove('hidden');
+  input.value = awal || '';
+  renderHasilCari();
+  setTimeout(() => input.focus(), 0);
+}
+function tutupPencarianGlobal() {
+  const overlay = document.getElementById('cari-overlay');
+  if (overlay) overlay.classList.add('hidden');
+}
+function renderHasilCari() {
+  const input = document.getElementById('cari-input');
+  const wadah = document.getElementById('cari-hasil');
+  if (!input || !wadah) return;
+  const kata = input.value.trim();
+  if (!kata) {
+    cariAksiDaftar = [];
+    wadah.innerHTML = '<div class="cari-kosong">Ketik nama agent, grup, isi pesan, judul tugas, atau nama berkas. Hasil terkelompok agent, grup, pesan, tugas kanban, dan berkas.</div>';
+    return;
+  }
+  const hasil = DiscordKumpul.cari(state, kata, 6);
+  cariAksiDaftar = [];
+  if (!hasil.length) {
+    wadah.innerHTML = '<div class="cari-kosong">Tidak ada hasil untuk "' + esc(kata) + '".</div>';
+    return;
+  }
+  wadah.innerHTML = hasil.map((grup) =>
+    '<div class="cari-grup-label">' + esc(grup.label) + '</div>' +
+    grup.items.map((item) => {
+      const idx = cariAksiDaftar.length;
+      cariAksiDaftar.push(item.aksi);
+      return '<button type="button" class="cari-item' + (idx === cariTerpilih ? ' terpilih' : '') +
+        '" data-cari-idx="' + idx + '">' + esc(item.judul) +
+        '<span class="sub">' + esc(item.sub) + '</span></button>';
+    }).join('')
+  ).join('');
+  wadah.querySelectorAll('[data-cari-idx]').forEach((el) => {
+    el.addEventListener('click', () => jalankanAksiCari(Number(el.dataset.cariIdx)));
+  });
+}
+function jalankanAksiCari(idx) {
+  const aksi = cariAksiDaftar[idx];
+  if (!aksi) return;
+  tutupPencarianGlobal();
+  if (aksi.jenis === 'agent') openPribadi(aksi.id);
+  else if (aksi.jenis === 'grup') openGroup(aksi.id);
+  else if (aksi.jenis === 'kanban') openKanbanPage();
+}
+function catatPesanMasukDiscord(kunci, dari, isi, pesanId, sedangDibuka) {
+  const d = dState();
+  if (!sedangDibuka) DiscordKumpul.tandaiBelumDibaca(d, kunci, 1);
+  if (/@bos\b/i.test(String(isi || '')) ||
+      (state.owner && String(isi || '').toLowerCase().includes('@' + state.owner.name.toLowerCase()))) {
+    DiscordKumpul.catatMention(d, { kunci, dari, isi, pesanId, ts: Date.now() });
+    if (sedangDibuka) DiscordKumpul.tandaiDibaca(d, kunci);
+  }
+  renderDiscordDaftar();
+}
+function ikatDiscord() {
+  const railPengaturan = document.getElementById('rail-pengaturan');
+  if (railPengaturan) railPengaturan.addEventListener('click', () => {
+    renderPengaturan(); showView('pengaturan');
+  });
+  const overlay = document.getElementById('cari-overlay');
+  const input = document.getElementById('cari-input');
+  if (overlay) overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) tutupPencarianGlobal();
+  });
+  if (input) {
+    input.addEventListener('input', () => { cariTerpilih = 0; renderHasilCari(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        cariTerpilih = Math.max(0, Math.min(cariAksiDaftar.length - 1,
+          cariTerpilih + (e.key === 'ArrowDown' ? 1 : -1)));
+        renderHasilCari();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        jalankanAksiCari(cariTerpilih);
+      } else if (e.key === 'Escape') {
+        tutupPencarianGlobal();
+      }
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+      e.preventDefault();
+      bukaPencarianGlobal('');
+    }
+  });
+  document.querySelectorAll('[data-tab-grup], [data-tab-pribadi]').forEach((el) => {
+    el.addEventListener('click', () => bukaTabChat(el.dataset.tabGrup || el.dataset.tabPribadi));
+  });
+  /* Menu kepala grup dan chat pribadi (1.0.71): tombol
+   * sekunder masuk menu titik tiga supaya kepala satu baris. */
+  [['btn-menu-grup', 'menu-grup'], ['btn-menu-pribadi', 'menu-pribadi']].forEach(([idTombol, idMenu]) => {
+    const tombol = document.getElementById(idTombol);
+    const menu = document.getElementById(idMenu);
+    if (!tombol || !menu) return;
+    const tutup = () => { menu.classList.add('hidden'); tombol.setAttribute('aria-expanded', 'false'); };
+    tombol.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const buka = menu.classList.contains('hidden');
+      document.querySelectorAll('.kepala-menu').forEach((m) => m.classList.add('hidden'));
+      document.querySelectorAll('.kepala-menu-tombol').forEach((t) => t.setAttribute('aria-expanded', 'false'));
+      if (buka) { menu.classList.remove('hidden'); tombol.setAttribute('aria-expanded', 'true'); }
+    });
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('button')) tutup();
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.classList.contains('hidden') && !menu.contains(e.target)) tutup();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') tutup();
+    });
+  });
+  const btnPanel = document.getElementById('btn-panel-anggota');
+  if (btnPanel) btnPanel.addEventListener('click', () => {
+    const d = dState();
+    d.panelAnggota = !d.panelAnggota;
+    save(); renderPanelAnggota();
+    if (currentGroupId != null) segarkanAnggotaGrupTampil(groupById(currentGroupId));
+    const panel = document.getElementById('panel-anggota');
+    if (panel && window.innerWidth <= 1100) panel.classList.toggle('buka-sempit', d.panelAnggota);
+  });
+  const composerGrup = document.getElementById('composer-input');
+  if (composerGrup) composerGrup.addEventListener('input', () => {
+    if (currentGroupId != null) {
+      DiscordKumpul.simpanDraf(dState(), DiscordKumpul.kunciChat('grup', currentGroupId), composerGrup.value);
+      save(); renderDiscordDaftar();
+    }
+  });
+  ikatFokusAreaPesan('grup-feed', 'composer-input');
+  ikatFokusAreaPesan('pribadi-feed', 'pribadi-input');
+  const composerPribadi = document.getElementById('pribadi-input');
+  if (composerPribadi) composerPribadi.addEventListener('input', () => {
+    if (currentPrivateId != null) {
+      DiscordKumpul.simpanDraf(dState(), DiscordKumpul.kunciChat('agent', currentPrivateId), composerPribadi.value);
+      save(); renderDiscordDaftar();
+    }
+  });
+}
+
 /* ================= Ikat tombol & mulai ================= */
 function bind() {
+  if (typeof ikatDiscord === 'function') ikatDiscord();
   document.querySelectorAll('[data-nav]').forEach((el) => {
     el.addEventListener('click', () => {
       const tujuan = el.dataset.nav;
       if (tujuan === 'beranda') openBeranda();
       else if (tujuan === 'monitor') openMonitor();
+      else if (tujuan === 'kanban') openKanbanPage();
       else if (tujuan === 'sesi') openSesiPage();
       else if (tujuan === 'analitik') openAnalitikPage();
       else if (tujuan === 'skill') openSkillPage();
+      else if (tujuan === 'plugin') openPluginPage();
       else if (tujuan === 'provider') openProviderPage();
       else if (tujuan === 'pengaturan') { renderPengaturan(); showView('pengaturan'); }
     });
   });
   $('#btn-monitor-ke-sesi').addEventListener('click', openSesiPage);
   $('#btn-monitor-ke-beranda').addEventListener('click', openBeranda);
+  const btnMonitorKanban = document.getElementById('btn-monitor-ke-kanban');
+  if (btnMonitorKanban) btnMonitorKanban.addEventListener('click', openKanbanPage);
+  const btnMonitorBeranda2 = document.getElementById('btn-monitor-ke-beranda2');
+  if (btnMonitorBeranda2) btnMonitorBeranda2.addEventListener('click', openBeranda);
   $('#btn-sesi-tambah').addEventListener('click', () => promptSesi(null));
+  document.querySelectorAll('[data-sesi-tab]').forEach((el) =>
+    el.addEventListener('click', () => { sesiTabAktif = el.dataset.sesiTab; renderSesi(); }));
+  ikatBilahAtas();
+  const tombolUsulkanSesi = document.getElementById('btn-sesi-usulkan');
+  if (tombolUsulkanSesi) tombolUsulkanSesi.addEventListener('click', () => promptUsulkanSesi(null));
+  const tombolTugasTambah = document.getElementById('btn-tugas-tambah');
+  if (tombolTugasTambah) tombolTugasTambah.addEventListener('click', () => promptTugas(null));
+  const tombolBersihkanKanban = document.getElementById('btn-kanban-bersihkan');
+  if (tombolBersihkanKanban) {
+    tombolBersihkanKanban.addEventListener('click', promptBersihkanKanban);
+  }
   $('#btn-add-member').addEventListener('click', promptAddMember);
   $('#btn-home-add-member').addEventListener('click', promptAddMember);
+  const tombolKelolaKategori = document.getElementById('btn-kelola-kategori');
+  if (tombolKelolaKategori) {
+    tombolKelolaKategori.addEventListener('click', () => promptKelolaKategori());
+  }
+  ['sidebar-filter-kategori', 'filter-grup-kategori'].forEach((id) => {
+    const select = document.getElementById(id);
+    if (select) {
+      select.addEventListener('change', () => {
+        terapkanFilterKategori(select.value ? Number(select.value) : null);
+      });
+    }
+  });
   $('#btn-add-group').addEventListener('click', promptAddGroup);
   $('#btn-home-add-group').addEventListener('click', promptAddGroup);
-  $('#btn-settings').addEventListener('click', () => { renderPengaturan(); showView('pengaturan'); });
   $('#btn-proyek-tambah').addEventListener('click', () => promptProyek(null));
   $('#btn-laporan-tambah').addEventListener('click', promptLaporan);
-  $('#btn-pribadi-kirim').addEventListener('click', kirimPribadi);
+  $('#btn-pribadi-kirim').addEventListener('click', () => kirimPribadi());
+  $('#pribadi-input').addEventListener('input', segarkanTombolKirim);
+  $('#composer-input').addEventListener('input', segarkanTombolKirim);
+  $('#btn-pribadi-lampirkan').addEventListener('click', () => $('#f-pribadi-lampiran').click());
+  $('#f-pribadi-lampiran').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    prosesLampiran(file, (att) => {
+      stagedPribadiAttachment = att;
+      renderLampiranPribadiChip();
+      $('#pribadi-status').textContent = 'Lampiran siap: ' + att.name + '. Tekan Kirim untuk mengirimnya.';
+    }, (teks) => { $('#pribadi-status').textContent = teks; });
+  });
+  $('#btn-pribadi-lampiran-lepas').addEventListener('click', () => {
+    stagedPribadiAttachment = null;
+    renderLampiranPribadiChip();
+  });
   $('#pribadi-input').addEventListener('keydown', (e) => {
     if (!(e.key === 'Enter' && !e.shiftKey && !e.isComposing)) return;
     e.preventDefault(); kirimPribadi();
   });
-  $('#btn-pribadi-ruang').addEventListener('click', () => openMember(currentPrivateId));
+  $('#btn-pribadi-ruang').addEventListener('click', () => bukaPanelAkun(currentPrivateId));
   $('#btn-pribadi-muat-ulang').addEventListener('click', () => {
     const m = memberById(currentPrivateId);
     if (m) muatUlangAkunManual(m);
@@ -6041,7 +11291,42 @@ function bind() {
     $('#pribadi-status').textContent = 'Balasan terakhir ' + m.name + ' tersimpan jadi laporan di Beranda.';
   });
   $('#btn-pengaturan-lanjutan').addEventListener('click', promptSettings);
+  const tombolTutupPanel = document.getElementById('btn-panel-akun-tutup');
+  if (tombolTutupPanel) tombolTutupPanel.addEventListener('click', tutupPanelAkun);
+  const tombolRuangGrup = document.getElementById('btn-grup-ruang');
+  if (tombolRuangGrup) tombolRuangGrup.addEventListener('click', () => {
+    const pilih = document.getElementById('pilih-ruang-akun');
+    if (pilih && pilih.value) bukaPanelAkun(Number(pilih.value));
+  });
+  const saklarPanel = document.getElementById('saklar-panel-akun');
+  if (saklarPanel) saklarPanel.addEventListener('change', () => {
+    if (!state.settings) state.settings = {};
+    state.settings.panelAkunSelalu = saklarPanel.checked === true;
+    save();
+    segarkanPanelAkun();
+  });
+  const btnFolderSimpan = document.getElementById('btn-folder-kerja-simpan');
+  if (btnFolderSimpan) btnFolderSimpan.addEventListener('click', () => {
+    if (!state.settings) state.settings = {};
+    state.settings.folderKerjaTim = document.getElementById('folder-kerja-tim').value.trim();
+    save(); renderPengaturan();
+  });
+  const btnFolderBuka = document.getElementById('btn-folder-kerja-buka');
+  if (btnFolderBuka) btnFolderBuka.addEventListener('click', async () => {
+    const status = document.getElementById('folder-kerja-status');
+    try {
+      const hasil = await window.api.tugasBukaFolder({
+        folderKerjaTim: (state.settings && state.settings.folderKerjaTim) || ''
+      });
+      if (status) status.textContent = hasil && hasil.folder
+        ? 'Folder kerja tim: ' + hasil.folder : 'Folder kerja tim dibuka.';
+    } catch (err) {
+      if (status) status.textContent = 'Folder gagal dibuka: ' + Gateway.pesanGalatBersih(err);
+    }
+  });
   ikatPembaruan();
+  ikatDrive();
+  ikatRelay();
   ikatSinkron();
   document.querySelectorAll('[data-tema-mode]').forEach((el) => {
     el.addEventListener('click', () => temaPilih(el.dataset.temaMode));
@@ -6055,6 +11340,23 @@ function bind() {
   $('#btn-add-provider').addEventListener('click', () => promptProvider(null));
   $('#btn-provider-tambah').addEventListener('click', () => promptProvider(null));
   $('#btn-add-skill').addEventListener('click', openSkillPage);
+  $('#btn-add-plugin').addEventListener('click', () => promptPlugin(null));
+  $('#btn-plugin-tambah').addEventListener('click', () => promptPluginTambah());
+  const btnTerhubung = $('#btn-plugin-terhubung');
+  if (btnTerhubung) btnTerhubung.addEventListener('click', () => {
+    pluginHanyaTerhubung = !pluginHanyaTerhubung;
+    btnTerhubung.classList.toggle('aktif', pluginHanyaTerhubung);
+    renderPluginPage();
+  });
+  const btnMuatUlang = $('#btn-plugin-muat-ulang');
+  if (btnMuatUlang) btnMuatUlang.addEventListener('click', async () => {
+    btnMuatUlang.disabled = true;
+    for (const p of pluginDaftar().filter((x) => x.status === 'terhubung')) {
+      await hubungkanPlugin(p, null);
+    }
+    btnMuatUlang.disabled = false;
+    renderPluginPage();
+  });
   $('#btn-skill-buat').addEventListener('click', () => promptSkill(null));
   $('#skill-upload').addEventListener('change', (e) => {
     prosesUploadSkill(e.target.files && e.target.files[0]);
@@ -6117,8 +11419,8 @@ function bind() {
   // membatalkan rantai aktif grup yang sedang dibuka; mesin
   // rantai menulis catatan penutup sebabnya sendiri.
   $('#btn-stop-rantai').addEventListener('click', () => {
-    if (rantaiAktif && currentGroupId != null && rantaiAktif.groupId === currentGroupId) {
-      batalkanRantaiAktif('stop');
+    if (currentGroupId != null && rantaiAktifPerGrup[currentGroupId]) {
+      batalkanRantaiAktif('stop', currentGroupId);
     }
   });
   // Saklar Mode Hub per grup (1.0.25): keadaan tersimpan di
@@ -6172,6 +11474,25 @@ function bind() {
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupMenuPesan(); });
   $('#btn-kirim').addEventListener('click', kirimGrup);
+  const btnDiskusi = document.getElementById('btn-diskusi');
+  if (btnDiskusi) btnDiskusi.addEventListener('click', () => promptDiskusi(''));
+  ['aturan-tanpa-mention', 'aturan-diskusi', 'aturan-konteks', 'aturan-peran-ketat']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        if (!state.settings) state.settings = {};
+        state.settings.aturanGrup = AturanGrup.normalisasi({
+          tanpaMention: document.getElementById('aturan-tanpa-mention').value,
+          diskusi: document.getElementById('aturan-diskusi').value,
+          konteks: document.getElementById('aturan-konteks').value,
+          peranKetat: document.getElementById('aturan-peran-ketat').checked
+        });
+        save();
+        const status = document.getElementById('aturan-grup-status');
+        if (status) status.textContent = 'Aturan jawab grup tersimpan.';
+      });
+    });
   $('#btn-lampirkan').addEventListener('click', () => $('#f-lampiran').click());
   $('#f-lampiran').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
@@ -6264,7 +11585,70 @@ function bind() {
   });
 }
 
+/* Startup aman (1.0.57): layar muat tampil sejak HTML pertama,
+ * error startup menggantinya dengan layar pemulihan berisi
+ * tombol Muat ulang dan Buka folder data. Error dicatat ke
+ * renderer.log di folder data lewat proses main. */
+let startupSelesai = false;
+function catatErrorStartup(err, konteks) {
+  const teks = '[' + new Date().toISOString() + '] ' + konteks + ': ' +
+    String((err && err.stack) || err || 'error tidak dikenal');
+  try { if (window.api && window.api.catatErrorRenderer) window.api.catatErrorRenderer(teks); } catch (e) { /* log gagal, layar pemulihan tetap tampil */ }
+  return teks;
+}
+function tampilLayarPulih(err) {
+  const muat = document.getElementById('layar-muat');
+  const pulih = document.getElementById('layar-pulih');
+  const pesan = document.getElementById('layar-pulih-pesan');
+  if (muat) muat.classList.add('hidden');
+  if (pesan) {
+    pesan.textContent = 'Ada gangguan saat memuat data: ' +
+      String((err && err.message) || err || 'error tidak dikenal') +
+      '. Data lama kamu tidak dihapus. Coba Muat ulang, atau buka folder data untuk melihat catatan errornya.';
+  }
+  if (pulih) pulih.classList.remove('hidden');
+}
+function ikatLayarPulih() {
+  const btnMuat = document.getElementById('btn-pulih-muat-ulang');
+  if (btnMuat) btnMuat.addEventListener('click', () => window.location.reload());
+  const btnFolder = document.getElementById('btn-pulih-folder-data');
+  if (btnFolder) btnFolder.addEventListener('click', () => {
+    if (window.api && window.api.bukaFolderData) window.api.bukaFolderData();
+  });
+}
+window.addEventListener('error', (e) => {
+  catatErrorStartup(e.error || e.message, 'error renderer');
+  if (!startupSelesai) tampilLayarPulih(e.error || e.message);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  catatErrorStartup(e.reason, 'promise renderer gagal');
+  if (!startupSelesai) tampilLayarPulih(e.reason);
+});
+
 async function init() {
+  ikatLayarPulih();
+  // Pengawas startup di renderer: 25 detik belum selesai
+  // berarti startup macet, layar pemulihan menggantikan
+  // layar muat. Proses main tetap tanpa timer startup.
+  setTimeout(() => {
+    if (!startupSelesai) {
+      catatErrorStartup(new Error('startup tidak siap dalam 25 detik'), 'pengawas startup');
+      tampilLayarPulih(new Error('startup tidak siap dalam 25 detik'));
+    }
+  }, 25000);
+  try {
+    await initUtama();
+    startupSelesai = true;
+    const muat = document.getElementById('layar-muat');
+    if (muat) muat.classList.add('hidden');
+    if (window.api && window.api.appSiap) window.api.appSiap();
+  } catch (err) {
+    catatErrorStartup(err, 'startup gagal');
+    tampilLayarPulih(err);
+  }
+}
+
+async function initUtama() {
   state = await window.api.loadData();
   if (!state.settings) state.settings = { museUrl: 'https://muse.ai/' };
   if (!state.calibrations) state.calibrations = {};
@@ -6281,6 +11665,7 @@ async function init() {
   bind();
   renderSidebar();
   renderHome();
+  mulaiPengingatSesi();
   /* Monitor tampilan awal. Beranda tetap memegang rincian. */
   showView('monitor');
   // Ruang akun dimuat berurutan sejak 1.0.51. Antrean memberi

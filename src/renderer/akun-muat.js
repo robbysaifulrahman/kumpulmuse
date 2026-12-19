@@ -70,18 +70,26 @@ function klasifikasiTeksHalaman(teks) {
 function statusAkunDariSinyal(s) {
   const sinyal = s || {};
   if (sinyal.fase === 'gangguan') return 'gangguan';
-  if (sinyal.fase === 'antre' || sinyal.fase === 'memuat') return 'memuat';
+  if (sinyal.fase === 'antre' || sinyal.fase === 'memuat' || sinyal.fase === 'memeriksa') return 'memuat';
   if (sinyal.fase === 'belum-login') return 'bad';
-  if (sinyal.fase === 'terhubung') return sinyal.terkunci ? 'ok' : 'warn';
+  /* Balasan yang masuk terverifikasi adalah bukti akun hidup
+   * dan login, titiknya hijau walau sidik jari chat belum ada
+   * (1.0.58). */
+  if (sinyal.fase === 'terhubung') return (sinyal.terkunci || sinyal.terbuktiBalas) ? 'ok' : 'warn';
   if (!sinyal.muat) return 'mati';
-  if (!sinyal.login) return 'bad';
-  return sinyal.terkunci ? 'ok' : 'warn';
+  /* Halaman termuat tanpa bukti formulir login bukan bukti
+   * Belum login (1.0.61). Akun yang sudah membalas sempat
+   * tampil Belum login di kartu Beranda. Keadaan belum jelas
+   * terbaca memeriksa sampai sinyal login atau formulir
+   * login yang terlihat membuktikannya. */
+  if (!sinyal.login) return 'memuat';
+  return (sinyal.terkunci || sinyal.terbuktiBalas) ? 'ok' : 'warn';
 }
 
 function labelStatusAkun(s) {
   const status = statusAkunDariSinyal(s);
   if (status === 'gangguan') return 'Gangguan jaringan';
-  if (status === 'memuat') return 'Memuat akun';
+  if (status === 'memuat') return s && s.fase === 'memeriksa' ? 'Memeriksa akun' : 'Memuat akun';
   if (status === 'bad') return 'Belum login';
   if (status === 'ok' || status === 'warn') return 'Terhubung';
   return 'Belum termuat';

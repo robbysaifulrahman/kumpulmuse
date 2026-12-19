@@ -8,22 +8,74 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<!-- Layar muat dan pemulihan (1.0.57): tampil sejak HTML
+     pertama digambar, jadi jendela tidak pernah kosong polos.
+     app.js menyembunyikan layar muat sesudah startup selesai,
+     atau menggantinya dengan layar pemulihan bila startup gagal. -->
+<div id="layar-muat" role="status" aria-label="Memuat KumpulMuse">
+  <img class="layar-muat-logo" src="logo.png" alt="Logo KumpulMuse">
+  <div class="layar-muat-judul">KumpulMuse</div>
+  <div class="layar-muat-teks">Memuat tim kamu…</div>
+</div>
+<div id="layar-pulih" class="hidden" role="alert">
+  <img class="layar-muat-logo" src="logo.png" alt="Logo KumpulMuse">
+  <div class="layar-muat-judul">KumpulMuse belum bisa dibuka</div>
+  <p class="layar-pulih-teks" id="layar-pulih-pesan">Ada gangguan saat memuat data. Data lama kamu tidak dihapus.</p>
+  <div class="layar-pulih-aksi">
+    <button type="button" class="btn primary" id="btn-pulih-muat-ulang">Muat ulang</button>
+    <button type="button" class="btn ghost" id="btn-pulih-folder-data">Buka folder data</button>
+  </div>
+  <p class="layar-pulih-catatan">Catatan error tersimpan sebagai renderer.log di folder data.</p>
+</div>
+<header id="bilah-atas">
+  <div class="bilah-judul">Kumpul<span>Muse</span></div>
+  <button type="button" id="bilah-cari" class="bilah-cari">
+    <span>Cari agent, grup, pesan, tugas, berkas</span><kbd>Ctrl K</kbd>
+  </button>
+  <div class="bilah-kanan">
+    <button type="button" id="btn-titik-tiga" class="bilah-titik" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+    <div id="menu-titik-tiga" class="menu-titik hidden">
+      <button type="button" data-menu="pengaturan">Pengaturan</button>
+      <button type="button" data-menu="daftar-chat">Daftar chat</button>
+      <button type="button" data-menu="notifikasi" id="menu-notifikasi">Notifikasi</button>
+      <div class="menu-zoom">
+        <span>Zoom</span>
+        <button type="button" id="zoom-kecil" title="Perkecil">−</button>
+        <span id="zoom-persen">100%</span>
+        <button type="button" id="zoom-besar" title="Perbesar">+</button>
+        <button type="button" id="zoom-reset">Reset</button>
+      </div>
+      <button type="button" data-menu="akun-bos">Ganti akun Bos</button>
+    </div>
+  </div>
+</header>
 <div id="app">
+  <!-- Rel ikon sempit ala Discord (1.0.69) -->
+  <nav id="rail" aria-label="Rel menu">
+    <img class="rail-logo" src="logo.png" alt="Logo KumpulMuse" title="KumpulMuse">
+    <div class="rail-pisah"></div>
+    <button class="rail-item" data-nav="beranda" title="Beranda"><span class="fi fi-rr-home" aria-hidden="true"></span></button>
+    <button class="rail-item active" data-nav="monitor" title="Monitor"><span class="fi fi-rr-dashboard" aria-hidden="true"></span></button>
+    <button class="rail-item" data-nav="kanban" title="Kanban"><span class="nav-ikon-kanban" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="6" height="18" rx="1.8"/><rect x="9" y="3" width="6" height="12" rx="1.8"/><rect x="16" y="3" width="6" height="15.5" rx="1.8"/><path d="M3.6 7.4h2.8M3.6 11.2h2.8M10.6 7.4h2.8M17.6 7.4h2.8M17.6 11.2h2.8"/></svg></span><span class="rail-lencana hidden" id="lencana-kanban"></span></button>
+    <button class="rail-item" data-nav="sesi" title="Sesi"><span class="fi fi-rr-calendar-clock" aria-hidden="true"></span><span class="rail-lencana hidden" id="lencana-sesi"></span></button>
+    <button class="rail-item" data-nav="skill" title="Skill"><span class="fi fi-rr-badge" aria-hidden="true"></span></button>
+    <button class="rail-item" data-nav="plugin" title="Plugin"><span class="nav-ikon-plugin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6v3.2a2.3 2.3 0 1 0 3.2 2.3H21v6h-3.2a2.3 2.3 0 1 0-2.3 3.2v2.3H9v-2.3A2.3 2.3 0 1 0 6.8 15H3.5V9h3.3A2.3 2.3 0 1 0 9 6.7z"/></svg></span><span class="rail-lencana hidden" id="lencana-plugin"></span></button>
+    <button class="rail-item" data-nav="analitik" title="Analitik"><span class="fi fi-rr-chart-histogram" aria-hidden="true"></span></button>
+    <button class="rail-item" data-nav="provider" title="Provider API"><span class="nav-ikon-provider" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.8v5M15 2.8v5M6.5 7.8h11v3.4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.7v4.5"/></svg></span></button>
+    <div class="rail-bawah">
+      <button class="rail-item" id="rail-pengaturan" data-nav="pengaturan" title="Pengaturan"><span class="fi fi-rr-settings" aria-hidden="true"></span></button>
+    </div>
+  </nav>
   <!-- ============ SIDEBAR ============ -->
   <aside id="sidebar">
-    <div class="brand">
-      <img class="brand-mark" src="logo.png" alt="Logo KumpulMuse">
-      <div class="brand-name">Kumpul<span>Muse</span></div>
-    </div>
+    <div class="side-scroll">
+    <div id="discord-daftar"></div>
 
-    <nav class="side-nav" aria-label="Navigasi utama">
-      <button class="nav-item" id="nav-beranda" data-nav="beranda" title="Beranda"><span class="nav-ikon fi fi-rr-home" aria-hidden="true"></span><span class="nav-label">Beranda</span></button>
-      <button class="nav-item active" id="nav-monitor" data-nav="monitor" title="Monitor"><span class="nav-ikon fi fi-rr-dashboard" aria-hidden="true"></span><span class="nav-label">Monitor</span></button>
-      <button class="nav-item" id="nav-sesi" data-nav="sesi" title="Sesi"><span class="nav-ikon fi fi-rr-calendar-clock" aria-hidden="true"></span><span class="nav-label">Sesi</span></button>
-      <button class="nav-item" id="nav-skill" data-nav="skill" title="Skill"><span class="nav-ikon fi fi-rr-badge" aria-hidden="true"></span><span class="nav-label">Skill</span></button>
-      <button class="nav-item" id="nav-analitik" data-nav="analitik" title="Analitik"><span class="nav-ikon fi fi-rr-chart-histogram" aria-hidden="true"></span><span class="nav-label">Analitik</span></button>
-      <button class="nav-item" id="nav-provider" data-nav="provider" title="Provider API"><span class="nav-ikon fi fi-rr-api" aria-hidden="true"></span><span class="nav-label">Provider API</span></button>
-    </nav>
+
+    <div class="side-filter-kategori">
+      <label for="sidebar-filter-kategori">Filter kategori</label>
+      <select id="sidebar-filter-kategori" aria-label="Filter kategori agent"></select>
+    </div>
 
     <div class="side-section">
       <div class="side-section-head">
@@ -36,7 +88,7 @@
 
     <div class="side-section">
       <div class="side-section-head">
-        <span class="side-section-label"><span class="fi fi-rr-api" aria-hidden="true"></span>PROVIDER API</span>
+        <span class="side-section-label"><span class="nav-ikon-provider" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.8v5M15 2.8v5M6.5 7.8h11v3.4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.7v4.5"/></svg></span>PROVIDER API</span>
         <button class="mini-btn" id="btn-add-provider" title="Tambah provider API">+</button>
       </div>
       <div id="provider-list"></div>
@@ -52,26 +104,34 @@
 
     <div class="side-section">
       <div class="side-section-head">
+        <span class="side-section-label"><span class="nav-ikon-plugin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6v3.2a2.3 2.3 0 1 0 3.2 2.3H21v6h-3.2a2.3 2.3 0 1 0-2.3 3.2v2.3H9v-2.3A2.3 2.3 0 1 0 6.8 15H3.5V9h3.3A2.3 2.3 0 1 0 9 6.7z"/></svg></span>PLUGIN</span>
+        <button class="mini-btn" id="btn-add-plugin" title="Tambah plugin MCP">+</button>
+      </div>
+      <div id="plugin-list"></div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-section-head">
         <span class="side-section-label"><span class="fi fi-rr-users" aria-hidden="true"></span>RUANG GRUP</span>
         <button class="mini-btn" id="btn-add-group" title="Buat grup">+</button>
       </div>
       <div id="group-list"></div>
     </div>
 
+    </div>
     <div class="side-foot">
-      <p class="tema-label">Tema</p>
-      <div class="tema-pilih" role="group" aria-label="Pilih tema">
-        <button type="button" data-tema-mode="terang">Terang</button>
-        <button type="button" data-tema-mode="gelap">Gelap</button>
-        <button type="button" data-tema-mode="sistem">Sistem</button>
+      <div class="profil-bos">
+        <span class="avatar" id="profil-bos-avatar">B</span>
+        <span class="grow"><span class="profil-bos-nama" id="profil-bos-nama">Bos</span><span class="sub">Pemilik · online</span></span>
+        <span class="rail-lencana-inline hidden" id="lencana-belum-dibaca"></span>
       </div>
-      <button type="button" class="settings-btn" id="btn-settings">
-        <span class="settings-ikon fi fi-rr-settings" aria-hidden="true"></span>
-        <span>Pengaturan</span>
-      </button>
-      <div class="side-versi">
-        <span class="versi-pill">v1.0.51</span>
-        <span id="side-lokal">Lokal di perangkat ini</span>
+      <div class="side-foot-baris">
+        <div class="tema-pilih" role="group" aria-label="Pilih tema">
+          <button type="button" data-tema-mode="terang">Terang</button>
+          <button type="button" data-tema-mode="gelap">Gelap</button>
+          <button type="button" data-tema-mode="sistem">Sistem</button>
+        </div>
+        <span class="versi-pill" title="Lokal di perangkat ini">v1.0.85</span>
       </div>
     </div>
   </aside>
@@ -99,6 +159,42 @@
         <button class="btn ghost small" id="btn-monitor-ke-beranda">Buka Beranda</button>
       </div>
       <div id="monitor-perhatian" class="daftar-baris"></div>
+
+      <div class="monitor-bawah">
+        <div class="monitor-kolom">
+          <div class="section-head">
+            <div class="section-label">Tugas aktif <span class="section-count" id="monitor-tugas-count"></span></div>
+            <button class="btn ghost small" id="btn-monitor-ke-kanban">Buka Kanban</button>
+          </div>
+          <div id="monitor-tugas" class="daftar-baris"></div>
+        </div>
+        <div class="monitor-kolom">
+          <div class="section-head">
+            <div class="section-label">Agent <span class="section-count" id="monitor-agent-count"></span></div>
+            <button class="btn ghost small" id="btn-monitor-ke-beranda2">Buka Beranda</button>
+          </div>
+          <div id="monitor-agent" class="daftar-baris"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== KANBAN (1.0.66) ===== -->
+    <section id="view-kanban" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name">Kanban</div>
+          <div class="head-sub">Papan tugas tim terstruktur per rencana dan proyek. Klik kartu untuk rincian log dan berkas.</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost small" id="btn-kanban-bersihkan">Bersihkan kanban</button>
+          <button class="btn primary small" id="btn-tugas-tambah">+ Tambah tugas</button>
+        </div>
+      </header>
+      <div class="ringkasan-row monitor-grid" id="kanban-cards"></div>
+      <div id="kanban-alat" class="kanban-alat"></div>
+      <div id="kanban-rencana"></div>
+      <div id="kanban-board" class="kanban-board"></div>
+      <p class="hint">Tugas hanya lahir dari perintah Bos bentuk Tugas: judul @Agent, tombol Tambah tugas, atau rencana koordinator yang kamu setujui sebagai satu paket. Satu agent mengerjakan satu tugas pada satu waktu, tugas berikutnya antre.</p>
     </section>
 
     <!-- ===== SESI ===== -->
@@ -109,10 +205,19 @@
           <div class="head-sub">Jadwal sesi tim, tersimpan di perangkat ini dan ikut terkirim ke HP yang terhubung.</div>
         </div>
         <div class="head-actions">
-          <button class="btn primary small" id="btn-sesi-tambah">+ Tambah sesi</button>
+          <button class="btn ghost small" id="btn-sesi-usulkan">Usulkan sesi</button>
+          <button class="btn primary small" id="btn-sesi-tambah">+ Sesi baru</button>
         </div>
       </header>
-      <div id="sesi-list"></div>
+      <div class="sesi-tab" role="tablist">
+        <button type="button" data-sesi-tab="kalender" class="active">Kalender</button>
+        <button type="button" data-sesi-tab="daftar">Daftar</button>
+      </div>
+      <div id="sesi-kalender"></div>
+      <div id="sesi-daftar" class="hidden">
+        <div id="sesi-usulan"></div>
+        <div id="sesi-list"></div>
+      </div>
     </section>
 
     <!-- ===== ANALITIK ===== -->
@@ -126,6 +231,10 @@
       <div class="ringkasan-row monitor-grid" id="analitik-cards"></div>
 
       <div class="grafik-grid">
+        <div class="grafik-kartu">
+          <h3>Tugas per kolom kanban</h3>
+          <div id="grafik-tugas"></div>
+        </div>
         <div class="grafik-kartu">
           <h3>Proyek per status</h3>
           <div id="grafik-proyek"></div>
@@ -176,6 +285,12 @@
       </div>
       <div id="laporan-list" class="proyek-list"></div>
 
+      <div class="section-head kategori-filter-head">
+        <div class="section-label">Filter agent</div>
+        <button class="btn ghost small" id="btn-kelola-kategori">Atur kategori</button>
+      </div>
+      <div id="filter-kategori-pil" class="filter-kategori-pil" role="group" aria-label="Filter kategori agent"></div>
+
       <div class="section-label">Akun Muse <span class="section-count" id="member-count"></span></div>
       <div id="member-cards" class="card-row"></div>
 
@@ -217,6 +332,10 @@
         </div>
       </header>
       <div id="cal-banner" class="cal-banner hidden"></div>
+      <div id="panel-akun-kepala" class="hidden">
+        <span id="panel-akun-nama">Ruang akun</span>
+        <button type="button" class="btn ghost small" id="btn-panel-akun-tutup">Tutup</button>
+      </div>
       <div id="webview-stack"></div>
       <p class="hint" id="akun-hint">Kalau halaman situs Muse belum login, silakan login di sini dengan akun Muse pemilik akun ini. Sesi tersimpan di perangkat ini saja.</p>
     </section>
@@ -224,28 +343,48 @@
 
     <!-- ===== CHAT PRIBADI PER AGENT ===== -->
     <section id="view-pribadi" class="view hidden">
-      <header class="view-head">
-        <div class="head-person">
+      <header class="view-head kepala-chat">
+        <div class="head-person kepala-judul-blok">
           <div class="avatar" id="pribadi-avatar">?</div>
-          <div>
-            <div class="head-name" id="pribadi-name">Memuat</div>
-            <div class="head-sub" id="pribadi-role">Memuat</div>
+          <div class="kepala-judul-isi">
+            <div class="kepala-judul-baris">
+              <div class="head-name" id="pribadi-name">Memuat</div>
+              <div class="head-sub" id="pribadi-role">Memuat</div>
+              <span class="badge">Chat pribadi</span>
+            </div>
+            <nav class="chat-tabs" aria-label="Tab chat pribadi">
+              <button type="button" class="chat-tab active" data-tab-pribadi="chat">Chat</button>
+              <button type="button" class="chat-tab" data-tab-pribadi="kanban">Kanban</button>
+              <button type="button" class="chat-tab" data-tab-pribadi="berkas">Berkas</button>
+              <button type="button" class="chat-tab" data-tab-pribadi="laporan">Laporan</button>
+            </nav>
           </div>
-          <span class="badge">Chat pribadi</span>
         </div>
-        <div class="head-actions">
-          <button class="btn ghost small" id="btn-pribadi-simpan-laporan">Simpan balasan terakhir jadi laporan</button>
-          <button class="btn primary small hidden" id="btn-pribadi-muat-ulang">Muat ulang akun</button>
-          <button class="btn ghost small hidden" id="btn-pribadi-ruang">Buka ruang akun</button>
+        <div class="head-actions kepala-aksi">
+          <button class="btn ghost small kepala-tombol hidden" id="btn-pribadi-ruang" title="Buka ruang akun" aria-label="Buka ruang akun"><span class="kepala-ikon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg></span><span class="btn-teks">Buka ruang akun</span></button>
+          <div class="kepala-menu-wadah">
+            <button type="button" class="btn ghost small kepala-menu-tombol" id="btn-menu-pribadi" title="Menu chat pribadi" aria-label="Menu chat pribadi" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+            <div class="kepala-menu hidden" id="menu-pribadi" role="menu" aria-label="Menu chat pribadi">
+              <button class="kepala-menu-item" id="btn-pribadi-simpan-laporan" role="menuitem">Simpan balasan terakhir jadi laporan</button>
+              <button class="kepala-menu-item hidden" id="btn-pribadi-muat-ulang" role="menuitem">Muat ulang akun</button>
+            </div>
+          </div>
         </div>
       </header>
       <div id="pribadi-feed"></div>
       <div class="composer">
         <div class="relay-status" id="pribadi-status"></div>
+        <div id="pribadi-lampiran-chip" class="lampiran-chip hidden">
+          <img id="pribadi-lampiran-pratinjau" class="lampiran-pratinjau-kecil hidden" alt="">
+          <span id="pribadi-lampiran-nama"></span>
+          <button type="button" class="mini-btn" id="btn-pribadi-lampiran-lepas" title="Lepas lampiran">✕</button>
+        </div>
         <textarea id="pribadi-input" rows="3" placeholder="Tulis pesan untuk agent"></textarea>
         <div class="composer-row">
-          <span class="hint">Riwayat chat pribadi tersimpan di perangkat ini, terpisah dari Grup Tim.</span>
+          <span class="hint">Gambar dan dokumen PDF, MD, TXT, DOCX, XLSX, PPTX, CSV, JSON, ZIP sampai 25 MB dicoba sebagai lampiran langsung. Dokumen di atas 6 MB dan video tersimpan di Google Drive, tautannya masuk chat.</span>
           <span class="composer-actions">
+            <button type="button" class="btn ghost" id="btn-pribadi-lampirkan" title="Lampirkan gambar, video, atau dokumen PDF, MD, TXT, DOCX, XLSX, PPTX, CSV, JSON, ZIP">📎 Lampirkan</button>
+            <input id="f-pribadi-lampiran" type="file" accept="image/*,video/*,.pdf,.md,.txt,.docx,.xlsx,.pptx,.csv,.json,.zip" hidden>
             <button class="btn primary" id="btn-pribadi-kirim">Kirim</button>
           </span>
         </div>
@@ -295,29 +434,82 @@
       </div>
     </section>
 
-    <!-- ===== RUANG GRUP ===== -->
-    <section id="view-grup" class="view hidden">
+    <!-- ===== PLUGIN MCP ===== -->
+    <section id="view-plugin" class="view hidden">
       <header class="view-head">
         <div>
-          <div class="head-name" id="grup-name">Memuat</div>
-          <div class="head-sub" id="grup-meta">Memuat</div>
+          <div class="head-name">Aplikasi</div>
+          <div class="head-sub">Hubungkan aplikasi atau server MCP sendiri sekali, lalu pilih agent yang boleh memakainya.</div>
         </div>
         <div class="head-actions">
+          <button class="btn ghost small" id="btn-plugin-terhubung">Terhubung ›</button>
+          <button class="btn ghost small" id="btn-plugin-muat-ulang" aria-label="Muat ulang sambungan" title="Muat ulang sambungan">↻</button>
+          <button class="btn primary small" id="btn-plugin-tambah">+ Tambah plugin</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div id="plugin-rows"></div>
+        <div class="section-head">
+          <div class="section-label">Log pemakaian tool <span class="section-count" id="plugin-log-count"></span></div>
+        </div>
+        <div id="plugin-log" class="daftar-baris"></div>
+        <div class="info-panel">
+          <h3>Cara kerja</h3>
+          <p>Tekan Hubungkan pada aplikasi populer, selesaikan masuk di browser bila diminta, lalu buka Akses agent untuk memilih agent yang boleh memakainya. Server MCP sendiri ditambah lewat tombol Tambah plugin dengan tempelan URL, perintah claude mcp add, atau JSON mcpServers.</p>
+          <p>Tool membaca jalan langsung. Tool pengubah data menunggu persetujuanmu lewat kartu di chat dan kanban. Variabel lingkungan tersimpan terenkripsi di perangkat ini dan tidak ditampilkan lagi sesudah disimpan.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== RUANG GRUP ===== -->
+    <section id="view-grup" class="view hidden">
+      <header class="view-head kepala-chat">
+        <div class="kepala-judul-blok">
+          <div class="kepala-judul-baris">
+            <div class="head-name"><span class="hash">#</span> <span id="grup-name">Memuat</span></div>
+            <div class="head-sub" id="grup-meta">Memuat</div>
+          </div>
+          <nav class="chat-tabs" aria-label="Tab grup">
+            <button type="button" class="chat-tab active" data-tab-grup="chat">Chat</button>
+            <button type="button" class="chat-tab" data-tab-grup="kanban">Kanban</button>
+            <button type="button" class="chat-tab" data-tab-grup="berkas">Berkas</button>
+            <button type="button" class="chat-tab" data-tab-grup="laporan">Laporan</button>
+          </nav>
+        </div>
+        <div class="head-actions kepala-aksi">
           <div class="avatar-stack" id="grup-avatars"></div>
-          <button class="btn ghost small" id="btn-owner-edit" title="Atur nama tampil, foto, dan warna avatar kamu sendiri (Bos) di feed grup">Atur profil Bos</button>
-          <button class="btn ghost small" id="btn-notif" title="Suara notifikasi saat balasan anggota masuk (grup + ruang personal)">🔔 Suara: Nyala</button>
-          <button class="btn ghost small" id="btn-router" title="Router agen-ke-agen di grup ini: balasan anggota yang men-@ anggota lain diteruskan berlabel pengirim, berantai dengan pengaman (maks 6 lompatan / 12 antar / 15 menit). Mati = perilaku relay biasa persis seperti sebelumnya.">Router: Mati</button>
-          <button class="btn ghost small" id="btn-hub" title="Mode Hub di grup ini: feed grup membaca + menulis ke hub (server tim), pesan terkirim langsung sebagai Bos tanpa menunggu jawaban, balasan anggota muncul sendiri tiap ±5 detik. Relay TIDAK jalan di grup ini selama Mode Hub menyala. Mati = perilaku relay biasa persis seperti sebelumnya.">Hub: Mati</button>
-          <button class="btn ghost small hidden" id="btn-stop-rantai" title="Hentikan rantai router yang sedang berjalan di grup ini sekarang">⏹ Hentikan rantai</button>
-          <button class="btn ghost small" id="btn-grup-topic">Atur topik</button>
+          <button class="btn ghost small kepala-tombol" id="btn-grup-topic" title="Atur topik" aria-label="Atur topik"><span class="kepala-ikon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span><span class="btn-teks">Atur topik</span></button>
+          <button class="btn ghost small kepala-tombol" id="btn-panel-anggota" title="Anggota" aria-label="Anggota"><span class="kepala-ikon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.2 2.8-5 6-5s5.4 1.8 6 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 15.4c1.4.8 2.3 2.3 2.6 4.6"/></svg></span><span class="btn-teks">Anggota</span></button>
+          <button class="btn ghost small kepala-tombol" id="btn-grup-ruang" title="Buka ruang akun" aria-label="Buka ruang akun"><span class="kepala-ikon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg></span><span class="btn-teks">Buka ruang akun</span></button>
+          <div class="kepala-menu-wadah">
+            <button type="button" class="btn ghost small kepala-menu-tombol" id="btn-menu-grup" title="Menu grup" aria-label="Menu grup" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+            <div class="kepala-menu hidden" id="menu-grup" role="menu" aria-label="Menu grup">
+              <button class="kepala-menu-item" id="btn-owner-edit" role="menuitem" title="Atur nama tampil, foto, dan warna avatar kamu sendiri (Bos) di feed grup">Atur profil Bos</button>
+              <button class="kepala-menu-item" id="btn-notif" role="menuitem" title="Suara notifikasi saat balasan anggota masuk (grup + ruang personal)">🔔 Suara: Nyala</button>
+              <button class="kepala-menu-item" id="btn-router" role="menuitem" title="Router agen-ke-agen di grup ini: balasan anggota yang men-@ anggota lain diteruskan berlabel pengirim, berantai dengan pengaman (maks 6 lompatan / 12 antar / 15 menit). Mati = perilaku relay biasa persis seperti sebelumnya.">Router: Mati</button>
+              <button class="kepala-menu-item" id="btn-hub" role="menuitem" title="Mode Hub di grup ini: feed grup membaca + menulis ke hub (server tim), pesan terkirim langsung sebagai Bos tanpa menunggu jawaban, balasan anggota muncul sendiri tiap ±5 detik. Relay TIDAK jalan di grup ini selama Mode Hub menyala. Mati = perilaku relay biasa persis seperti sebelumnya.">Hub: Mati</button>
+              <button class="kepala-menu-item hidden" id="btn-stop-rantai" role="menuitem" title="Hentikan rantai router yang sedang berjalan di grup ini sekarang">⏹ Hentikan rantai</button>
+              <label class="kepala-menu-label">Tampil
+                <select id="filter-grup-kategori" aria-label="Saring anggota grup yang tampil"></select>
+              </label>
+              <label class="kepala-menu-label">Agent ruang akun
+                <select id="pilih-ruang-akun" aria-label="Pilih agent untuk ruang akun"></select>
+              </label>
+            </div>
+          </div>
         </div>
       </header>
       <div class="topic-banner" id="grup-topic"></div>
-      <div id="grup-feed"></div>
+      <div id="grup-anggota-tampil" class="grup-anggota-tampil" aria-label="Anggota grup yang tampil"></div>
+      <div class="grup-tengah">
+        <div id="grup-feed"></div>
+        <aside id="panel-anggota" aria-label="Panel anggota grup"></aside>
+      </div>
       <button type="button" id="btn-pesan-baru" class="hidden" title="Ada pesan baru di bawah, klik untuk melompat ke pesan terbaru">Pesan baru ↓</button>
       <div class="composer">
         <div id="relay-status" class="relay-status"></div>
         <div id="lampiran-chip" class="lampiran-chip hidden">
+          <img id="lampiran-pratinjau" class="lampiran-pratinjau-kecil hidden" alt="">
           <span id="lampiran-nama"></span>
           <button type="button" class="mini-btn" id="btn-lampiran-lepas" title="Lepas lampiran">✕</button>
         </div>
@@ -327,7 +519,8 @@
         <div class="composer-row">
           <span class="hint" id="composer-hint"></span>
           <span class="composer-actions">
-            <button type="button" class="btn ghost" id="btn-lampirkan" title="Lampirkan file, Mode Hub: tipe apa pun, maks. 30 MB, diunggah beneran ke hub; relay: foto (PNG/JPG/WebP) atau video (MP4), maks. 15 MB">📎 Lampirkan</button>
+            <button type="button" class="btn ghost" id="btn-diskusi" title="Mulai ronde diskusi dengan peserta pilihanmu">Diskusi</button>
+            <button type="button" class="btn ghost" id="btn-lampirkan" title="Lampirkan gambar, video, atau dokumen PDF, MD, TXT, DOCX, XLSX, PPTX, CSV, JSON, ZIP. Dokumen sampai 25 MB dicoba langsung, di atas 6 MB tersimpan di Google Drive">📎 Lampirkan</button>
             <input id="f-lampiran" type="file" hidden>
             <button class="btn primary" id="btn-kirim">Kirim →</button>
           </span>
@@ -366,6 +559,53 @@
         </div>
         <div class="row-card">
           <div class="row-main">
+            <div class="row-title">Panel akun</div>
+            <div class="row-sub">Panel ruang akun muse.ai tersembunyi secara bawaan dan area chat memakai lebar penuh. Ruang akun dibuka lewat tombol Buka ruang akun pada agent. Webview akun tetap hidup di latar untuk relay walau panel tertutup.</div>
+            <label class="saklar-baris"><input type="checkbox" id="saklar-panel-akun"> Tampilkan panel akun selalu</label>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Aturan jawab grup</div>
+            <div class="row-sub">Bawaan hemat kuota: pesan dengan @Nama hanya dijawab agent itu, agent lain diam total. Tanpa @, hanya koordinator Mate yang menjawab dan membagi tugas. Diskusi hanya berjalan bila kamu menekan tombol Diskusi atau menulis diskusi, pesertanya kamu pilih. Agent menjawab sesuai perannya dengan konteks ringkas relevan saja.</div>
+            <label class="update-token-label">Pesan tanpa @ dijawab
+              <select id="aturan-tanpa-mention">
+                <option value="koordinator">Hanya koordinator Mate</option>
+                <option value="semua">Semua agent</option>
+              </select>
+            </label>
+            <label class="update-token-label">Ronde diskusi
+              <select id="aturan-diskusi">
+                <option value="manual">Manual, tombol Diskusi atau menulis diskusi</option>
+                <option value="otomatis">Otomatis sesudah broadcast</option>
+              </select>
+            </label>
+            <label class="update-token-label">Konteks yang dikirim ke agent
+              <select id="aturan-konteks">
+                <option value="ringkas">Ringkasan relevan saja, hemat kuota</option>
+                <option value="penuh">Riwayat lebih penuh</option>
+              </select>
+            </label>
+            <label class="saklar-baris"><input type="checkbox" id="aturan-peran-ketat"> Agent hanya menjawab sesuai perannya</label>
+            <div class="row-sub" id="aturan-grup-status"></div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Folder kerja tim</div>
+            <div class="row-sub">Agent mengerjakan tugas di folder ini. Tiap tugas kanban punya subfolder sendiri, lampiran awal masuk subfolder lampiran-awal, berkas hasil dipanen masuk chat dan tab Berkas. Kosongkan untuk memakai folder data KumpulMuse bagian tugas.</div>
+            <label class="update-token-label">Folder kerja tim
+              <input id="folder-kerja-tim" type="text" autocomplete="off" placeholder="Kosong berarti folder data KumpulMuse bagian tugas">
+            </label>
+            <div class="row-sub" id="folder-kerja-status"></div>
+            <div class="update-actions">
+              <button class="btn primary small" id="btn-folder-kerja-simpan">Simpan folder</button>
+              <button class="btn ghost small" id="btn-folder-kerja-buka">Buka folder</button>
+            </div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
             <div class="row-title">Pembaruan</div>
             <div class="row-sub">Versi baru diambil dari GitHub Releases. Repo rilis ini privat, jadi cek pembaruan butuh token GitHub milikmu sendiri. Token tersimpan terenkripsi di perangkat ini dan tidak ditampilkan lagi sesudah disimpan.</div>
             <div class="update-status" id="update-status">Belum dicek.</div>
@@ -390,10 +630,45 @@
             </div>
           </div>
         </div>
+
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Google Drive untuk video</div>
+            <div class="row-sub">Video hasil kerja agent dan video yang kamu kirim tersimpan di folder KumpulMuse pada Google Drive akunmu. Chat hanya menyimpan tautannya. Tautan bisa dibuka siapa pun yang memegang tautan itu. Gambar tetap lampiran lokal di perangkat ini.</div>
+            <div class="row-sub" id="drive-status">Memeriksa tautan akun Google.</div>
+            <label class="update-token-label">Client ID Google
+              <input id="drive-client-id" type="text" autocomplete="off" placeholder="Tempel client ID dari Google Cloud">
+            </label>
+            <label class="update-token-label">Client secret Google
+              <input id="drive-client-secret" type="password" autocomplete="off" placeholder="Tempel client secret dari Google Cloud">
+            </label>
+            <div class="update-actions">
+              <button class="btn small" id="btn-drive-simpan-kredensial">Simpan kredensial</button>
+              <button class="btn primary small" id="btn-drive-tautkan">Tautkan akun Google</button>
+              <button class="btn ghost small hidden" id="btn-drive-putuskan">Putuskan tautan</button>
+            </div>
+            <div class="row-sub">Belum punya client ID? Buka Google Cloud Console, buat proyek, aktifkan Google Drive API, lalu buat kredensial OAuth client ID jenis Desktop app. Tempel client ID dan secret-nya di sini. Login Google berjalan di browser sistem, kata sandi tidak pernah masuk aplikasi ini.</div>
+          </div>
+        </div>
+        <div class="row-card">
+          <div class="row-main">
+            <div class="row-title">Relay online</div>
+            <div class="row-sub">Relay meneruskan sinkron HP dan desktop lewat internet, jadi HP bisa terhubung dari jaringan mana pun. Pesan tetap terenkripsi ujung ke ujung, server relay tidak bisa membaca isinya. Tanpa relay, sinkron tetap jalan saat HP dan desktop satu jaringan lokal.</div>
+            <div class="row-sub" id="relay-online-status">Memeriksa relay.</div>
+            <label class="update-token-label">Alamat relay
+              <input id="relay-alamat" type="text" autocomplete="off" placeholder="wss://relay.contoh.com/relay">
+            </label>
+            <div class="update-actions">
+              <button class="btn primary small" id="btn-relay-hubungkan">Hubungkan relay</button>
+              <button class="btn ghost small hidden" id="btn-relay-putuskan">Putuskan relay</button>
+            </div>
+            <div class="row-sub">Server relay ada di folder server-relay pada paket aplikasi, siap dipasang di VPS kecil dengan domain dan HTTPS. Panduannya ada di berkas README folder itu. Sesudah relay terhubung, QR pairing di bawah membawa alamat relay ke HP.</div>
+          </div>
+        </div>
         <div class="row-card">
           <div class="row-main">
             <div class="row-title">Perangkat terhubung</div>
-            <div class="row-sub">Hubungkan HP Android ke desktop ini lewat QR code, seperti WhatsApp Web. Buka aplikasi KumpulMuse di HP, ketuk Pindai QR, lalu arahkan kamera ke kode di bawah. HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.</div>
+            <div class="row-sub">Hubungkan HP Android ke desktop ini lewat QR code, seperti WhatsApp Web. Buka aplikasi KumpulMuse di HP, ketuk Pindai QR, lalu arahkan kamera ke kode di bawah. Dengan relay online terhubung, HP bisa pairing dan sinkron dari jaringan mana pun. Tanpa relay, HP dan desktop perlu satu jaringan lokal yang sama, misalnya Wi-Fi yang sama.</div>
             <div class="sinkron-qr-wrap hidden" id="sinkron-qr-wrap">
               <div class="sinkron-qr" id="sinkron-qr"></div>
               <div class="row-sub" id="sinkron-qr-keterangan"></div>
@@ -409,7 +684,7 @@
         <div class="row-card">
           <div class="row-main">
             <div class="row-title">Tentang</div>
-            <div class="row-sub">KumpulMuse adalah aplikasi independen, bukan produk Meta. Data dan sesi login tersimpan di perangkat ini. Ikon menu memakai Uicons by <a href="https://www.flaticon.com/uicons" target="_blank" rel="noreferrer">Flaticon</a>.</div>
+            <div class="row-sub">KumpulMuse adalah aplikasi independen, bukan produk Meta. Data dan sesi login tersimpan di perangkat ini.</div>
           </div>
         </div>
       </div>
@@ -426,8 +701,10 @@
 <nav id="bottom-nav" aria-label="Navigasi utama">
   <button class="bottom-nav-item" data-nav="beranda"><span class="nav-ikon fi fi-rr-home" aria-hidden="true"></span><span class="nav-label">Beranda</span></button>
   <button class="bottom-nav-item active" data-nav="monitor"><span class="nav-ikon fi fi-rr-dashboard" aria-hidden="true"></span><span class="nav-label">Monitor</span></button>
+  <button class="bottom-nav-item" data-nav="kanban"><span class="nav-ikon nav-ikon-kanban" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="6" height="18" rx="1.8"/><rect x="9" y="3" width="6" height="12" rx="1.8"/><rect x="16" y="3" width="6" height="15.5" rx="1.8"/><path d="M3.6 7.4h2.8M3.6 11.2h2.8M10.6 7.4h2.8M17.6 7.4h2.8M17.6 11.2h2.8"/></svg></span><span class="nav-label">Kanban</span></button>
   <button class="bottom-nav-item" data-nav="sesi"><span class="nav-ikon fi fi-rr-calendar-clock" aria-hidden="true"></span><span class="nav-label">Sesi</span></button>
   <button class="bottom-nav-item" data-nav="skill"><span class="nav-ikon fi fi-rr-badge" aria-hidden="true"></span><span class="nav-label">Skill</span></button>
+  <button class="bottom-nav-item" data-nav="plugin"><span class="nav-ikon nav-ikon-plugin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6v3.2a2.3 2.3 0 1 0 3.2 2.3H21v6h-3.2a2.3 2.3 0 1 0-2.3 3.2v2.3H9v-2.3A2.3 2.3 0 1 0 6.8 15H3.5V9h3.3A2.3 2.3 0 1 0 9 6.7z"/></svg></span><span class="nav-label">Plugin</span></button>
   <button class="bottom-nav-item" data-nav="analitik"><span class="nav-ikon fi fi-rr-chart-histogram" aria-hidden="true"></span><span class="nav-label">Analitik</span></button>
   <button class="bottom-nav-item" data-nav="pengaturan"><span class="nav-ikon fi fi-rr-settings" aria-hidden="true"></span><span class="nav-label">Pengaturan</span></button>
 </nav>
@@ -435,6 +712,15 @@
 <!-- Menu pesan (1.0.30): klik kanan / tahan pada balon pesan —
      reaksi emoji, Balas, Salin, Bagikan. Diisi app.js. -->
 <div id="pesan-menu" class="hidden"></div>
+
+<!-- Pencarian global Ctrl K (1.0.69) -->
+<div id="cari-overlay" class="hidden" role="dialog" aria-label="Pencarian global">
+  <div id="cari-kotak">
+    <input id="cari-input" type="text" placeholder="Cari agent, grup, pesan, tugas, berkas" autocomplete="off">
+    <div id="cari-hasil"></div>
+    <div class="cari-kaki">Panah atas bawah memilih · Enter membuka · Esc menutup</div>
+  </div>
+</div>
 
 <!-- ============ MODAL ============ -->
 <div id="modal-backdrop" class="hidden">
@@ -452,10 +738,20 @@
 <script src="relay.js"></script>
 <script src="gateway.js"></script>
 <script src="skill.js"></script>
+<script src="opsi-pesan.js"></script>
 <script src="proyek.js"></script>
 <script src="sesi.js"></script>
+<script src="kanban.js"></script>
+<script src="aturan-grup.js"></script>
+<script src="eksekusi.js"></script>
 <script src="avatar.js"></script>
 <script src="agent.js"></script>
+<script src="kuota.js"></script>
+<script src="antrean-agent.js"></script>
+<script src="indikator-kerja.js"></script>
+<script src="sidik-pesan.js"></script>
+<script src="plugin-mcp.js"></script>
+<script src="discord.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
