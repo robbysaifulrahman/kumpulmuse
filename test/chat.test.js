@@ -65,9 +65,29 @@ assert.ok(!mainKt.includes('tombol("Kembali")') && !mainKt.includes('tombol("Kem
   'tombol kembali teks kecil lama harus hilang');
 assert.ok(mainKt.includes('fun barisComposer') && mainKt.includes('Tulis pesan untuk '),
   'composer Android membulat dengan placeholder nama tujuan');
-assert.ok(mainKt.includes('tombolIkonComposer("lampiran"') && mainKt.includes('tombolIkonComposer("kirim"'),
-  'composer Android harus punya tombol lampiran dan kirim berikon');
+assert.ok(mainKt.includes('ikonComposer("lampiran"') && mainKt.includes('teks("Lampirkan"') &&
+  mainKt.includes('tombolIkonComposer("kirim"'),
+  'composer Android tombol Lampirkan berikon dan berteks sejajar, Kirim berikon (1.0.64)');
+assert.ok(mainKt.includes('lampiran.orientation = LinearLayout.HORIZONTAL') &&
+  mainKt.includes('teksLampiran.setSingleLine(true)'),
+  'ikon dan teks Lampirkan Android sejajar satu baris (1.0.64)');
+assert.ok(css.includes('.composer-actions .btn {\n  min-height: 44px;') &&
+  css.includes('white-space: nowrap;'),
+  'tombol Lampirkan dan Kirim desktop satu baris sama tinggi (1.0.64)');
 assert.ok(css.includes('#grup-feed, #pribadi-feed { gap: 16px;'),
   'jarak kartu pesan desktop harus 16px');
+
+/* Pesan Bos di kanan (1.0.55) */
+assert.ok(css.includes('.msg-card.owner') && css.includes('align-self: flex-end') &&
+  css.includes('max-width: min(78%, 760px)') &&
+  css.includes('border-right: 4px solid var(--warna-agent') &&
+  css.includes('.msg-card.owner .msg-head .avatar { left: auto; right: -54px; }'),
+  'kartu Bos desktop rata kanan, avatar kanan, garis tepi kanan');
+assert.ok(css.includes('.msg-card.owner { max-width: 78%;'),
+  'kartu Bos desktop lebar sempit tetap 78 persen');
+assert.ok(mainKt.includes('dariBos: Boolean = false') &&
+  mainKt.includes('if (dariBos) kartuLuar.addView(garis)') &&
+  mainKt.includes('if (dariBos) baris.addView(avatarDari(pengirim))'),
+  'kartu Bos Android rata kanan, avatar kanan, garis tepi kanan');
 
 console.log('chat.test.js LOLOS');

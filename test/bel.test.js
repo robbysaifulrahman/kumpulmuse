@@ -25,7 +25,7 @@
  * 3. Kewajiban sumber mesin bel: tersambung ke sinkron +
  *    polling, idempoten persisten di g.hubBelIds + save(),
  *    muat awal hanya menandai (lastIdSebelum > 0 syarat
- *    bunyi), pompa antre menghormati relayBusy + jeda,
+ *    bunyi), pompa antre menghormati antrean per agent + jeda,
  *    antar lewat hubAntarBangun TANPA waitReply, anggota
  *    belum terkalibrasi/belum terkunci dilewati; berkas
  *    terlindung tetap bebas logika hub/bel.
@@ -232,13 +232,13 @@ assert.ok(appJs.includes('const hubBelAntrean = [];'), 'antrean bel harus ada');
   assert.ok(badan.includes('if (!isCalibrated(m.id)) continue;'), 'anggota belum terkalibrasi dilewati diam-diam');
   assert.ok(badan.includes('if (!sidikJariCalib(calibOf(m.id))) continue;'), 'anggota yang chat-nya belum terkunci dilewati diam-diam');
 }
-// Pompa: antre, jeda global + per akun, tahan saat relayBusy,
+// Pompa: antre, jeda global + per akun, antrean per agent,
 // antar lewat hubAntarBangun dan TANPA panen sama sekali.
 {
   const awal = appJs.indexOf('async function hubBelPompa(');
   const akhir = appJs.indexOf('function hubProsesBel(', awal);
   const badan = appJs.slice(awal, akhir);
-  assert.ok(badan.includes('if (relayBusy) break;'), 'pompa berhenti (antre) selagi ronde relay grup lain berjalan');
+  assert.ok(!badan.includes('relayBusy'), 'pompa bel tidak ditahan pengunci global, bel masuk antrean agent tujuan (1.0.64)');
   assert.ok(badan.includes('HUB_BEL_JEDA_GLOBAL_MS') && badan.includes('HUB_BEL_JEDA_AKUN_MS'), 'pompa memakai jeda global + per akun');
   assert.ok(badan.includes('hubAntarBangun(item.m, item.teks)'), 'bel diantar lewat jalur hubAntarBangun yang sama dengan antar-bangun');
   assert.ok(!badan.includes('waitReply'), 'bel TIDAK boleh memanen — feed tetap 100% dari hub');
@@ -346,7 +346,7 @@ assert.ok(appJs.includes('feed.paksaBawah = true;'), 'kiriman sendiri menandai p
   const akhirB = appJs.indexOf('async function hubBelPompa(', awalB);
   const badanB = appJs.slice(awalB, akhirB);
   assert.ok(badanB.includes('hubSasaranBangun(isiPesanTerkirim, anggotaGrup, penulisAsal || null)'), 'hubBangunkan harus menentukan sasaran lewat hubSasaranBangun (1.0.30: + penulis asal)');
-  assert.ok(badanB.includes('if (relayBusy) return;'), 'penahan relayBusy antar-bangun tetap utuh');
+  assert.ok(!badanB.includes('relayBusy'), 'antar-bangun tidak ditahan pengunci global (1.0.64)');
 }
 
 /* ---------- 6. Paging riwayat hub (amendemen 3) ---------- */
@@ -516,4 +516,4 @@ assert.deepStrictEqual(
   assert.ok(appJs.includes('return panelKlemLebar(state && state.settings ? state.settings.panelWidth : NaN);'), 'panelLebarTersimpan harus lewat panelKlemLebar');
 }
 
-console.log('SEMUA TES BEL LOLOS: deteksi mention anggota (satu/banyak/dobel-satu/slug lengkap/asing diabaikan); idempoten per id persisten; pesan bos bukan bel; tanpa mention tidak membel; @bos/@mate/diri-sendiri tidak dibel; pengirim mate membel anggota lain; formatter bel persis pola (label nama tampil pengirim) + regresi antar-bangun 1.0.25 utuh; mesin (tersambung ke sinkron dengan syarat lastIdSebelum > 0, muat awal hanya menandai, antrean pompa + jeda 1,5 dtk global/4 dtk per akun, tahan saat relayBusy, hubAntarBangun tanpa waitReply, nol tulis ke hub, anggota belum terkalibrasi/belum terkunci dilewati, berkas terlindung bersih); scroll feed hub (keputusan murni: dekat dasar/paksa/render pertama -> bawah, di atas + pesan baru -> tahan + pil, di atas tanpa pesan baru -> tetap; renderHubFeed mengukur sebelum render + pil terpasang/terikat + kiriman sendiri paksaBawah + jalur relay menyembunyikan pil); aturan @ antar-bangun (ber-mention -> hanya sasaran yang disebut, tanpa mention -> semua anggota, @mate diabaikan sebagai sasaran tanpa menjatuhkan ke siaran); paging riwayat hub (jadwal probe since eksponensial + penyempitan biner teruji simulasi, muat awal ambil-penuh-dulu + fallback ekor + tanda terpotong + kartu jujur di feed). konfirmasi kosong 1.0.27 (detektor murni: positif ’Siap @luna’/’Siap @ariel 😄’/’Hadir.’/’Siap, @bos. Tes diterima.’, negatif berisi pertanyaan/tugas/angka/kalimat materi; terpasang di hubDeteksiBel + hubBangunkan; pesan berisi tetap membel); @all 1.0.27 (token persis all/semua, ’@allow’ tidak kena; anggota -> semua anggota lain kecuali pengirim + mate, Bos -> semua anggota grup menimpa mention biasa, entri ’all — semua anggota’ di saran composer); panel lebih lebar 1.0.27 (panelLebarMaks = min(1100, 55% lebar jendela), min tetap 260, panelKlemLebar menghormati nilai lama + dipakai seretan dan panelLebarTersimpan).');
+console.log('SEMUA TES BEL LOLOS: deteksi mention anggota (satu/banyak/dobel-satu/slug lengkap/asing diabaikan); idempoten per id persisten; pesan bos bukan bel; tanpa mention tidak membel; @bos/@mate/diri-sendiri tidak dibel; pengirim mate membel anggota lain; formatter bel persis pola (label nama tampil pengirim) + regresi antar-bangun 1.0.25 utuh; mesin (tersambung ke sinkron dengan syarat lastIdSebelum > 0, muat awal hanya menandai, antrean pompa + jeda 1,5 dtk global/4 dtk per akun, antrean per agent, hubAntarBangun tanpa waitReply, nol tulis ke hub, anggota belum terkalibrasi/belum terkunci dilewati, berkas terlindung bersih); scroll feed hub (keputusan murni: dekat dasar/paksa/render pertama -> bawah, di atas + pesan baru -> tahan + pil, di atas tanpa pesan baru -> tetap; renderHubFeed mengukur sebelum render + pil terpasang/terikat + kiriman sendiri paksaBawah + jalur relay menyembunyikan pil); aturan @ antar-bangun (ber-mention -> hanya sasaran yang disebut, tanpa mention -> semua anggota, @mate diabaikan sebagai sasaran tanpa menjatuhkan ke siaran); paging riwayat hub (jadwal probe since eksponensial + penyempitan biner teruji simulasi, muat awal ambil-penuh-dulu + fallback ekor + tanda terpotong + kartu jujur di feed). konfirmasi kosong 1.0.27 (detektor murni: positif ’Siap @luna’/’Siap @ariel 😄’/’Hadir.’/’Siap, @bos. Tes diterima.’, negatif berisi pertanyaan/tugas/angka/kalimat materi; terpasang di hubDeteksiBel + hubBangunkan; pesan berisi tetap membel); @all 1.0.27 (token persis all/semua, ’@allow’ tidak kena; anggota -> semua anggota lain kecuali pengirim + mate, Bos -> semua anggota grup menimpa mention biasa, entri ’all — semua anggota’ di saran composer); panel lebih lebar 1.0.27 (panelLebarMaks = min(1100, 55% lebar jendela), min tetap 260, panelKlemLebar menghormati nilai lama + dipakai seretan dan panelLebarTersimpan).');

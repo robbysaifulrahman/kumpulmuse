@@ -48,10 +48,10 @@ assert.deepStrictEqual(a.laporanPerAgent.map((x) => [x.nama, x.jumlah]),
   [['Mate', 2], ['Nexa', 1], ['Cadangan', 0], ['Gateway', 0]],
   'laporan per agent urut terbanyak, agent tanpa laporan tetap tampil nol');
 assert.deepStrictEqual(a.perAgent[0],
-  { memberId: 1, nama: 'Mate', peran: 'Koordinator', proyekAktif: 2, laporan: 2, sesi: 2 },
+  { memberId: 1, nama: 'Mate', peran: 'Koordinator', proyekAktif: 2, laporan: 2, sesi: 2, tugasAktif: 0, tugasSelesai: 0 },
   'baris per agent membawa nama dan peran');
 assert.deepStrictEqual(a.perAgent[1],
-  { memberId: 2, nama: 'Nexa', peran: 'Riset dan angka', proyekAktif: 1, laporan: 1, sesi: 1 },
+  { memberId: 2, nama: 'Nexa', peran: 'Riset dan angka', proyekAktif: 1, laporan: 1, sesi: 1, tugasAktif: 0, tugasSelesai: 0 },
   'proyek selesai tidak masuk proyek aktif agent');
 assert.strictEqual(a.ringkasan.totalProyek, 6);
 assert.strictEqual(a.ringkasan.proyekAktif, 5);
